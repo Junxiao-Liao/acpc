@@ -25,6 +25,14 @@ pub(crate) fn dispatch_connect_click(
     metrics: &RenderMetrics,
     col: u16,
 ) -> UiAction {
+    if state.overlay.overlay.as_ref().is_some_and(|overlay| {
+        matches!(
+            overlay,
+            Overlay::Setup(setup) if setup.connect.pending_delete.is_some()
+        )
+    }) {
+        return UiAction::None;
+    }
     match target {
         HitTarget::ConnectAddCustom => {
             if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {

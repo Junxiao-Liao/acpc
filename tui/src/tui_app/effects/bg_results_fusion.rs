@@ -67,7 +67,7 @@ pub(super) fn apply_fusion_applied(
     } = *outcome;
     let orchestration = apply.setup.active_orchestration();
     if let Some(cached) = state.session.cached_setup.as_mut() {
-        cached.settings = saved_settings;
+        cached.settings = saved_settings.clone();
         cache_tier_preferences(cached, &apply.setup);
         apply_saved_harness_defaults(
             &mut cached.harnesses,
@@ -76,6 +76,7 @@ pub(super) fn apply_fusion_applied(
         );
     }
     if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+        setup.connect.settings = saved_settings;
         apply_saved_harness_defaults(
             &mut setup.connect.configured,
             &mut setup.connect.harness_model_efforts,

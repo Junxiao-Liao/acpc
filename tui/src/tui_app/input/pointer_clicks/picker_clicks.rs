@@ -31,7 +31,18 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
             selected,
             scroll,
             query,
+            pending_delete,
         }) => {
+            if pending_delete.is_some() {
+                state.overlay.overlay = Some(Overlay::Sessions {
+                    sessions,
+                    selected,
+                    scroll,
+                    query,
+                    pending_delete,
+                });
+                return UiAction::None;
+            }
             let action = match session_at_row(&sessions, query.value(), idx) {
                 _ if selected != idx && !is_double => UiAction::None,
                 _ if idx == 0 => UiAction::NewSession,
@@ -44,6 +55,7 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
                 selected,
                 scroll,
                 query,
+                pending_delete,
             });
             action
         }

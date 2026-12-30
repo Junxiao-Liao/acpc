@@ -4,7 +4,7 @@ use acpc_core::{Harness, HarnessDefaults, TierSetup};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::elicitation::FormDecision;
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent};
 use uuid::Uuid;
 
 use crate::tui_app::bridge_overlay::{NewSignIn, SignInRequest};
@@ -72,6 +72,7 @@ pub(crate) enum UiAction {
     SetTheme(ThemeId),
     OpenSessionsOverlay,
     ResumeSession(Uuid),
+    DeleteSession(Uuid),
     NewSession,
     StartLogin(String),
     CancelLogin,
@@ -86,6 +87,14 @@ pub(crate) enum UiAction {
     ClearBridge,
     OpenBridgeOverlay,
     Quit,
+}
+
+pub(crate) fn delete_confirmation_answer(code: KeyCode) -> Option<bool> {
+    match code {
+        KeyCode::Char('y' | 'Y') => Some(true),
+        KeyCode::Char('n' | 'N') | KeyCode::Esc => Some(false),
+        _ => None,
+    }
 }
 
 pub(crate) fn handle_key(state: &mut TuiState, key: KeyEvent, metrics: &RenderMetrics) -> UiAction {

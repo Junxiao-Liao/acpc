@@ -21,8 +21,9 @@ use crate::tui_app::bridge_actions::{
     open_bridge_overlay,
 };
 use crate::tui_app::conversation_actions::{
-    cancel_turn, continue_from, copy_whole_conversation, export_transcript, fork_session,
-    open_sessions_overlay, resolve_permission, resume_session, start_new_session, submit_prompt,
+    cancel_turn, continue_from, copy_whole_conversation, delete_session, export_transcript,
+    fork_session, open_sessions_overlay, resolve_permission, resume_session, start_new_session,
+    submit_prompt,
 };
 use crate::tui_app::conversation_tree::open_tree;
 use crate::tui_app::form_actions::resolve_form;
@@ -120,6 +121,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::SelectDefaultHarness(id) => select_default_harness(&mut ctx, id).boxed(),
         UiAction::SetTheme(theme) => apply_set_theme(ctx.store, ctx.state, theme).boxed(),
         UiAction::ResumeSession(id) => resume_session(&mut ctx, id).boxed(),
+        UiAction::DeleteSession(id) => return delete_session(&mut ctx, id),
         UiAction::ForkSession => fork_session(&mut ctx).boxed(),
         UiAction::ContinueFrom { point, draft } => continue_from(&mut ctx, point, draft).boxed(),
         UiAction::OpenTreeOverlay => return open_tree(ctx.store, ctx.bg_tx, ctx.state),

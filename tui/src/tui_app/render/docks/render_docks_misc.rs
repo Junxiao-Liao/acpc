@@ -3,21 +3,24 @@ use std::path::{Component, Path};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
+use uuid::Uuid;
 
 use rust_i18n::t;
 
 use super::super::{pad_width, truncate_width};
 use crate::strings::overlays;
 use crate::time_ago::time_ago;
-use crate::tui_app::overlay_state::matching_sessions;
+use crate::tui_app::markdown::wrap_words;
+use crate::tui_app::overlay_state::{matching_sessions, session_display_title};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    accent_color, accent_style, row_focus_bg, text_color, text_muted_color, text_muted_style,
+    accent_color, accent_style, err_color, row_focus_bg, text_color, text_muted_color,
+    text_muted_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, full_row, render_dock_chrome,
@@ -29,6 +32,7 @@ pub(crate) struct SessionsDockView<'a> {
     pub selected: usize,
     pub scroll: usize,
     pub query: &'a TextInput,
+    pub pending_delete: Option<&'a (Uuid, String)>,
 }
 
 pub(crate) fn render_sessions_dock(
@@ -43,26 +47,72 @@ pub(crate) fn render_sessions_dock(
         selected,
         scroll,
         query,
+        pending_delete,
     } = view;
     let filtered: Vec<_> = matching_sessions(sessions, query.value()).collect();
-    let desired = ((filtered.len() + 1).clamp(3, 12) + 3) as u16;
+    let session_focused = selected > 0 && filtered.get(selected - 1).is_some();
+    let hint = if pending_delete.is_some() {
+        t!(overlays::SESSIONS_DELETE_HINT)
+    } else if session_focused && query.is_empty() {
+        t!(overlays::SESSIONS_HINT_DEL)
+    } else if session_focused {
+        t!(overlays::SESSIONS_HINT_CTRL_D)
+    } else {
+        t!(overlays::SESSIONS_HINT)
+    };
+    let confirm_lines = pending_delete
+        .map(|(_, title)| {
+            let prompt = t!(overlays::CONFIRM_DELETE_SESSION, title = title);
+            wrap_words(&prompt, usize::from(area.width).saturating_sub(4).max(1))
+                .into_iter()
+                .map(|row| {
+                    Line::from(Span::styled(
+                        format!("  {}", row.text),
+                        Style::default()
+                            .fg(err_color())
+                            .add_modifier(Modifier::BOLD),
+                    ))
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let confirm_h = confirm_lines.len() as u16;
+    let desired = ((filtered.len() + 1).clamp(3, 12) + 3) as u16 + confirm_h;
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
         t!(overlays::SESSIONS_TITLE).as_ref(),
-        t!(overlays::SESSIONS_HINT).as_ref(),
+        hint.as_ref(),
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
+    let shown_confirm_h = confirm_h.min(inner.height.saturating_sub(2));
+    if shown_confirm_h > 0 {
+        let confirm_area = Rect::new(inner.x, inner.y, inner.width, shown_confirm_h);
+        frame.render_widget(Paragraph::new(confirm_lines), confirm_area);
+    }
+    let below_confirm = Rect::new(
+        inner.x,
+        inner.y.saturating_add(shown_confirm_h),
+        inner.width,
+        inner.height.saturating_sub(shown_confirm_h),
+    );
     let placeholder = t!(overlays::SESSIONS_SEARCH_PLACEHOLDER);
-    render_search_input(frame, inner, query, &placeholder, hit_map);
+    render_search_input_with_cursor(
+        frame,
+        below_confirm,
+        query,
+        &placeholder,
+        pending_delete.is_none(),
+        hit_map,
+    );
 
     let list_area = Rect::new(
-        inner.x,
-        inner.y + 1,
-        inner.width,
-        inner.height.saturating_sub(1),
+        below_confirm.x,
+        below_confirm.y + 1,
+        below_confirm.width,
+        below_confirm.height.saturating_sub(1),
     );
     let row_area_width = list_area.width.saturating_sub(1);
     let content_w = row_area_width as usize;
@@ -111,6 +161,17 @@ pub(crate) fn render_search_input(
     placeholder: &str,
     hit_map: &mut HitMap,
 ) {
+    render_search_input_with_cursor(frame, inner, query, placeholder, true, hit_map);
+}
+
+fn render_search_input_with_cursor(
+    frame: &mut Frame<'_>,
+    inner: Rect,
+    query: &TextInput,
+    placeholder: &str,
+    show_cursor: bool,
+    hit_map: &mut HitMap,
+) {
     let query_width = search_input_width(inner.width);
     let mut search_spans = vec![Span::styled(
         t!(overlays::SEARCH_LABEL),
@@ -122,10 +183,12 @@ pub(crate) fn render_search_input(
     let search_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1);
     hit_map.push_target(search_area, HitTarget::PickerSearchInput);
     frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);
-    let column = query.cursor_visual_col(query_width) as u16;
-    let cursor_x = inner.x.saturating_add(SEARCH_LABEL_WIDTH + column);
-    if cursor_x < inner.x.saturating_add(inner.width) {
-        frame.set_cursor_position((cursor_x, inner.y));
+    if show_cursor {
+        let column = query.cursor_visual_col(query_width) as u16;
+        let cursor_x = inner.x.saturating_add(SEARCH_LABEL_WIDTH + column);
+        if cursor_x < inner.x.saturating_add(inner.width) {
+            frame.set_cursor_position((cursor_x, inner.y));
+        }
     }
 }
 
@@ -146,12 +209,7 @@ fn session_row(
     selected: bool,
     width: usize,
 ) -> Line<'static> {
-    let short = &item.id.to_string()[..8];
-    let title = item
-        .title
-        .as_deref()
-        .filter(|text| !text.trim().is_empty())
-        .map_or_else(|| format!("#{short}"), str::to_owned);
+    let title = session_display_title(item);
     let unknown_harness = t!(overlays::UNKNOWN_HARNESS);
     let harness = item
         .harness

@@ -40,10 +40,13 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                 selected,
                 scroll,
                 query,
+                pending_delete,
             } => {
-                query.insert_str(text.trim().lines().next().unwrap_or_default());
-                *selected = suggested_session_row(sessions, query.value(), open_session);
-                *scroll = 0;
+                if pending_delete.is_none() {
+                    query.insert_str(text.trim().lines().next().unwrap_or_default());
+                    *selected = suggested_session_row(sessions, query.value(), open_session);
+                    *scroll = 0;
+                }
             }
             _ => {}
         }

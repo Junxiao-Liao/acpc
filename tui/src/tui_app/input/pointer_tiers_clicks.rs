@@ -46,7 +46,10 @@ fn focus_clicked_row(state: &mut TuiState, row: TiersRow) -> Option<&mut TiersSc
     let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() else {
         return None;
     };
-    if setup.tiers.loading || !setup.tiers.rows().contains(&row) {
+    if setup.tiers.loading
+        || setup.tiers.pending_remove.is_some()
+        || !setup.tiers.rows().contains(&row)
+    {
         return None;
     }
     if let Some(dropdown) = setup.tiers.dropdown.take()

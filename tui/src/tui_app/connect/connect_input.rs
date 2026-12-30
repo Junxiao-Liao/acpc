@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, Harness, RegistryResolution};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, Harness, HarnessDeletionImpact, RegistryResolution};
 use crossterm::event::{KeyCode, KeyEvent};
 
 use rust_i18n::t;
@@ -10,7 +10,7 @@ use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::form_input_connect::{
     handle_connect_form_key, leave_form, take_connect_form_model_picker,
 };
-use crate::tui_app::input::UiAction;
+use crate::tui_app::input::{UiAction, delete_confirmation_answer};
 use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent, SetupOverlay};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::tiers_input::apply_closed_tiers;
@@ -85,7 +85,7 @@ fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Opt
     (connect.first_run && connect.configured.is_empty()).then_some(UiAction::Quit)
 }
 
-fn confirmation_answer(code: KeyCode) -> Option<bool> {
+fn runner_consent_answer(code: KeyCode) -> Option<bool> {
     match code {
         KeyCode::Char('y' | 'Y') | KeyCode::Enter => Some(true),
         KeyCode::Char('n' | 'N') => Some(false),
@@ -98,7 +98,7 @@ fn answer_delete_confirmation(
     harness_id: String,
     code: KeyCode,
 ) -> UiAction {
-    let Some(confirmed) = confirmation_answer(code) else {
+    let Some(confirmed) = delete_confirmation_answer(code) else {
         return UiAction::None;
     };
     connect.pending_delete = None;
@@ -111,7 +111,7 @@ fn answer_delete_confirmation(
 }
 
 fn answer_runner_consent(connect: &mut ConnectScreen, code: KeyCode) -> UiAction {
-    let Some(confirmed) = confirmation_answer(code) else {
+    let Some(confirmed) = runner_consent_answer(code) else {
         return UiAction::None;
     };
     let Some(consent) = connect.pending_consent.take().filter(|_| confirmed) else {
@@ -256,11 +256,43 @@ fn login_selected_client(connect: &mut ConnectScreen) -> UiAction {
     UiAction::None
 }
 
+fn deletion_impact_summary(impact: &HarnessDeletionImpact) -> Option<String> {
+    let mut parts = Vec::new();
+    if impact.tier_candidates == 1 {
+        parts.push(t!(connect::IMPACT_ONE_CANDIDATE).into_owned());
+    } else if impact.tier_candidates > 1 {
+        parts.push(t!(connect::IMPACT_CANDIDATES, count = impact.tier_candidates).into_owned());
+    }
+    if impact.concurrency_limits == 1 {
+        parts.push(t!(connect::IMPACT_ONE_LIMIT).into_owned());
+    } else if impact.concurrency_limits > 1 {
+        parts.push(t!(connect::IMPACT_LIMITS, count = impact.concurrency_limits).into_owned());
+    }
+    if impact.fusion_profiles == 1 {
+        parts.push(t!(connect::IMPACT_ONE_PROFILE).into_owned());
+    } else if impact.fusion_profiles > 1 {
+        parts.push(t!(connect::IMPACT_PROFILES, count = impact.fusion_profiles).into_owned());
+    }
+    if impact.is_lead_harness {
+        parts.push(t!(connect::IMPACT_LEAD_HARNESS).into_owned());
+    }
+    if impact.is_handoff_summarize_harness {
+        parts.push(t!(connect::IMPACT_HANDOFF_SUMMARIZER).into_owned());
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
 fn request_client_deletion(connect: &mut ConnectScreen) {
     let Some((id, _)) = connect.selected_configured().cloned() else {
         return;
     };
-    connect.status = t!(connect::CONFIRM_DELETE, id = id).into_owned();
+    let impact = connect
+        .settings
+        .harness_deletion_impact(&id, &connect.profiles);
+    connect.status = match deletion_impact_summary(&impact) {
+        Some(summary) => t!(connect::CONFIRM_DELETE_IMPACT, id = id, impact = summary).into_owned(),
+        None => t!(connect::CONFIRM_DELETE, id = id).into_owned(),
+    };
     connect.status_is_error = true;
     connect.pending_delete = Some(id);
 }

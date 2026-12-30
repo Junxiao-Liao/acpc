@@ -117,11 +117,75 @@ async fn loaded_models_can_be_picked_in_the_harness_form() -> anyhow::Result<()>
     anyhow::ensure!(focused_row_text(&pty.screen_text(), "main").is_some());
     click_text(&pty, "Del delete")?;
     wait_screen(&pty, "Delete main?", 5).await?;
-    click_text(&pty, "Esc keep")?;
+    wait_screen(&pty, "y delete · n/Esc cancel", 5).await?;
+    pty.write(ENTER)?;
+    settle(150).await;
+    assert_screen(&pty, "Delete main?");
+    click_text(&pty, "Esc cancel")?;
     wait_screen_clear(&pty, &["Delete main?"], 5).await?;
     assert_eq!(saved_harness(&world).await?.command, {
         acpc_e2e::resolve_fake_acp_bin().display().to_string()
     });
+
+    close_overlay_with_esc(&pty, "ACP Registry").await?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
+async fn harness_delete_shows_impact_and_requires_y() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = pty_mock_scenario(&world.fixture_log);
+    world.seed_fake_harness("main", &scenario);
+    world.seed_fake_harness_as("worker", &scenario, false);
+    let store = open_store(&world.data_dir).await?;
+    let mut setup = store.load_tier_setup().await?;
+    setup.tier_mode = acpc_core::TierMode::ThreeTier;
+    setup.allow_automated_workers = true;
+    setup.middle_candidates = vec![acpc_core::TierCandidate::new("worker")];
+    setup.worker_candidates = vec![acpc_core::TierCandidate::new("worker")];
+    setup.concurrency_limits = vec![acpc_core::ConcurrencyLimit {
+        harness_id: "worker".to_owned(),
+        model_id: None,
+        max_concurrent: 3,
+    }];
+    store.save_tier_setup(setup, Vec::new(), None).await?;
+    drop(store);
+
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("/connect\r")?;
+    wait_screen(&pty, "Configured (2)", 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 5).await?;
+    focus_row_down(&pty, "worker", 5).await?;
+    pty.write_str("d")?;
+    wait_screen(&pty, "Delete worker?", 5).await?;
+    assert_screen(&pty, "2 tier candidates");
+    assert_screen(&pty, "1 limit");
+    assert_screen(&pty, "y delete · n/Esc cancel");
+
+    pty.write(ENTER)?;
+    settle(150).await;
+    assert_screen(&pty, "Delete worker?");
+    assert!(
+        open_store(&world.data_dir)
+            .await?
+            .list_harnesses()
+            .await?
+            .contains_key("worker")
+    );
+
+    pty.write_str("y")?;
+    wait_screen(&pty, "Deleted worker", 5).await?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
+    assert!(
+        !open_store(&world.data_dir)
+            .await?
+            .list_harnesses()
+            .await?
+            .contains_key("worker")
+    );
 
     close_overlay_with_esc(&pty, "ACP Registry").await?;
     exit_tui(&pty).await?;

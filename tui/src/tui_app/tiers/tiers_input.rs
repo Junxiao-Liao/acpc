@@ -5,7 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_state::ConnectPane;
-use crate::tui_app::input::{FusionApply, UiAction};
+use crate::tui_app::input::{FusionApply, UiAction, delete_confirmation_answer};
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, SetupOverlay, SetupTab, non_empty};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::tiers_state::{
@@ -112,11 +112,28 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
             state.overlay.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
+        if setup.tiers.pending_remove.take().is_some() {
+            setup.tiers.status.clear();
+            state.overlay.overlay = Some(Overlay::Setup(setup));
+            return UiAction::None;
+        }
         if setup.tiers.dropdown.take().is_some() || setup.tiers.undo_note_edit() {
             state.overlay.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
         return apply_closed_tiers(state, Box::new(setup.tiers));
+    }
+
+    if let Some(slot) = setup.tiers.pending_remove {
+        if let Some(confirmed) = delete_confirmation_answer(key.code) {
+            setup.tiers.pending_remove = None;
+            setup.tiers.status.clear();
+            if confirmed {
+                setup.tiers.remove_candidate(slot);
+            }
+        }
+        state.overlay.overlay = Some(Overlay::Setup(setup));
+        return UiAction::None;
     }
 
     if let Some(dropdown) = setup.tiers.dropdown {
@@ -153,6 +170,19 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
         }
         KeyCode::Right => {
             step_row_value(&mut setup.tiers, focused, 1);
+        }
+        KeyCode::Delete | KeyCode::Backspace => {
+            if !setup.tiers.reset_model_to_default(focused)
+                && key.code == KeyCode::Delete
+                && let Some(slot) = setup.tiers.removable_candidate_slot(focused)
+            {
+                setup.tiers.request_remove_candidate(slot);
+            }
+        }
+        KeyCode::Char('d') => {
+            if let Some(slot) = setup.tiers.removable_candidate_slot(focused) {
+                setup.tiers.request_remove_candidate(slot);
+            }
         }
         KeyCode::Enter | KeyCode::Char(' ') => {
             return activate_tiers_row(state, setup, focused);
@@ -318,7 +348,7 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersRowOutcome {
         | TiersRow::HarnessLimit(_)
         | TiersRow::OtherLimit(_) => step_row_value(screen, row, 1),
         TiersRow::Candidate(_) | TiersRow::HarnessDefaults(_) => screen.toggle_opened(row),
-        TiersRow::RemoveCandidate(slot) => screen.remove_candidate(slot),
+        TiersRow::RemoveCandidate(slot) => screen.request_remove_candidate(slot),
         TiersRow::Note(slot) => screen.edit_note(slot),
         TiersRow::AddCandidate(tier) => screen.add_candidate(tier),
         TiersRow::TierHarness(slot) => open_harness_dropdown(screen, slot),

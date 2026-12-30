@@ -201,3 +201,73 @@ async fn every_session_is_found_however_many_there_are() -> anyhow::Result<()> {
     assert!(pty.wait_exit(10).await?.status.success());
     Ok(())
 }
+
+#[tokio::test]
+async fn deleting_inactive_and_active_sessions_requires_y() -> anyhow::Result<()> {
+    const DELETE_KEY: &[u8] = b"\x1b[3~";
+    const CTRL_D: &[u8] = b"\x04";
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &resume_scenario(&world));
+    seed_all(&world).await?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+
+    pty.write_str("/resume\r")?;
+    wait_screen(&pty, "begun yesterday", 10).await?;
+    wait_screen(&pty, "Del delete", 5).await?;
+    pty.write(DELETE_KEY)?;
+    wait_screen(&pty, "Delete session begun long ago?", 5).await?;
+    wait_screen(&pty, "y delete · n/Esc cancel", 5).await?;
+    pty.write(ENTER)?;
+    settle(150).await;
+    assert_screen(&pty, "Delete session begun long ago?");
+    pty.write_str("n")?;
+    wait_screen_clear(&pty, &["Delete session begun long ago?"], 5).await?;
+    assert_screen(&pty, "begun long ago");
+
+    pty.write_str("long ago")?;
+    wait_screen(&pty, "Ctrl+D delete", 5).await?;
+    pty.write(CTRL_D)?;
+    wait_screen(&pty, "Delete session begun long ago?", 5).await?;
+    pty.write(ENTER)?;
+    settle(150).await;
+    assert_screen(&pty, "Delete session begun long ago?");
+    pty.write_str("y")?;
+    wait_screen(&pty, "Deleted session #", 5).await?;
+    wait_screen_clear(&pty, &["begun long ago"], 5).await?;
+
+    pty.write(ESC)?;
+    wait_screen(&pty, "begun yesterday", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "answer to begun yesterday", 10).await?;
+
+    pty.write_str("/resume\r")?;
+    wait_screen(&pty, "main · open", 10).await?;
+    pty.write_str("yesterday")?;
+    wait_screen(&pty, "Ctrl+D delete", 5).await?;
+    pty.write(CTRL_D)?;
+    wait_screen(&pty, "Delete session begun yesterday?", 5).await?;
+    pty.write_str("y")?;
+    wait_screen(&pty, "Deleted session #", 5).await?;
+    wait_screen_clear(&pty, &["begun yesterday"], 5).await?;
+
+    pty.write(ESC)?;
+    wait_screen(&pty, "other folder", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Type a message", 5).await?;
+    assert_screen_absent(&pty, "answer to begun yesterday");
+    let remaining = acpc_e2e::db_fixtures::open_store(&world.data_dir)
+        .await?
+        .recent_sessions()
+        .await?;
+    assert!(
+        remaining
+            .iter()
+            .all(|item| item.title.as_deref() != Some("begun long ago")
+                && item.title.as_deref() != Some("begun yesterday")),
+        "{remaining:?}"
+    );
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}

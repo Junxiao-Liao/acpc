@@ -2,6 +2,10 @@ _version = 1
 
 "overlays.sessions_title" = "Sessions"
 "overlays.sessions_hint" = "Enter open · Esc close"
+"overlays.sessions_hint_del" = "Enter open · Del delete · Esc close"
+"overlays.sessions_hint_ctrl_d" = "Enter open · Ctrl+D delete · Esc close"
+"overlays.sessions_delete_hint" = "y delete · n/Esc cancel"
+"overlays.confirm_delete_session" = "Delete session %{title}?"
 "overlays.search_label" = " Search  "
 "overlays.sessions_search_placeholder" = "title, folder or harness"
 "overlays.new_session" = "+ New session"

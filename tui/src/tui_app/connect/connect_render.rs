@@ -157,7 +157,10 @@ fn key_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
         return form_key_hints(form);
     }
     if connect.pending_delete.is_some() {
-        return vec![enter(app::HINT_DELETE), escape_hint(app::HINT_KEEP)];
+        return vec![
+            hint("y", app::HINT_DELETE, KeyCode::Char('y')),
+            ("n/Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)),
+        ];
     }
     let hints = match connect.active_pane {
         _ if connect.filtering => registry_row_hint(connect).into_iter().collect(),

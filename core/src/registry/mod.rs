@@ -20,7 +20,9 @@ pub use candidates::{
     ConcurrencyLimit, DEFAULT_INTELLIGENCE, HarnessDefaults, MAX_INTELLIGENCE, MAX_NOTE_CHARACTERS,
     TierCandidate, TierSetup, validate_concurrency_limits, validate_tier_candidates,
 };
-pub use settings::{LocalSettings, StorageSettings, default_delegation_include_session_brief};
+pub use settings::{
+    HarnessDeletionImpact, LocalSettings, StorageSettings, default_delegation_include_session_brief,
+};
 pub use tiers::{ActiveOrchestration, DelegationPolicy, FusionProfile, TierMode};
 
 const PROFILE_NAME_CHARACTERS_AT_MOST: usize = 200;

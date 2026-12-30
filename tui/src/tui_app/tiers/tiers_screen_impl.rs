@@ -30,6 +30,7 @@ impl TiersScreen {
             opened: None,
             dropdown: None,
             note_edit: None,
+            pending_remove: None,
             scroll: 0,
             follow_focus: true,
             status: String::new(),

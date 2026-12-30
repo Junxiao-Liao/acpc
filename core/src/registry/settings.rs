@@ -134,4 +134,62 @@ impl LocalSettings {
         self.delegation_include_session_brief = setup.delegation_include_session_brief;
         self.allow_automated_workers = setup.allow_automated_workers;
     }
+
+    pub fn harness_deletion_impact(
+        &self,
+        harness_id: &str,
+        profiles: &[super::FusionProfile],
+    ) -> HarnessDeletionImpact {
+        let tier_candidates = self
+            .middle_candidates
+            .iter()
+            .chain(&self.worker_candidates)
+            .filter(|candidate| candidate.harness_id == harness_id)
+            .count();
+        let concurrency_limits = self
+            .concurrency_limits
+            .iter()
+            .filter(|limit| limit.harness_id == harness_id)
+            .count();
+        let fusion_profiles = profiles
+            .iter()
+            .filter(|profile| {
+                profile.lead_harness == harness_id
+                    || profile
+                        .middle_candidates
+                        .iter()
+                        .chain(&profile.worker_candidates)
+                        .any(|candidate| candidate.harness_id == harness_id)
+            })
+            .count();
+        HarnessDeletionImpact {
+            tier_candidates,
+            concurrency_limits,
+            fusion_profiles,
+            is_lead_harness: self.lead_harness.as_deref() == Some(harness_id),
+            is_handoff_summarize_harness: self
+                .handoff
+                .as_ref()
+                .is_some_and(|handoff| handoff.summarize_with == harness_id),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HarnessDeletionImpact {
+    pub tier_candidates: usize,
+    pub concurrency_limits: usize,
+    pub fusion_profiles: usize,
+    pub is_lead_harness: bool,
+    pub is_handoff_summarize_harness: bool,
+}
+
+impl HarnessDeletionImpact {
+    pub fn is_empty(&self) -> bool {
+        self.tier_candidates == 0
+            && self.concurrency_limits == 0
+            && self.fusion_profiles == 0
+            && !self.is_lead_harness
+            && !self.is_handoff_summarize_harness
+    }
 }

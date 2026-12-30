@@ -66,9 +66,9 @@ pub use native_connection::{NativeConnection, NativeSessionList, NewSession};
 pub use peer::Peer;
 pub use registry::{
     ActiveOrchestration, ConcurrencyLimit, DEFAULT_INTELLIGENCE, DelegationPolicy, FusionProfile,
-    HandoffPolicy, Harness, HarnessDefaults, LocalSettings, MAX_INTELLIGENCE, MAX_NOTE_CHARACTERS,
-    Registry, StorageSettings, TierCandidate, TierMode, TierSetup, default_data_dir,
-    validate_harness_id, validate_profile_name,
+    HandoffPolicy, Harness, HarnessDefaults, HarnessDeletionImpact, LocalSettings,
+    MAX_INTELLIGENCE, MAX_NOTE_CHARACTERS, Registry, StorageSettings, TierCandidate, TierMode,
+    TierSetup, default_data_dir, validate_harness_id, validate_profile_name,
 };
 pub use session::{SavedLeadChoices, Session};
 pub use session_recovery::{

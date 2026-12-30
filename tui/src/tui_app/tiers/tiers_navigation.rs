@@ -146,6 +146,12 @@ impl TiersScreen {
         {
             self.dropdown = None;
         }
+        if self.pending_remove.is_some_and(|slot| {
+            !self.draft.has_several_candidates(slot.tier) || self.draft.candidate(slot).is_none()
+        }) {
+            self.pending_remove = None;
+            self.status.clear();
+        }
         if !self.rows().contains(&self.focused) {
             self.focused = TiersRow::Mode;
         }

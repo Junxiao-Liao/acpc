@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use acpc_core::workspace_files::{WorkspaceFileIndex, find_workspace_files};
 use acpc_core::{
-    DEFAULT_MODEL_EFFORT_KEY, Harness, HarnessProbeResult, LocalEventStore, LocalSettings,
-    RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog,
+    DEFAULT_MODEL_EFFORT_KEY, FusionProfile, Harness, HarnessProbeResult, LocalEventStore,
+    LocalSettings, RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog,
     probe_harness_auto_for_model, record_model_effort_options, sync_official_registry,
 };
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
@@ -32,6 +32,7 @@ use crate::tui_app::stored_conversation::StoredConversation;
 pub(crate) struct SetupSnapshot {
     pub harnesses: Vec<(String, Harness)>,
     pub settings: LocalSettings,
+    pub profiles: Vec<FusionProfile>,
     pub catalog: RegistryCatalogSnapshot,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
     pub harness_effort_options: BTreeMap<String, Vec<SessionConfigChoice>>,
@@ -65,6 +66,10 @@ pub(crate) enum BgResult {
     },
     SessionsLoaded {
         sessions: Result<Vec<LocalSessionSummary>, String>,
+    },
+    SessionDeleted {
+        id: Uuid,
+        error: Option<String>,
     },
     HarnessSaved {
         op_id: u64,
@@ -125,6 +130,7 @@ pub(crate) async fn load_startup_snapshot(
 ) -> anyhow::Result<SetupSnapshot> {
     let harnesses = store.list_harnesses().await?;
     let settings = store.load_settings().await?;
+    let profiles = store.list_profiles().await.unwrap_or_default();
     let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
     let (harness_effort_options, harness_model_effort_options, harness_model_efforts) = tokio::join!(
         store.list_all_harness_effort_options(),
@@ -134,6 +140,7 @@ pub(crate) async fn load_startup_snapshot(
     Ok(SetupSnapshot {
         harnesses: harnesses.into_iter().collect(),
         settings,
+        profiles,
         catalog: RegistryCatalogSnapshot::default(),
         harness_models: BTreeMap::new(),
         harness_effort_options: harness_effort_options.unwrap_or_default(),
@@ -149,6 +156,7 @@ pub(crate) async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapsho
     let (
         harnesses_res,
         settings_res,
+        profiles_res,
         catalog_res,
         models_res,
         effort_options_res,
@@ -157,6 +165,7 @@ pub(crate) async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapsho
     ) = tokio::join!(
         store.list_harnesses(),
         store.load_settings(),
+        store.list_profiles(),
         cached_registry_catalog(store),
         store.list_all_harness_models(),
         store.list_all_harness_effort_options(),
@@ -172,6 +181,7 @@ pub(crate) async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapsho
         errors.push(t!(app::LOAD_ERROR_SETTINGS, error = error).into_owned());
         Default::default()
     });
+    let profiles = profiles_res.unwrap_or_default();
     let catalog = catalog_res.unwrap_or_else(|error| {
         errors.push(t!(app::LOAD_ERROR_CATALOG, error = error).into_owned());
         Default::default()
@@ -196,6 +206,7 @@ pub(crate) async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapsho
     SetupSnapshot {
         harnesses: harnesses.into_iter().collect(),
         settings,
+        profiles,
         catalog,
         harness_models,
         harness_effort_options,
@@ -429,6 +440,21 @@ pub(crate) fn spawn_load_sessions(store: LocalEventStore, tx: mpsc::UnboundedSen
             .await
             .map_err(|error| error.to_string());
         let _ = tx.send(BgResult::SessionsLoaded { sessions });
+    });
+}
+
+pub(crate) fn spawn_delete_session(
+    store: LocalEventStore,
+    id: Uuid,
+    tx: mpsc::UnboundedSender<BgResult>,
+) {
+    tokio::spawn(async move {
+        let error = store
+            .delete_session(id)
+            .await
+            .err()
+            .map(|error| error.to_string());
+        let _ = tx.send(BgResult::SessionDeleted { id, error });
     });
 }
 

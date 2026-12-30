@@ -221,6 +221,7 @@ pub(crate) struct TiersScreen {
     pub opened: Option<TiersRow>,
     pub dropdown: Option<HarnessDropdown>,
     pub note_edit: Option<NoteEdit>,
+    pub pending_remove: Option<CandidateSlot>,
     pub scroll: usize,
     pub follow_focus: bool,
     pub status: String,

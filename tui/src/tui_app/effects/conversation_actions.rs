@@ -8,14 +8,15 @@ use uuid::Uuid;
 use super::actions::{IdleActionContext, open_connect};
 use crate::export_file::export_conversation;
 use crate::strings::{app, commands};
-use crate::tui_app::background::{BgResult, spawn_load_sessions};
+use crate::tui_app::background::{BgResult, spawn_delete_session, spawn_load_sessions};
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions::{
     leave_session, may_leave, replace_with_disconnected_new, with_stopped_task,
 };
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
-    ResumeFolder, spawn_branch_session, spawn_load_branch_page, spawn_resume_session,
+    ResumeFolder, STOPPING_IS_AWAITED_FOR, spawn_branch_session, spawn_load_branch_page,
+    spawn_resume_session,
 };
 use crate::tui_app::state::session::NextSession;
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -78,6 +79,40 @@ pub(super) fn open_sessions_overlay(ctx: &mut IdleActionContext<'_>) {
     let sessions = ctx.state.session.cached_sessions.clone();
     spawn_load_sessions(ctx.store.clone(), ctx.bg_tx.clone());
     ctx.state.overlay.overlay = Some(Overlay::sessions(sessions, ctx.state.open_session_id()));
+}
+
+pub(super) fn delete_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
+    let is_active = ctx.state.session.logical_session_id == Some(id)
+        || ctx
+            .active
+            .as_ref()
+            .is_some_and(|active| active.logical_session_id == id);
+    if !is_active {
+        spawn_delete_session(ctx.store.clone(), id, ctx.bg_tx.clone());
+        return;
+    }
+    ctx.state.cancel_launch();
+    ctx.state.return_queued_prompts();
+    if let Some(old_bridge) = ctx.bridge.take() {
+        old_bridge.cancel.cancel();
+    }
+    let left = ctx.active.take();
+    ctx.state.session.mode_change = None;
+    ctx.state.return_waiting_prompts();
+    let store = ctx.store.clone();
+    let tx = ctx.bg_tx.clone();
+    tokio::spawn(async move {
+        if let Some(left) = left {
+            let stopping = tokio::spawn(async move { left.live.stop().await });
+            let _ = tokio::time::timeout(STOPPING_IS_AWAITED_FOR, stopping).await;
+        }
+        let error = store
+            .delete_session(id)
+            .await
+            .err()
+            .map(|error| error.to_string());
+        let _ = tx.send(BgResult::SessionDeleted { id, error });
+    });
 }
 
 pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {

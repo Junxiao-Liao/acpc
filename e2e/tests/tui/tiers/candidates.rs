@@ -129,6 +129,12 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
     press(&pty, ENTER, 1).await?;
     focus_row_down(&pty, "Remove candidate", 8).await?;
     press(&pty, ENTER, 1).await?;
+    wait_screen(&pty, "Remove ", 3).await?;
+    wait_screen(&pty, "y remove · n/Esc cancel", 3).await?;
+    pty.write(ENTER)?;
+    settle(150).await;
+    assert_screen(&pty, "y remove · n/Esc cancel");
+    pty.write_str("y")?;
     wait_screen_clear(&pty, &["Intelligence 8"], 3).await?;
     press(&pty, ESC, 1).await?;
     let setup = saved_setup(&world, |setup| setup.worker_candidates.len() == 1).await?;
@@ -298,5 +304,77 @@ async fn changes_made_elsewhere_while_tiers_is_open_are_kept() -> anyhow::Result
     assert_eq!(setup.worker_candidates, elsewhere);
     assert_eq!(setup.concurrency_limits, vec![limit("worker", None, 2)]);
     exit_success(pty, "tiers changed elsewhere").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn collapsed_candidate_delete_and_model_reset_work_safely() -> anyhow::Result<()> {
+    const DELETE_KEY: &[u8] = b"\x1b[3~";
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let store = open_store(&world.data_dir).await?;
+    store
+        .set_harness_default_model("worker", Some("default-model-x"))
+        .await?;
+    drop(store);
+    save_workers(
+        &world,
+        vec![
+            with_intelligence("worker", Some("explicit-worker-model"), 5),
+            with_intelligence("lead", None, 9),
+        ],
+        Vec::new(),
+    )
+    .await?;
+
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    open_tiers(&pty).await?;
+
+    focus_row_down(&pty, "Intelligence 9", 12).await?;
+    assert_screen(&pty, "Del remove");
+    pty.write_str("d")?;
+    wait_screen(&pty, "Remove lead?", 3).await?;
+    assert_screen(&pty, "y remove · n/Esc cancel");
+    pty.write(ENTER)?;
+    settle(150).await;
+    assert_screen(&pty, "Remove lead?");
+    pty.write_str("n")?;
+    wait_screen_clear(&pty, &["Remove lead?"], 3).await?;
+    assert_screen(&pty, "Intelligence 9");
+
+    pty.write(DELETE_KEY)?;
+    wait_screen(&pty, "Remove lead?", 3).await?;
+    pty.write_str("y")?;
+    wait_screen_clear(&pty, &["Intelligence 9"], 3).await?;
+    assert_screen_absent(&pty, "Del remove");
+
+    focus_row_down(&pty, "explicit-worker-model", 8).await?;
+    assert_screen(&pty, "Del reset");
+    pty.write(DELETE_KEY)?;
+    wait_screen_clear(&pty, &["explicit-worker-model"], 3).await?;
+    assert_screen(&pty, "harness default: default-model-x");
+
+    focus_row_down(&pty, "default-model-x · no limit", 10).await?;
+    press(&pty, ENTER, 1).await?;
+    focus_row_down(&pty, "Model", 4).await?;
+    assert_screen(&pty, "Del reset");
+    pty.write(DELETE_KEY)?;
+    wait_screen_clear(&pty, &["default-model-x"], 3).await?;
+
+    press(&pty, ESC, 1).await?;
+    let setup = saved_setup(&world, |setup| {
+        setup.worker_candidates.len() == 1 && setup.worker_candidates[0].model_id.is_none()
+    })
+    .await?;
+    assert_eq!(setup.worker_candidates[0].harness_id, "worker");
+    let worker = open_store(&world.data_dir)
+        .await?
+        .list_harnesses()
+        .await?
+        .remove("worker")
+        .ok_or_else(|| anyhow::anyhow!("worker harness missing"))?;
+    assert_eq!(worker.default_model, None);
+    exit_success(pty, "collapsed candidate delete and model reset").await?;
     Ok(())
 }

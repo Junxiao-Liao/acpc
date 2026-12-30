@@ -109,6 +109,7 @@ pub(crate) fn render_overlay(
             selected,
             scroll,
             query,
+            pending_delete,
         } => render_sessions_dock(
             frame,
             area,
@@ -118,6 +119,7 @@ pub(crate) fn render_overlay(
                 selected: *selected,
                 scroll: *scroll,
                 query,
+                pending_delete: pending_delete.as_ref(),
             },
             hit_map,
         ),

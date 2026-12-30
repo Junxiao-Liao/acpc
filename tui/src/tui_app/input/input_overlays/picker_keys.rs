@@ -3,8 +3,11 @@ use acpc_protocol::local_sessions::LocalSessionSummary;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use uuid::Uuid;
 
-use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{matching_sessions, session_at_row, suggested_session_row};
+use crate::tui_app::input::{UiAction, delete_confirmation_answer};
+use crate::tui_app::overlay_state::{
+    matching_sessions, session_at_row, session_display_title, session_summary_at_row,
+    suggested_session_row,
+};
 use crate::tui_app::text_input::TextInput;
 
 pub(super) struct SessionPicker<'a> {
@@ -12,6 +15,7 @@ pub(super) struct SessionPicker<'a> {
     pub selected: &'a mut usize,
     pub scroll: &'a mut usize,
     pub query: &'a mut TextInput,
+    pub pending_delete: &'a mut Option<(Uuid, String)>,
 }
 
 pub(super) fn handle_mode_picker_key(
@@ -44,6 +48,26 @@ pub(super) fn handle_sessions_key(
     open_session: Option<Uuid>,
     key: KeyEvent,
 ) -> UiAction {
+    if let Some((id, _)) = picker.pending_delete.clone() {
+        if let Some(confirmed) = delete_confirmation_answer(key.code) {
+            *picker.pending_delete = None;
+            if confirmed {
+                return UiAction::DeleteSession(id);
+            }
+        }
+        return UiAction::None;
+    }
+    let deletes_selected = (key.modifiers.contains(KeyModifiers::CONTROL)
+        && key.code == KeyCode::Char('d'))
+        || (key.code == KeyCode::Delete && picker.query.is_empty());
+    if deletes_selected {
+        if let Some(item) =
+            session_summary_at_row(picker.sessions, picker.query.value(), *picker.selected)
+        {
+            *picker.pending_delete = Some((item.id, session_display_title(item)));
+        }
+        return UiAction::None;
+    }
     let visible = matching_sessions(picker.sessions, picker.query.value()).count() + 1;
     let moves_filter_cursor =
         matches!(key.code, KeyCode::Home | KeyCode::End) && !picker.query.is_empty();

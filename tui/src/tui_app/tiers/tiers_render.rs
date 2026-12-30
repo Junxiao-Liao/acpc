@@ -15,6 +15,7 @@ use crate::tui_app::theme::{
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, button_span, render_scrollbar};
 use acpc_core::{DelegationPolicy, TierMode};
+use crossterm::event::KeyCode;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -80,6 +81,15 @@ fn render_tiers_chrome(
     let picks_harness = screen.dropdown.is_some();
     let empty = screen.configured.is_empty() && !screen.loading;
     let mut hints: Vec<(&'static str, Cow<'static, str>, Option<HitTarget>)> = Vec::new();
+    if screen.pending_remove.is_some() {
+        hints.push((
+            "y",
+            t!(tiers::HINT_REMOVE),
+            Some(HitTarget::PressKey(KeyCode::Char('y'))),
+        ));
+        hints.push(("n/Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)));
+        return render_setup_tab_chrome(frame, area, SetupTab::Tiers, right_spans, &hints, hit_map);
+    }
     if !picks_harness && !screen.edits_note() {
         hints.push((
             "Tab",
@@ -99,6 +109,21 @@ fn render_tiers_chrome(
             hints.push(("←→", t!(app::HINT_CHANGE), None));
         }
         hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
+        if !picks_harness && !screen.edits_note() {
+            if screen.can_reset_model(screen.focused) {
+                hints.push((
+                    "Del",
+                    t!(tiers::HINT_RESET),
+                    Some(HitTarget::PressKey(KeyCode::Delete)),
+                ));
+            } else if screen.removable_candidate_slot(screen.focused).is_some() {
+                hints.push((
+                    "Del",
+                    t!(tiers::HINT_REMOVE),
+                    Some(HitTarget::PressKey(KeyCode::Delete)),
+                ));
+            }
+        }
     }
     let leave = if screen.edits_note() {
         t!(app::HINT_CANCEL)

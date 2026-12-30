@@ -15,10 +15,20 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
         }
         Some(Overlay::Sessions {
             sessions,
+            selected,
+            scroll,
             mut query,
-            ..
+            mut pending_delete,
         }) => {
-            if !query.is_empty() {
+            if pending_delete.take().is_some() {
+                state.overlay.overlay = Some(Overlay::Sessions {
+                    sessions,
+                    selected,
+                    scroll,
+                    query,
+                    pending_delete,
+                });
+            } else if !query.is_empty() {
                 query.clear();
                 state.overlay.overlay = Some(Overlay::sessions(sessions, state.open_session_id()));
             }

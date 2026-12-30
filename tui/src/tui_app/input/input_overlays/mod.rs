@@ -99,12 +99,14 @@ fn handle_open_overlay_key(
             selected,
             scroll,
             query,
+            pending_delete,
         } => {
             let mut picker = SessionPicker {
                 sessions,
                 selected,
                 scroll,
                 query,
+                pending_delete,
             };
             handle_sessions_key(&mut picker, state.open_session_id(), key)
         }

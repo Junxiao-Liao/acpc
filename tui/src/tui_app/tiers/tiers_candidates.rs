@@ -1,8 +1,10 @@
 use acpc_core::{ConcurrencyLimit, MAX_INTELLIGENCE, TierCandidate};
 use acpc_protocol::orchestration::Tier;
+use rust_i18n::t;
 
 use super::tiers_screen_impl::step_number;
 use super::tiers_state::{CandidateSlot, TiersDraft, TiersRow, TiersScreen};
+use crate::strings::tiers;
 
 impl TiersDraft {
     pub(crate) fn candidate(&self, slot: CandidateSlot) -> Option<&TierCandidate> {
@@ -119,6 +121,70 @@ impl TiersScreen {
         self.opened = Some(TiersRow::Candidate(slot));
         self.focused = TiersRow::TierHarness(slot);
         self.follow_focus = true;
+    }
+
+    pub(crate) fn removable_candidate_slot(&self, row: TiersRow) -> Option<CandidateSlot> {
+        match row {
+            TiersRow::Candidate(slot) | TiersRow::RemoveCandidate(slot)
+                if self.draft.has_several_candidates(slot.tier)
+                    && self.draft.candidate(slot).is_some() =>
+            {
+                Some(slot)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn request_remove_candidate(&mut self, slot: CandidateSlot) {
+        if !self.draft.has_several_candidates(slot.tier) {
+            return;
+        }
+        let Some(candidate) = self.draft.candidate(slot) else {
+            return;
+        };
+        self.status = t!(
+            tiers::CONFIRM_REMOVE_CANDIDATE,
+            candidate = candidate.name()
+        )
+        .into_owned();
+        self.status_is_error = true;
+        self.pending_remove = Some(slot);
+    }
+
+    pub(crate) fn can_reset_model(&self, row: TiersRow) -> bool {
+        match row {
+            TiersRow::TierModel(slot) => !self.draft.model(slot).is_empty(),
+            TiersRow::DefaultModel(index) => self
+                .configured
+                .get(index)
+                .and_then(|(id, _)| self.draft.defaults.get(id))
+                .is_some_and(|default| !default.model.is_empty()),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn reset_model_to_default(&mut self, row: TiersRow) -> bool {
+        match row {
+            TiersRow::TierModel(slot) => {
+                if let Some(candidate) = self.draft.candidate_mut(slot)
+                    && candidate.model_id.take().is_some()
+                {
+                    return true;
+                }
+                false
+            }
+            TiersRow::DefaultModel(index) => {
+                if let Some((id, _)) = self.configured.get(index)
+                    && let Some(default) = self.draft.defaults.get_mut(id)
+                    && !default.model.is_empty()
+                {
+                    default.model.clear();
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn remove_candidate(&mut self, slot: CandidateSlot) {

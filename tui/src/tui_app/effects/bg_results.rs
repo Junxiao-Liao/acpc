@@ -15,8 +15,9 @@ use crate::tui_app::bg_results_harness::{
 };
 use crate::tui_app::clipboard::copy_conversation;
 use crate::tui_app::conversation_tree::apply_tree_progress;
+use crate::tui_app::history_view::clear_to_disconnected_draft;
 use crate::tui_app::overlay_state::{
-    Overlay, row_of_session, session_at_row, suggested_session_row,
+    Overlay, matching_sessions, row_of_session, session_at_row, suggested_session_row,
 };
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::stored_conversation::StoredConversation;
@@ -56,6 +57,7 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         BgResult::ConversationToCopy(conversation) => copy_loaded(state, conversation),
         BgResult::Tree { request, progress } => apply_tree_progress(state, request, progress),
         BgResult::SessionsLoaded { sessions } => apply_sessions_loaded(state, sessions),
+        BgResult::SessionDeleted { id, error } => apply_session_deleted(state, id, error),
         BgResult::FusionApplied { op_id, outcome } => {
             state.finish_pending_op(op_id);
             apply_fusion_applied(state, outcome);
@@ -155,16 +157,62 @@ fn apply_sessions_loaded(state: &mut TuiState, sessions: Result<Vec<LocalSession
         sessions: shown,
         selected,
         query,
+        pending_delete,
         ..
     }) = state.overlay.overlay.as_mut()
     {
         let untouched = *selected == suggested_session_row(shown, query.value(), open_session);
         let chosen = session_at_row(shown, query.value(), *selected);
         *shown = sessions;
+        if pending_delete
+            .as_ref()
+            .is_some_and(|(id, _)| !shown.iter().any(|item| item.id == *id))
+        {
+            *pending_delete = None;
+        }
         *selected = match chosen {
             _ if untouched => suggested_session_row(shown, query.value(), open_session),
             Some(id) => row_of_session(shown, query.value(), id).unwrap_or(0),
             None => 0,
         };
     }
+}
+
+fn apply_session_deleted(state: &mut TuiState, id: uuid::Uuid, error: Option<String>) {
+    if let Some(error) = error {
+        state.set_toast(
+            t!(app::SESSION_DELETE_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        );
+        return;
+    }
+    state.session.cached_sessions.retain(|item| item.id != id);
+    if let Some(Overlay::Sessions {
+        sessions,
+        selected,
+        scroll,
+        query,
+        pending_delete,
+    }) = state.overlay.overlay.as_mut()
+    {
+        sessions.retain(|item| item.id != id);
+        if pending_delete
+            .as_ref()
+            .is_some_and(|(pending_id, _)| *pending_id == id)
+        {
+            *pending_delete = None;
+        }
+        let max_row = matching_sessions(sessions, query.value()).count();
+        *selected = (*selected).min(max_row);
+        *scroll = (*scroll).min(*selected);
+    }
+    if state.session.logical_session_id == Some(id) {
+        clear_to_disconnected_draft(state);
+        state.overlay.hidden_form = None;
+    }
+    let short = id.to_string()[..8].to_owned();
+    state.set_toast(
+        t!(app::SESSION_DELETED, short = short).into_owned(),
+        ToastKind::Info,
+    );
 }

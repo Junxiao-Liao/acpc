@@ -151,6 +151,14 @@ pub(crate) fn matching_sessions<'a>(
         .filter(move |item| session_matches(item, query))
 }
 
+pub(crate) fn session_display_title(item: &LocalSessionSummary) -> String {
+    let short = &item.id.to_string()[..8];
+    item.title
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .map_or_else(|| format!("#{short}"), str::to_owned)
+}
+
 pub(crate) fn session_at_row(
     sessions: &[LocalSessionSummary],
     query: &str,
@@ -159,6 +167,14 @@ pub(crate) fn session_at_row(
     matching_sessions(sessions, query)
         .nth(row.checked_sub(1)?)
         .map(|item| item.id)
+}
+
+pub(crate) fn session_summary_at_row<'a>(
+    sessions: &'a [LocalSessionSummary],
+    query: &'a str,
+    row: usize,
+) -> Option<&'a LocalSessionSummary> {
+    matching_sessions(sessions, query).nth(row.checked_sub(1)?)
 }
 
 pub(crate) fn row_of_session(
@@ -271,7 +287,11 @@ impl SetupOverlay {
                     && self.connect.login.is_none()
                     && !self.connect.filtering
             }
-            SetupTab::Tiers => self.tiers.dropdown.is_none() && !self.tiers.edits_note(),
+            SetupTab::Tiers => {
+                self.tiers.dropdown.is_none()
+                    && !self.tiers.edits_note()
+                    && self.tiers.pending_remove.is_none()
+            }
         }
     }
 }
@@ -293,6 +313,7 @@ pub(crate) enum Overlay {
         selected: usize,
         scroll: usize,
         query: TextInput,
+        pending_delete: Option<(Uuid, String)>,
     },
     Bridge(Box<BridgeOverlay>),
     Form(FormState),
@@ -321,6 +342,7 @@ impl Overlay {
             sessions,
             scroll: 0,
             query: TextInput::default(),
+            pending_delete: None,
         }
     }
 }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{Harness, RegistryAgentCandidate};
+use acpc_core::{FusionProfile, Harness, LocalSettings, RegistryAgentCandidate};
 use acpc_protocol::capabilities::{HarnessLoginStatus, SessionConfigChoice, SessionModel};
 
 use rust_i18n::t;
@@ -21,6 +21,8 @@ pub(crate) struct ConnectScreen {
     pub first_run: bool,
     pub loading: bool,
     pub configured: Vec<(String, Harness)>,
+    pub settings: LocalSettings,
+    pub profiles: Vec<FusionProfile>,
     pub harness_models: BTreeMap<String, Vec<SessionModel>>,
     pub harness_effort_options: BTreeMap<String, Vec<SessionConfigChoice>>,
     pub harness_model_effort_options: BTreeMap<String, BTreeMap<String, Vec<SessionConfigChoice>>>,
@@ -49,6 +51,8 @@ impl ConnectScreen {
             first_run,
             loading: true,
             configured: Vec::new(),
+            settings: LocalSettings::default(),
+            profiles: Vec::new(),
             harness_models: BTreeMap::new(),
             harness_effort_options: BTreeMap::new(),
             harness_model_effort_options: BTreeMap::new(),
@@ -82,6 +86,8 @@ impl ConnectScreen {
     pub(crate) fn apply_snapshot(&mut self, snapshot: SetupSnapshot) {
         self.loading = false;
         self.configured = snapshot.harnesses;
+        self.settings = snapshot.settings;
+        self.profiles = snapshot.profiles;
         self.harness_models = snapshot.harness_models;
         self.harness_effort_options = snapshot.harness_effort_options;
         self.harness_model_effort_options = snapshot.harness_model_effort_options;

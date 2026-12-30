@@ -1,5 +1,9 @@
 pub(crate) const SESSIONS_TITLE: &str = "overlays.sessions_title";
 pub(crate) const SESSIONS_HINT: &str = "overlays.sessions_hint";
+pub(crate) const SESSIONS_HINT_DEL: &str = "overlays.sessions_hint_del";
+pub(crate) const SESSIONS_HINT_CTRL_D: &str = "overlays.sessions_hint_ctrl_d";
+pub(crate) const SESSIONS_DELETE_HINT: &str = "overlays.sessions_delete_hint";
+pub(crate) const CONFIRM_DELETE_SESSION: &str = "overlays.confirm_delete_session";
 pub(crate) const SEARCH_LABEL: &str = "overlays.search_label";
 pub(crate) const SESSIONS_SEARCH_PLACEHOLDER: &str = "overlays.sessions_search_placeholder";
 pub(crate) const NEW_SESSION: &str = "overlays.new_session";
