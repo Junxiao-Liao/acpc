@@ -8,7 +8,7 @@ use crate::tui_app::background::{
     FusionApplyRequest, FusionOutcome, PendingOpKind, SetupSnapshot, spawn_apply_fusion,
 };
 use crate::tui_app::input::FusionApply;
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, SetupOverlay, SetupTab};
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::tiers_state::mark_tiers_saved;
 
@@ -69,6 +69,23 @@ pub(super) fn apply_fusion_applied(
     if let Some(cached) = state.session.cached_setup.as_mut() {
         cached.settings = saved_settings;
         cache_tier_preferences(cached, &apply.setup);
+        apply_saved_harness_defaults(
+            &mut cached.harnesses,
+            &mut cached.harness_model_efforts,
+            &apply.harness_defaults,
+        );
+    }
+    if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+        apply_saved_harness_defaults(
+            &mut setup.connect.configured,
+            &mut setup.connect.harness_model_efforts,
+            &apply.harness_defaults,
+        );
+        apply_saved_harness_defaults(
+            &mut setup.tiers.configured,
+            &mut setup.tiers.harness_model_efforts,
+            &apply.harness_defaults,
+        );
     }
     if apply.apply_to_session || state.session_is_starting() {
         state.session.tiers_named_on_command_line = false;
@@ -125,24 +142,67 @@ fn show_refused_tiers(state: &mut TuiState, message: String) {
     if let Some(screen) = state.overlay.closed_tiers.as_mut() {
         screen.show_refusal(message.clone());
     }
-    let nothing_else_is_open = match state.overlay.overlay.as_ref() {
-        None => state.composer.editor.is_empty() && state.overlay.approvals.cards.is_empty(),
-        Some(Overlay::Tiers(reopened)) => !reopened.dirty(),
-        Some(_) => false,
-    };
+    if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+        setup.tiers.show_refusal(message.clone());
+        if setup.active_tab == SetupTab::Harnesses {
+            setup.connect.status = message;
+            setup.connect.status_is_error = true;
+        }
+        return;
+    }
+    let nothing_else_is_open = state.overlay.overlay.is_none()
+        && state.composer.editor.is_empty()
+        && state.overlay.approvals.cards.is_empty();
     match state.overlay.closed_tiers.take_if(|_| nothing_else_is_open) {
-        Some(refused) => state.overlay.overlay = Some(Overlay::Tiers(refused)),
+        Some(refused) => {
+            let snapshot = state.session.cached_setup.clone().unwrap_or_default();
+            let setup = SetupOverlay::from_snapshot(
+                SetupTab::Tiers,
+                snapshot,
+                &state.session.harness,
+                false,
+                Some(refused),
+            );
+            state.overlay.overlay = Some(Overlay::Setup(Box::new(setup)));
+        }
         None => show_tiers_error(state, message),
     }
 }
 
 fn show_tiers_error(state: &mut TuiState, message: String) {
     state.return_prompts_no_longer_held();
-    if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
-        screen.status = message;
-        screen.status_is_error = true;
+    if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+        setup.set_status(message, true);
     } else {
         state.set_toast(message, ToastKind::Error);
+    }
+}
+
+fn apply_saved_harness_defaults(
+    harnesses: &mut [(String, acpc_core::Harness)],
+    model_efforts: &mut std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, String>,
+    >,
+    defaults: &[acpc_core::HarnessDefaults],
+) {
+    for default in defaults {
+        if let Some((_, harness)) = harnesses
+            .iter_mut()
+            .find(|(id, _)| *id == default.harness_id)
+        {
+            harness.default_model.clone_from(&default.model_id);
+        }
+        let key = default
+            .model_id
+            .clone()
+            .unwrap_or_else(|| acpc_core::DEFAULT_MODEL_EFFORT_KEY.to_owned());
+        let entry = model_efforts.entry(default.harness_id.clone()).or_default();
+        if let Some(effort) = default.effort.as_ref() {
+            entry.insert(key, effort.clone());
+        } else {
+            entry.remove(&key);
+        }
     }
 }
 

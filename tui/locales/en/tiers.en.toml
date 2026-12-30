@@ -50,3 +50,5 @@ _version = 1
 "tiers.picker_as_typed" = "as typed"
 "tiers.picker_hint" = "Enter select · Esc close"
 "tiers.picker_hint_with_effort" = "Enter select · ←→ effort · Esc close"
+"tiers.open_harnesses" = "Open Harnesses"
+"tiers.note_count" = "%{count}/%{max}"

@@ -9,12 +9,12 @@ use unicode_width::UnicodeWidthStr;
 
 use super::mode_picker_dock::{mode_list, render_mode_picker_dock};
 use super::model_picker_dock::render_model_picker_dock;
-use crate::strings::{app, help};
+use crate::strings::{app, connect, help, tiers};
 use crate::tui_app::bridge_dock::render_bridge_dock;
 use crate::tui_app::commands::SLASH_COMMANDS;
 use crate::tui_app::conversation_tree::render_tree_screen;
 use crate::tui_app::markdown::wrap_words;
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, SetupTab};
 use crate::tui_app::render::is_fullscreen_overlay;
 use crate::tui_app::render_docks_misc::render_sessions_dock;
 use crate::tui_app::render_research_view::render_research_view;
@@ -24,7 +24,39 @@ use crate::tui_app::theme::{accent_style, text_muted_style, text_strong_style};
 
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
+    render_tabbed_screen_chrome,
 };
+
+pub(crate) fn render_setup_tab_chrome<L: AsRef<str>>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    active_tab: SetupTab,
+    right_spans: Vec<Span<'static>>,
+    key_hints: &[(&str, L, Option<HitTarget>)],
+    hit_map: &mut HitMap,
+) -> Rect {
+    let tabs = [
+        (
+            SetupTab::Harnesses,
+            t!(connect::TAB_HARNESSES),
+            HitTarget::SetupTab(SetupTab::Harnesses),
+        ),
+        (
+            SetupTab::Tiers,
+            t!(tiers::BREADCRUMB),
+            HitTarget::SetupTab(SetupTab::Tiers),
+        ),
+    ];
+    render_tabbed_screen_chrome(
+        frame,
+        area,
+        &tabs,
+        &active_tab,
+        right_spans,
+        key_hints,
+        hit_map,
+    )
+}
 
 pub(crate) fn render_overlay(
     frame: &mut Frame<'_>,
@@ -34,12 +66,22 @@ pub(crate) fn render_overlay(
     hit_map: &mut HitMap,
 ) {
     match overlay {
-        Overlay::Connect(connect) => crate::tui_app::connect_render::render_connect_screen(
-            frame, area, state, connect, hit_map,
-        ),
-        Overlay::Tiers(screen) => {
-            crate::tui_app::tiers_render::render_tiers_screen(frame, area, state, screen, hit_map);
-        }
+        Overlay::Setup(setup) => match setup.active_tab {
+            SetupTab::Harnesses => crate::tui_app::connect_render::render_connect_screen(
+                frame,
+                area,
+                state,
+                &setup.connect,
+                hit_map,
+            ),
+            SetupTab::Tiers => crate::tui_app::tiers_render::render_tiers_screen(
+                frame,
+                area,
+                state,
+                &setup.tiers,
+                hit_map,
+            ),
+        },
         Overlay::Help { scroll } => render_help_screen(frame, area, state, *scroll, hit_map),
         Overlay::ModelPicker(picker) => {
             let backdrop = picker

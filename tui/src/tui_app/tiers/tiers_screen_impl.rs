@@ -30,6 +30,8 @@ impl TiersScreen {
             opened: None,
             dropdown: None,
             note_edit: None,
+            scroll: 0,
+            follow_focus: true,
             status: String::new(),
             status_is_error: false,
         }
@@ -172,14 +174,29 @@ impl TiersScreen {
             self.set_candidate_harness(CandidateSlot::LEAD, &lead);
         }
         let saved_defaults = self.saved_harness_defaults();
-        for draft in std::iter::once(&mut self.draft).chain(self.saved_draft.as_mut()) {
-            draft.drop_unknown_harnesses(names);
-            draft.defaults.retain(|id, _| names.contains(id));
-            for (id, default) in &saved_defaults {
-                draft
+        let previous_saved = self
+            .saved_draft
+            .as_ref()
+            .map(|saved| saved.defaults.clone())
+            .unwrap_or_default();
+        self.draft.drop_unknown_harnesses(names);
+        self.draft.defaults.retain(|id, _| names.contains(id));
+        if let Some(saved) = self.saved_draft.as_mut() {
+            saved.drop_unknown_harnesses(names);
+            saved.defaults.retain(|id, _| names.contains(id));
+        }
+        for (id, default) in &saved_defaults {
+            let unedited = self.draft.defaults.get(id) == previous_saved.get(id);
+            if unedited {
+                self.draft.defaults.insert(id.clone(), default.clone());
+            } else {
+                self.draft
                     .defaults
                     .entry(id.clone())
                     .or_insert_with(|| default.clone());
+            }
+            if let Some(saved) = self.saved_draft.as_mut() {
+                saved.defaults.insert(id.clone(), default.clone());
             }
         }
         self.fill_active_tiers();
@@ -312,11 +329,21 @@ pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: 
 }
 
 pub(crate) fn step_number(mut options: Vec<u64>, current: u64, delta: isize) -> u64 {
+    if options.is_empty() {
+        return current;
+    }
     if !options.contains(&current) {
         options.push(current);
         options.sort_unstable();
     }
-    step_cycle(&options, current, delta)
+    let index = options
+        .iter()
+        .position(|option| *option == current)
+        .unwrap_or(0);
+    let next = index
+        .saturating_add_signed(delta)
+        .min(options.len().saturating_sub(1));
+    options.get(next).copied().unwrap_or(current)
 }
 
 pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
@@ -333,11 +360,11 @@ pub(crate) fn mark_tiers_saved(
     apply: &crate::tui_app::input::FusionApply,
 ) {
     let screen = match state.overlay.overlay.as_mut() {
-        Some(crate::tui_app::overlay_state::Overlay::Tiers(screen)) => Some(screen.as_mut()),
+        Some(crate::tui_app::overlay_state::Overlay::Setup(setup)) => Some(&mut setup.tiers),
         Some(crate::tui_app::overlay_state::Overlay::ModelPicker(picker)) => {
             match picker.return_overlay.as_mut().map(Box::as_mut) {
-                Some(crate::tui_app::overlay_state::Overlay::Tiers(screen)) => {
-                    Some(screen.as_mut())
+                Some(crate::tui_app::overlay_state::Overlay::Setup(setup)) => {
+                    Some(&mut setup.tiers)
                 }
                 _ => None,
             }

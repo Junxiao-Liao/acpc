@@ -184,13 +184,104 @@ pub(crate) fn suggested_session_row(
         )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SetupTab {
+    Harnesses,
+    Tiers,
+}
+
+impl SetupTab {
+    pub(crate) fn toggle(self) -> Self {
+        match self {
+            Self::Harnesses => Self::Tiers,
+            Self::Tiers => Self::Harnesses,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct SetupOverlay {
+    pub active_tab: SetupTab,
+    pub connect: crate::tui_app::connect_state::ConnectScreen,
+    pub tiers: crate::tui_app::tiers_state::TiersScreen,
+}
+
+impl SetupOverlay {
+    pub(crate) fn from_snapshot(
+        active_tab: SetupTab,
+        snapshot: crate::tui_app::background::SetupSnapshot,
+        active_harness: &str,
+        first_run: bool,
+        refused_tiers: Option<Box<crate::tui_app::tiers_state::TiersScreen>>,
+    ) -> Self {
+        let mut connect = crate::tui_app::connect_state::ConnectScreen::from_snapshot(
+            snapshot.clone(),
+            first_run,
+        );
+        connect.loading = true;
+        let mut tiers = refused_tiers.unwrap_or_else(|| {
+            Box::new(crate::tui_app::tiers_state::TiersScreen::from_snapshot(
+                snapshot,
+                active_harness,
+            ))
+        });
+        tiers.loading = true;
+        Self {
+            active_tab,
+            connect,
+            tiers: *tiers,
+        }
+    }
+
+    pub(crate) fn apply_snapshot(
+        &mut self,
+        snapshot: crate::tui_app::background::SetupSnapshot,
+        active_harness: &str,
+    ) {
+        self.connect.apply_snapshot(snapshot.clone());
+        self.tiers.apply_snapshot(snapshot, active_harness);
+    }
+
+    pub(crate) fn active_status(&self) -> &str {
+        match self.active_tab {
+            SetupTab::Harnesses => &self.connect.status,
+            SetupTab::Tiers => &self.tiers.status,
+        }
+    }
+
+    pub(crate) fn set_status(&mut self, message: String, is_error: bool) {
+        match self.active_tab {
+            SetupTab::Harnesses => {
+                self.connect.status = message;
+                self.connect.status_is_error = is_error;
+            }
+            SetupTab::Tiers => {
+                self.tiers.status = message;
+                self.tiers.status_is_error = is_error;
+            }
+        }
+    }
+
+    pub(crate) fn can_switch_tabs(&self) -> bool {
+        match self.active_tab {
+            SetupTab::Harnesses => {
+                self.connect.form.is_none()
+                    && self.connect.pending_consent.is_none()
+                    && self.connect.pending_delete.is_none()
+                    && self.connect.login.is_none()
+                    && !self.connect.filtering
+            }
+            SetupTab::Tiers => self.tiers.dropdown.is_none() && !self.tiers.edits_note(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Overlay {
     Help {
         scroll: usize,
     },
-    Connect(Box<crate::tui_app::connect_state::ConnectScreen>),
-    Tiers(Box<crate::tui_app::tiers_state::TiersScreen>),
+    Setup(Box<SetupOverlay>),
     ModelPicker(Box<ModelPickerState>),
     ModePicker {
         modes: Vec<SessionConfigChoice>,

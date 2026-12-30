@@ -9,14 +9,7 @@ use crate::tui_app::state::{ToastKind, TuiState};
 pub(super) fn show_setup_status(state: &mut TuiState, message: String, kind: ToastKind) {
     let is_error = kind == ToastKind::Error;
     match state.overlay.overlay.as_mut() {
-        Some(Overlay::Connect(connect)) => {
-            connect.status = message;
-            connect.status_is_error = is_error;
-        }
-        Some(Overlay::Tiers(screen)) => {
-            screen.status = message;
-            screen.status_is_error = is_error;
-        }
+        Some(Overlay::Setup(setup)) => setup.set_status(message, is_error),
         _ => state.set_toast(message, kind),
     }
 }
@@ -40,17 +33,17 @@ pub(super) fn show_changed_setup(
     remember_setup(state, &snapshot);
     let load_error = snapshot.load_error.clone();
     match state.overlay.overlay.as_mut() {
-        Some(Overlay::Connect(connect)) => {
-            connect.apply_snapshot(snapshot);
-            connect.status_is_error = load_error.is_some() || kind == ToastKind::Error;
-            connect.status = load_error.map_or(message, |error| {
-                t!(connect::DATA_LOAD_FAILED, error = error).into_owned()
-            });
-        }
-        Some(Overlay::Tiers(screen)) => {
-            screen.apply_snapshot(snapshot, &state.session.harness);
-            screen.status_is_error = load_error.is_some() || kind == ToastKind::Error;
-            screen.status = load_error.map_or(message, |error| {
+        Some(Overlay::Setup(setup)) => {
+            let active_harness = state.session.harness.as_str();
+            setup.apply_snapshot(snapshot, active_harness);
+            let is_error = load_error.is_some() || kind == ToastKind::Error;
+            setup.connect.status_is_error = is_error;
+            setup.connect.status = load_error.as_ref().map_or_else(
+                || message.clone(),
+                |error| t!(connect::DATA_LOAD_FAILED, error = error).into_owned(),
+            );
+            setup.tiers.status_is_error = is_error;
+            setup.tiers.status = load_error.map_or(message, |error| {
                 t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned()
             });
         }
@@ -83,25 +76,18 @@ pub(super) fn apply_setup_loaded(state: &mut TuiState, snapshot: SetupSnapshot) 
     let active_harness = state.session.harness.as_str();
     let load_error = snapshot.load_error.clone();
     match state.overlay.overlay.as_mut() {
-        Some(Overlay::Connect(connect)) => {
-            connect.apply_snapshot(snapshot);
+        Some(Overlay::Setup(setup)) => {
+            setup.apply_snapshot(snapshot, active_harness);
             if let Some(error) = load_error {
-                connect.status = t!(connect::DATA_LOAD_FAILED, error = error).into_owned();
-                connect.status_is_error = true;
-            }
-        }
-        Some(Overlay::Tiers(screen)) => {
-            screen.apply_snapshot(snapshot, active_harness);
-            if let Some(error) = load_error {
-                screen.status = t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
-                screen.status_is_error = true;
+                setup.connect.status = t!(connect::DATA_LOAD_FAILED, error = error).into_owned();
+                setup.connect.status_is_error = true;
+                setup.tiers.status = t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned();
+                setup.tiers.status_is_error = true;
             }
         }
         Some(Overlay::ModelPicker(picker)) => {
-            match picker.return_overlay.as_mut().map(Box::as_mut) {
-                Some(Overlay::Connect(connect)) => connect.apply_snapshot(snapshot),
-                Some(Overlay::Tiers(screen)) => screen.apply_snapshot(snapshot, active_harness),
-                _ => {}
+            if let Some(Overlay::Setup(setup)) = picker.return_overlay.as_mut().map(Box::as_mut) {
+                setup.apply_snapshot(snapshot, active_harness);
             }
         }
         _ => {}

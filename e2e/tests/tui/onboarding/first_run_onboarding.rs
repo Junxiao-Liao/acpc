@@ -20,10 +20,10 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
 
     pty.write(ENTER)?;
     wait_screen(&pty, "Command", 5).await?;
-    assert_screen(&pty, "Enter add · Esc cancel");
+    assert_screen(&pty, "Enter next · Esc cancel");
 
     pty.write_str(&mock.display().to_string())?;
-    pty.write(ENTER)?;
+    acpc_e2e::tui_support::submit_add_harness_form(&pty).await?;
     wait_screen(&pty, "Saved mock-acp", 10).await?;
     wait_screen(&pty, "Configured (1)", 8).await?;
 
@@ -94,9 +94,9 @@ async fn a_command_that_does_not_exist_is_saved_with_a_warning() -> anyhow::Resu
             settle(80).await;
         }
         pty.write(ENTER)?;
-        wait_screen(&pty, "Enter add · Esc cancel", 5).await?;
+        wait_screen(&pty, "Enter next · Esc cancel", 5).await?;
         pty.write_str(command)?;
-        pty.write(ENTER)?;
+        acpc_e2e::tui_support::submit_add_harness_form(&pty).await?;
         let program = command.split(' ').next().unwrap_or_default();
         let warning = format!("Saved {program}, but the program {program} was not found");
         wait_screen(&pty, &warning, 8).await?;

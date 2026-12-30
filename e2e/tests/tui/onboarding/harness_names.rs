@@ -32,7 +32,7 @@ async fn setup_with_main_in_every_tier(world: &AcpcWorld) -> anyhow::Result<Tier
 async fn edit_name_of_main(pty: &PtySessionHandle, keys: &str) -> anyhow::Result<()> {
     focus_row_down(pty, "main", 4).await?;
     pty.write_str("e")?;
-    wait_screen(pty, "acpc › Connect › main", 5).await?;
+    wait_screen(pty, "acpc › Harnesses › main", 5).await?;
     focus_row_down(pty, "Name", 6).await?;
     pty.write_str(keys)?;
     wait_screen(pty, "Esc save & close", 5).await?;
@@ -132,8 +132,9 @@ async fn a_name_that_cannot_be_used_changes_no_harness() -> anyhow::Result<()> {
     }
 
     pty.write_str("n")?;
-    wait_screen(&pty, "Enter add", 5).await?;
-    pty.write_str("other --flag\r")?;
+    wait_screen(&pty, "Enter next", 5).await?;
+    pty.write_str("other --flag")?;
+    acpc_e2e::tui_support::submit_add_harness_form(&pty).await?;
     wait_screen(&pty, "there is already a harness 'other'", 5).await?;
     pty.write(ESC)?;
     wait_screen(&pty, "Configured (2)", 5).await?;

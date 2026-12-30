@@ -129,6 +129,63 @@ pub(crate) fn render_screen_chrome<L: AsRef<str>>(
         ));
     }
     let title_line = compose_lr_line(left_spans, right_spans, area.width as usize);
+    finish_screen_chrome(frame, area, title_line, key_hints, hit_map)
+}
+
+pub(crate) fn render_tabbed_screen_chrome<L: AsRef<str>, T: Clone + PartialEq>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    tabs: &[(T, std::borrow::Cow<'_, str>, HitTarget)],
+    active_tab: &T,
+    right_spans: Vec<Span<'static>>,
+    key_hints: &[KeyHint<'_, L>],
+    hit_map: &mut HitMap,
+) -> Rect {
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        Block::default().style(Style::default().bg(canvas_bg())),
+        area,
+    );
+    if area.height < 4 || area.width < 12 {
+        return area;
+    }
+
+    let mut left_spans = vec![
+        Span::raw(" "),
+        Span::styled("acpc", accent_style().add_modifier(Modifier::BOLD)),
+        Span::styled(CRUMB_SEP, Style::default().fg(text_faint_color())),
+    ];
+    let mut column = area.x + 1 + 4 + CRUMB_SEP.width() as u16;
+    for (idx, (tab, label, target)) in tabs.iter().enumerate() {
+        if idx > 0 {
+            left_spans.push(Span::raw(" "));
+            column += 1;
+        }
+        let text = format!(" {} ", label.as_ref());
+        let width = text.width() as u16;
+        let style = if tab == active_tab {
+            filled_style(accent_color())
+        } else {
+            text_muted_style()
+        };
+        hit_map.push_target(
+            Rect::new(column, area.y, width, 1).intersection(area),
+            target.clone(),
+        );
+        column += width;
+        left_spans.push(Span::styled(text, style));
+    }
+    let title_line = compose_lr_line(left_spans, right_spans, area.width as usize);
+    finish_screen_chrome(frame, area, title_line, key_hints, hit_map)
+}
+
+fn finish_screen_chrome<L: AsRef<str>>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    title_line: Line<'static>,
+    key_hints: &[KeyHint<'_, L>],
+    hit_map: &mut HitMap,
+) -> Rect {
     frame.render_widget(
         Paragraph::new(title_line),
         Rect::new(area.x, area.y, area.width, 1),

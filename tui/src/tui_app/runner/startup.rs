@@ -8,8 +8,7 @@ use crate::tui_app::AppLaunch;
 use crate::tui_app::background::{
     BgResult, SetupSnapshot, load_startup_snapshot, spawn_load_sessions, spawn_reload_setup,
 };
-use crate::tui_app::connect_state::ConnectScreen;
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, SetupOverlay, SetupTab};
 use crate::tui_app::session_ops::ResumeFolder;
 use crate::tui_app::session_ops::{SessionBgResult, spawn_resume_session, spawn_start_session};
 use crate::tui_app::state::TuiState;
@@ -64,8 +63,12 @@ pub(super) async fn start_app(
     state.session.cached_setup = Some(snapshot.clone());
     spawn_load_sessions(store.clone(), bg_tx.clone());
     if snapshot.harnesses.is_empty() && state.notifications.notice.is_empty() {
-        state.overlay.overlay = Some(Overlay::Connect(Box::new(ConnectScreen::from_snapshot(
-            snapshot, true,
+        state.overlay.overlay = Some(Overlay::Setup(Box::new(SetupOverlay::from_snapshot(
+            SetupTab::Harnesses,
+            snapshot,
+            &state.session.harness,
+            true,
+            None,
         ))));
         spawn_reload_setup(None, store.clone(), bg_tx.clone());
     } else if launch.open_resume_picker {

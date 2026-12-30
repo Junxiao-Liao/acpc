@@ -6,7 +6,7 @@ use crate::strings::app;
 use crate::tui_app::form_input_connect::leave_form;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input_clipboard::copy_active_selection;
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, SetupTab};
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::tiers_input::apply_closed_tiers;
 
@@ -18,8 +18,13 @@ pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics
         return UiAction::None;
     }
     if let Some(overlay) = &state.overlay.overlay {
-        if matches!(overlay, Overlay::Connect(connect) if connect.first_run && connect.configured.is_empty())
-        {
+        if matches!(
+            overlay,
+            Overlay::Setup(setup)
+                if setup.active_tab == SetupTab::Harnesses
+                    && setup.connect.first_run
+                    && setup.connect.configured.is_empty()
+        ) {
             return UiAction::Quit;
         }
         let action = leave_overlay(state);
@@ -52,8 +57,13 @@ pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics
 fn leave_overlay(state: &mut TuiState) -> UiAction {
     state.overlay.hide_open_form();
     match state.overlay.overlay.take().map(underlying_overlay) {
-        Some(Overlay::Tiers(screen)) => apply_closed_tiers(state, screen),
-        Some(Overlay::Connect(mut connect)) => leave_form(&mut connect).unwrap_or(UiAction::None),
+        Some(Overlay::Setup(mut setup)) => {
+            if setup.active_tab == SetupTab::Harnesses && setup.connect.form.is_some() {
+                leave_form(&mut setup.connect).unwrap_or(UiAction::None)
+            } else {
+                apply_closed_tiers(state, Box::new(setup.tiers))
+            }
+        }
         _ => UiAction::None,
     }
 }

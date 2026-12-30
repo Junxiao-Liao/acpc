@@ -4,8 +4,9 @@ use acpc_protocol::capabilities::SessionConfigChoice;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::tui_app::background::PendingOpKind;
+use crate::tui_app::connect_state::ConnectPane;
 use crate::tui_app::input::{FusionApply, UiAction};
-use crate::tui_app::overlay_state::{ModelPickerState, Overlay, non_empty};
+use crate::tui_app::overlay_state::{ModelPickerState, Overlay, SetupOverlay, SetupTab, non_empty};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::tiers_state::{
     CandidateSlot, HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
@@ -60,8 +61,44 @@ pub(crate) fn apply_closed_tiers(state: &mut TuiState, screen: Box<TiersScreen>)
     UiAction::ApplyFusion(apply)
 }
 
+pub(crate) fn switch_setup_tab(state: &mut TuiState, target: SetupTab) -> UiAction {
+    let Some(Overlay::Setup(mut setup)) = state.overlay.overlay.take() else {
+        return UiAction::None;
+    };
+    if setup.active_tab == target || !setup.can_switch_tabs() || state.pending_op_saves_harness() {
+        state.overlay.overlay = Some(Overlay::Setup(setup));
+        return UiAction::None;
+    }
+    let action = match (setup.active_tab, target) {
+        (SetupTab::Tiers, SetupTab::Harnesses) => {
+            setup.tiers.clear_inactive_note_edit();
+            if setup.tiers.has_edits_to_apply() {
+                let is_open = state.session.session_connected && !state.session_is_starting();
+                let apply = build_fusion_apply(&setup.tiers, is_open);
+                UiAction::ApplyFusion(apply)
+            } else {
+                UiAction::None
+            }
+        }
+        (SetupTab::Harnesses, SetupTab::Tiers) => {
+            if setup.connect.configured.is_empty() {
+                setup.tiers.focused = TiersRow::Mode;
+            }
+            UiAction::None
+        }
+        _ => UiAction::None,
+    };
+    setup.active_tab = target;
+    if target == SetupTab::Harnesses && setup.connect.configured.is_empty() {
+        setup.connect.active_pane = ConnectPane::Configured;
+        setup.connect.left_selected = 0;
+    }
+    state.overlay.overlay = Some(Overlay::Setup(setup));
+    action
+}
+
 pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
-    let Some(Overlay::Tiers(mut screen)) = state.overlay.overlay.take() else {
+    let Some(Overlay::Setup(mut setup)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
     if key.code == KeyCode::Esc {
@@ -71,78 +108,82 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
                 PendingOpKind::ProbingHarness(_) | PendingOpKind::ApplyingFusion
             )
         };
-        if !screen.loading && state.cancel_pending_op_if(belongs_to_tiers) {
-            state.overlay.overlay = Some(Overlay::Tiers(screen));
+        if !setup.tiers.loading && state.cancel_pending_op_if(belongs_to_tiers) {
+            state.overlay.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
-        if screen.dropdown.take().is_some() || screen.undo_note_edit() {
-            state.overlay.overlay = Some(Overlay::Tiers(screen));
+        if setup.tiers.dropdown.take().is_some() || setup.tiers.undo_note_edit() {
+            state.overlay.overlay = Some(Overlay::Setup(setup));
             return UiAction::None;
         }
-        return apply_closed_tiers(state, screen);
+        return apply_closed_tiers(state, Box::new(setup.tiers));
     }
 
-    if let Some(dropdown) = screen.dropdown {
-        handle_dropdown_key(&mut screen, dropdown, key.code);
-        state.overlay.overlay = Some(Overlay::Tiers(screen));
+    if let Some(dropdown) = setup.tiers.dropdown {
+        handle_dropdown_key(&mut setup.tiers, dropdown, key.code);
+        state.overlay.overlay = Some(Overlay::Setup(setup));
         return UiAction::None;
     }
 
-    if screen.edits_note() {
-        screen.handle_note_key(key);
-        state.overlay.overlay = Some(Overlay::Tiers(screen));
+    if setup.tiers.edits_note() {
+        setup.tiers.handle_note_key(key);
+        state.overlay.overlay = Some(Overlay::Setup(setup));
         return UiAction::None;
     }
 
-    if screen.configured.is_empty() {
-        state.overlay.overlay = Some(Overlay::Tiers(screen));
+    if setup.tiers.configured.is_empty() {
+        if matches!(key.code, KeyCode::Enter | KeyCode::Char(' ')) && !setup.tiers.loading {
+            state.overlay.overlay = Some(Overlay::Setup(setup));
+            return switch_setup_tab(state, SetupTab::Harnesses);
+        }
+        state.overlay.overlay = Some(Overlay::Setup(setup));
         return UiAction::None;
     }
 
-    let focused = screen.focused;
+    let focused = setup.tiers.focused;
     match key.code {
-        KeyCode::Up => screen.move_focus(-1),
-        KeyCode::Down => screen.move_focus(1),
-        KeyCode::PageUp => screen.move_focus(-8),
-        KeyCode::PageDown => screen.move_focus(8),
-        KeyCode::Home => screen.move_focus(isize::MIN),
-        KeyCode::End => screen.move_focus(isize::MAX),
+        KeyCode::Up => setup.tiers.move_focus(-1),
+        KeyCode::Down => setup.tiers.move_focus(1),
+        KeyCode::PageUp => setup.tiers.move_focus(-8),
+        KeyCode::PageDown => setup.tiers.move_focus(8),
+        KeyCode::Home => setup.tiers.move_focus(isize::MIN),
+        KeyCode::End => setup.tiers.move_focus(isize::MAX),
         KeyCode::Left => {
-            step_row_value(&mut screen, focused, -1);
+            step_row_value(&mut setup.tiers, focused, -1);
         }
         KeyCode::Right => {
-            step_row_value(&mut screen, focused, 1);
+            step_row_value(&mut setup.tiers, focused, 1);
         }
         KeyCode::Enter | KeyCode::Char(' ') => {
-            return activate_tiers_row(state, screen, focused);
+            return activate_tiers_row(state, setup, focused);
         }
         _ => {}
     }
-    state.overlay.overlay = Some(Overlay::Tiers(screen));
+    state.overlay.overlay = Some(Overlay::Setup(setup));
     UiAction::None
 }
 
 pub(crate) fn activate_tiers_row(
     state: &mut TuiState,
-    mut screen: Box<TiersScreen>,
+    mut setup: Box<SetupOverlay>,
     row: TiersRow,
 ) -> UiAction {
-    match activate_row(&mut screen, row) {
+    match activate_row(&mut setup.tiers, row) {
         TiersRowOutcome::None => {
-            state.overlay.overlay = Some(Overlay::Tiers(screen));
+            state.overlay.overlay = Some(Overlay::Setup(setup));
             UiAction::None
         }
         TiersRowOutcome::Action(action) => {
-            state.overlay.overlay = Some(Overlay::Tiers(screen));
+            state.overlay.overlay = Some(Overlay::Setup(setup));
             *action
         }
-        TiersRowOutcome::Picker(picker) => open_tiers_model_picker(state, screen, picker),
+        TiersRowOutcome::Picker(picker) => open_tiers_model_picker(state, setup, picker),
     }
 }
 
 fn open_tiers_model_picker(
     state: &mut TuiState,
-    screen: Box<TiersScreen>,
+    setup: Box<SetupOverlay>,
     mut picker: Box<ModelPickerState>,
 ) -> UiAction {
     let action = if picker.loading {
@@ -155,7 +196,7 @@ fn open_tiers_model_picker(
     } else {
         UiAction::None
     };
-    picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
+    picker.return_overlay = Some(Box::new(Overlay::Setup(setup)));
     state.overlay.overlay = Some(Overlay::ModelPicker(picker));
     action
 }

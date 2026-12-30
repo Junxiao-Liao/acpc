@@ -212,8 +212,18 @@ pub async fn add_harness_command(
     pty.write(ENTER)?;
     wait_screen(pty, "Command", 3).await?;
     pty.write_str(command)?;
-    pty.write(ENTER)?;
+    submit_add_harness_form(pty).await?;
     wait_screen(pty, &format!("Saved {expected_id}"), 10).await?;
+    Ok(())
+}
+
+pub async fn submit_add_harness_form(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    for _ in 0..7 {
+        pty.write(DOWN)?;
+        settle(40).await;
+    }
+    wait_screen(pty, "Enter add", 3).await?;
+    pty.write(ENTER)?;
     Ok(())
 }
 

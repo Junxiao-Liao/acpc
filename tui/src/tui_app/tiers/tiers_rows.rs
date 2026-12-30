@@ -8,8 +8,8 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::markdown::{wrap_name, wrap_words};
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    accent_color, filled_style, surface_bg, text_color, text_muted_style, text_strong_style,
-    warn_color,
+    accent_color, err_color, filled_style, surface_bg, text_color, text_faint_color,
+    text_muted_style, text_strong_style, warn_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{HitTarget, button_span, current_choice_mark, styled_field_row};
@@ -129,17 +129,37 @@ impl<'a> TiersRows<'a> {
         self.push_wrapped(row, lines);
     }
 
-    pub(super) fn push_input(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn push_input_with_counter(
         &mut self,
         row: TiersRow,
         label: &str,
         input: &TextInput,
         placeholder: &str,
+        counter: &str,
+        count: usize,
+        max: usize,
     ) {
-        let width = self.width.saturating_sub(LABEL_COLUMN + 2);
+        let counter_text = format!(" {counter}");
+        let counter_width = counter_text.width();
+        let width = self
+            .width
+            .saturating_sub(LABEL_COLUMN + 2 + counter_width)
+            .max(10);
         let spans = input.render_spans(true, placeholder, false, width, surface_bg());
+        let counter_color = if count >= max {
+            err_color()
+        } else if count * 10 >= max * 9 {
+            warn_color()
+        } else {
+            text_faint_color()
+        };
         let parts = iter::once(Span::styled(" ", Style::default().bg(surface_bg())))
             .chain(spans)
+            .chain(iter::once(Span::styled(
+                counter_text,
+                Style::default().fg(counter_color).bg(surface_bg()),
+            )))
             .map(ValuePart::from)
             .collect();
         self.push_field(row, label, parts);

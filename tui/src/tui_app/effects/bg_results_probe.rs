@@ -9,7 +9,7 @@ use crate::strings::app;
 use crate::tui_app::background::{PendingOpKind, SetupSnapshot};
 use crate::tui_app::connect_form_render::model_count_label;
 use crate::tui_app::connect_state::ConnectScreen;
-use crate::tui_app::overlay_state::{ModelPickerState, Overlay, format_cmd_line};
+use crate::tui_app::overlay_state::{ModelPickerState, Overlay, SetupTab, format_cmd_line};
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::tiers_state::TiersScreen;
 
@@ -157,12 +157,18 @@ fn show_probe_success(state: &mut TuiState, probed: &ProbedHarness<'_>, in_form:
         probed.record_in(cached.into());
     }
     match state.overlay.overlay.as_mut() {
-        Some(Overlay::Connect(connect)) => show_probe_on_connect(connect, probed, in_form),
-        Some(Overlay::Tiers(screen)) => {
-            probed.record_in(screen.as_mut().into());
-            screen.status = probed.status();
-            screen.status_is_error = false;
-        }
+        Some(Overlay::Setup(setup)) => match setup.active_tab {
+            SetupTab::Harnesses => {
+                probed.record_in((&mut setup.tiers).into());
+                show_probe_on_connect(&mut setup.connect, probed, in_form);
+            }
+            SetupTab::Tiers => {
+                probed.record_in((&mut setup.connect).into());
+                probed.record_in((&mut setup.tiers).into());
+                setup.tiers.status = probed.status();
+                setup.tiers.status_is_error = false;
+            }
+        },
         Some(Overlay::ModelPicker(picker))
             if probed.harness_id == Some(picker.harness_id.as_str()) =>
         {
@@ -221,10 +227,9 @@ fn show_probe_on_model_picker(picker: &mut ModelPickerState, probed: &ProbedHarn
         cache_probe_effort(&mut picker.model_efforts, result, effort);
     }
     picker.probing_model = None;
-    match picker.return_overlay.as_mut().map(Box::as_mut) {
-        Some(Overlay::Connect(connect)) => show_probe_on_connect(connect, probed, false),
-        Some(Overlay::Tiers(screen)) => probed.record_in(screen.as_mut().into()),
-        _ => {}
+    if let Some(Overlay::Setup(setup)) = picker.return_overlay.as_mut().map(Box::as_mut) {
+        probed.record_in((&mut setup.tiers).into());
+        show_probe_on_connect(&mut setup.connect, probed, false);
     }
     picker.sync_effort_to_highlighted();
     picker.loading = picker.probing_model.is_some();
@@ -263,8 +268,11 @@ fn show_probe_failure(
     error: String,
 ) {
     match state.overlay.overlay.as_mut() {
-        Some(Overlay::Connect(connect)) => {
-            if in_form && let Some(form) = connect.form.as_mut() {
+        Some(Overlay::Setup(setup)) => {
+            if setup.active_tab == SetupTab::Harnesses
+                && in_form
+                && let Some(form) = setup.connect.form.as_mut()
+            {
                 form.status = Some(Err(error));
                 return;
             }

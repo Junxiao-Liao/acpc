@@ -6,4 +6,5 @@ pub mod harness_list;
 pub mod inline_controls;
 pub mod mouse_steps;
 pub mod remembered_models;
+pub mod setup_hub_and_polish;
 mod while_working;

@@ -54,7 +54,7 @@ impl FrameScheduler {
 
 pub(crate) fn needs_animation(state: &TuiState, has_login: bool) -> bool {
     let overlay_loading = match &state.overlay.overlay {
-        Some(Overlay::Tiers(screen)) => screen.loading,
+        Some(Overlay::Setup(setup)) => setup.connect.loading || setup.tiers.loading,
         Some(Overlay::ModelPicker(picker)) => picker.loading,
         Some(Overlay::Tree(view)) => view.is_loading,
         Some(Overlay::SideQuestion(view)) => view.is_running(),

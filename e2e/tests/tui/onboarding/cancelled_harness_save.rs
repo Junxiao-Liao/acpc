@@ -22,7 +22,7 @@ async fn save_a_slow_harness(world: &AcpcWorld) -> anyhow::Result<PtySessionHand
     wait_screen(&pty, "Command", 5).await?;
     pty.write_str(&agent.display().to_string())?;
     settle(300).await;
-    pty.write(ENTER)?;
+    acpc_e2e::tui_support::submit_add_harness_form(&pty).await?;
     wait_screen(&pty, "Trying and saving slow-acp", 5).await?;
     Ok(pty)
 }
@@ -75,7 +75,7 @@ async fn a_cancelled_change_of_a_harness_can_be_discarded() -> anyhow::Result<()
     wait_screen(&pty, "Configured (1)", 5).await?;
     focus_row_down(&pty, "main", 4).await?;
     pty.write_str("e")?;
-    wait_screen(&pty, "acpc › Connect › main", 5).await?;
+    wait_screen(&pty, "acpc › Harnesses › main", 5).await?;
     pty.write_str(&BACKSPACE.repeat(before["main"].command.len()))?;
     pty.write_str(&agent.display().to_string())?;
     wait_screen(&pty, "Esc save & close", 5).await?;

@@ -18,9 +18,9 @@ pub(crate) fn apply_model_picker_choice(
         ModelPickerTarget::TierModel(slot) => {
             let effort = selected_effort(picker);
             if let Some(return_overlay) = picker.return_overlay.as_mut()
-                && let crate::tui_app::overlay_state::Overlay::Tiers(screen) =
+                && let crate::tui_app::overlay_state::Overlay::Setup(setup) =
                     return_overlay.as_mut()
-                && let Some(candidate) = screen.draft.candidate_mut(slot)
+                && let Some(candidate) = setup.tiers.draft.candidate_mut(slot)
             {
                 candidate.model_id = non_empty(&chosen_id);
                 candidate.effort = effort;
@@ -30,11 +30,11 @@ pub(crate) fn apply_model_picker_choice(
         ModelPickerTarget::HarnessDefault { harness_id_index } => {
             let effort = selected_effort(picker);
             if let Some(return_overlay) = picker.return_overlay.as_mut()
-                && let crate::tui_app::overlay_state::Overlay::Tiers(screen) =
+                && let crate::tui_app::overlay_state::Overlay::Setup(setup) =
                     return_overlay.as_mut()
-                && let Some((id, _)) = screen.configured.get(harness_id_index).cloned()
+                && let Some((id, _)) = setup.tiers.configured.get(harness_id_index).cloned()
             {
-                let entry = screen.draft.defaults.entry(id).or_insert_with(|| {
+                let entry = setup.tiers.draft.defaults.entry(id).or_insert_with(|| {
                     crate::tui_app::tiers_state::HarnessDefaultDraft {
                         model: String::new(),
                         effort: String::new(),
@@ -48,9 +48,9 @@ pub(crate) fn apply_model_picker_choice(
         ModelPickerTarget::FormDefaultModel => {
             let effort = selected_effort(picker);
             if let Some(return_overlay) = picker.return_overlay.as_mut()
-                && let crate::tui_app::overlay_state::Overlay::Connect(connect) =
+                && let crate::tui_app::overlay_state::Overlay::Setup(setup) =
                     return_overlay.as_mut()
-                && let Some(form) = connect.form.as_mut()
+                && let Some(form) = setup.connect.form.as_mut()
             {
                 form.fields.default_model.set_value(chosen_id);
                 form.fields.default_effort = Some(effort.unwrap_or_default());

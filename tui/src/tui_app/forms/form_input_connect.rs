@@ -13,16 +13,20 @@ pub(crate) fn handle_connect_form_key(connect: &mut ConnectScreen, key: KeyEvent
         return UiAction::None;
     };
     match (form.focused, key.code) {
-        (row, KeyCode::Down) => form.focused = row.step(1),
-        (row, KeyCode::Up) => form.focused = row.step(-1),
+        (_, KeyCode::Down) => form.focused = form.step_row(1),
+        (_, KeyCode::Up) => form.focused = form.step_row(-1),
         (HarnessFormRow::DefaultModel, KeyCode::Enter) if !form.probed_models.is_empty() => {
             return UiAction::OpenFormModelPicker;
         }
         (HarnessFormRow::LoadModels, KeyCode::Enter) => return load_models_of_form(form),
-        (_, KeyCode::Enter) => return submit_form(connect),
-        (HarnessFormRow::Account, KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) => {
+        (
+            HarnessFormRow::Account,
+            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right,
+        ) => {
             form.fields.consumer_subscription = !form.fields.consumer_subscription;
         }
+        (HarnessFormRow::Submit, KeyCode::Enter) => return submit_form(connect),
+        (_, KeyCode::Enter) => form.focused = form.step_row(1),
         (row, _) => {
             if let Some(input) = form.text_input_mut(row) {
                 input.handle_key(key);

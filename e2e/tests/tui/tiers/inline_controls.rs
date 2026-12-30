@@ -101,12 +101,11 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
         "the first harness default is not focused: {focused_row:?}\n{screen}"
     );
     pty.write(TAB)?;
-    settle(160).await;
-    let screen_after_tab = pty.screen_text();
-    assert!(
-        screen_after_tab.contains(&focused_row),
-        "Tab jumped sections inside /tiers instead of leaving single-axis navigation intact:\n{screen_after_tab}"
-    );
+    wait_screen(pty, "Configured", 5).await?;
+    wait_screen_clear(pty, &["Applying the tiers"], 5).await?;
+    pty.write(b"\x1b[Z")?;
+    wait_screen(pty, "Harness defaults", 5).await?;
+    wait_screen(pty, "default model", 5).await?;
 
     Ok(())
 }

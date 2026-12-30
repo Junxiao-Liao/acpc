@@ -52,8 +52,14 @@ impl TiersScreen {
     pub(super) fn handle_note_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Enter => self.note_edit = None,
-            KeyCode::Up => self.move_focus(-1),
-            KeyCode::Down => self.move_focus(1),
+            KeyCode::Up => {
+                self.note_edit = None;
+                self.move_focus(-1);
+            }
+            KeyCode::Down => {
+                self.note_edit = None;
+                self.move_focus(1);
+            }
             _ => self.change_note(|input| {
                 input.handle_key(key);
             }),
@@ -88,7 +94,19 @@ pub(super) fn render_note(rows: &mut TiersRows<'_>, slot: CandidateSlot, depth: 
     let label = nested_label(&t!(tiers::FIELD_NOTE), depth);
     let example = t!(tiers::NOTE_EXAMPLE);
     match screen.edited_note(slot) {
-        Some(input) => rows.push_input(TiersRow::Note(slot), &label, input, &example),
+        Some(input) => {
+            let count = input.value().chars().count();
+            let counter = t!(tiers::NOTE_COUNT, count = count, max = MAX_NOTE_CHARACTERS);
+            rows.push_input_with_counter(
+                TiersRow::Note(slot),
+                &label,
+                input,
+                &example,
+                &counter,
+                count,
+                MAX_NOTE_CHARACTERS,
+            );
+        }
         None => rows.push_text_field(
             TiersRow::Note(slot),
             &label,

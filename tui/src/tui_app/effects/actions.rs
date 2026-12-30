@@ -20,7 +20,6 @@ use crate::tui_app::bridge_actions::{
     EnableBridgeContext, clear_bridge, copy_bridge_link, disable_bridge, enable_bridge,
     open_bridge_overlay,
 };
-use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::conversation_actions::{
     cancel_turn, continue_from, copy_whole_conversation, export_transcript, fork_session,
     open_sessions_overlay, resolve_permission, resume_session, start_new_session, submit_prompt,
@@ -29,7 +28,7 @@ use crate::tui_app::conversation_tree::open_tree;
 use crate::tui_app::form_actions::resolve_form;
 use crate::tui_app::history_actions::load_older_history;
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, SetupOverlay, SetupTab};
 use crate::tui_app::preference_actions::{apply_set_theme, cycle_mode, open_mode_picker, set_mode};
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, leave_session_started_for_commands, open_pending_form,
@@ -37,7 +36,7 @@ use crate::tui_app::session_ops::{
 use crate::tui_app::side_question::ask_side_question;
 use crate::tui_app::sign_in_actions::spawn_sign_in_request;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
+use crate::tui_app::tiers_actions::spawn_picker_probe;
 
 pub(crate) struct IdleActionContext<'a> {
     pub active: &'a mut Option<ActiveSession>,
@@ -171,10 +170,29 @@ pub(crate) fn open_connect(
     state: &mut TuiState,
     first_run: bool,
 ) {
+    open_setup(store, bg_tx, state, SetupTab::Harnesses, first_run);
+}
+
+pub(crate) fn open_setup(
+    store: &LocalEventStore,
+    bg_tx: &mpsc::UnboundedSender<BgResult>,
+    state: &mut TuiState,
+    active_tab: SetupTab,
+    first_run: bool,
+) {
+    let refused_tiers = state
+        .overlay
+        .closed_tiers
+        .take_if(|screen| screen.refused_draft.is_some());
     let snapshot = state.session.cached_setup.clone().unwrap_or_default();
-    let mut connect = ConnectScreen::from_snapshot(snapshot, first_run);
-    connect.loading = true;
-    state.overlay.overlay = Some(Overlay::Connect(Box::new(connect)));
+    let setup = SetupOverlay::from_snapshot(
+        active_tab,
+        snapshot,
+        &state.session.harness,
+        first_run,
+        refused_tiers,
+    );
+    state.overlay.overlay = Some(Overlay::Setup(Box::new(setup)));
     let op_id = state.notifications.pending_op.is_none().then(|| {
         let (op_id, _) = state.start_pending_op(
             PendingOpKind::LoadingSetup,
@@ -187,10 +205,10 @@ pub(crate) fn open_connect(
 
 async fn open_tiers_screen(ctx: &mut IdleActionContext<'_>) {
     leave_session_started_for_commands(ctx).await;
-    open_tiers(ctx.store, ctx.bg_tx, ctx.state);
+    open_setup(ctx.store, ctx.bg_tx, ctx.state, SetupTab::Tiers, false);
 }
 
 async fn open_connect_screen(ctx: &mut IdleActionContext<'_>) {
     leave_session_started_for_commands(ctx).await;
-    open_connect(ctx.store, ctx.bg_tx, ctx.state, false);
+    open_setup(ctx.store, ctx.bg_tx, ctx.state, SetupTab::Harnesses, false);
 }

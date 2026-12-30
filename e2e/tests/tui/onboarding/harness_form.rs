@@ -17,7 +17,7 @@ async fn saved_harness(world: &AcpcWorld) -> anyhow::Result<Harness> {
 async fn open_form_of_main(pty: &PtySessionHandle) -> anyhow::Result<()> {
     focus_row_down(pty, "main", 4).await?;
     pty.write_str("e")?;
-    wait_screen(pty, "acpc › Connect › main", 5).await
+    wait_screen(pty, "acpc › Harnesses › main", 5).await
 }
 
 #[tokio::test]

@@ -48,13 +48,13 @@ pub(super) fn scroll_zone_by(
             state.streaming.workers_scroll = apply(state.streaming.workers_scroll);
         }
         ScrollZone::ConnectLeft => {
-            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
-                connect.left_scroll = apply(connect.left_scroll);
+            if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+                setup.connect.left_scroll = apply(setup.connect.left_scroll);
             }
         }
         ScrollZone::ConnectRight => {
-            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
-                connect.right_scroll = apply(connect.right_scroll);
+            if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+                setup.connect.right_scroll = apply(setup.connect.right_scroll);
             }
         }
         ScrollZone::Tiers => {
@@ -106,17 +106,20 @@ pub(super) fn set_zone_scroll(
         }
         ScrollZone::Workers => state.streaming.workers_scroll = clamped,
         ScrollZone::ConnectLeft => {
-            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
-                connect.left_scroll = clamped;
+            if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+                setup.connect.left_scroll = clamped;
             }
         }
         ScrollZone::ConnectRight => {
-            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
-                connect.right_scroll = clamped;
+            if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+                setup.connect.right_scroll = clamped;
             }
         }
         ScrollZone::Tiers => {
-            let _ = clamped;
+            if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+                setup.tiers.scroll = clamped;
+                setup.tiers.follow_focus = false;
+            }
         }
         ScrollZone::OverlayList => match state.overlay.overlay.as_mut() {
             Some(

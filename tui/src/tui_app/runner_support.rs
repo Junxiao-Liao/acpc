@@ -41,8 +41,8 @@ pub(super) async fn poll_login(
     if status.finished() {
         *attempt = None;
     }
-    if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
-        && let Some((_, shown)) = connect.login.as_mut()
+    if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut()
+        && let Some((_, shown)) = setup.connect.login.as_mut()
     {
         let changed = *shown != status;
         *shown = status;

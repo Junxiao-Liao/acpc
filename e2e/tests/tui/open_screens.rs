@@ -6,8 +6,8 @@ async fn every_screen_names_the_key_that_closes_it_in_a_narrow_window() -> anyho
     seed(&world, vec![script("go", vec![finish()])]);
     let pty = open(&world, NARROW, &[])?;
     for (command, title) in [
-        ("/connect", "› Connect"),
-        ("/tiers", "› Tiers"),
+        ("/connect", "Configured"),
+        ("/tiers", "1-tier"),
         ("/help", "› Help"),
         ("/resume", "Sessions"),
         ("/remote-control", "Remote control"),

@@ -11,45 +11,46 @@ use crate::tui_app::form_input_connect::{
     handle_connect_form_key, leave_form, take_connect_form_model_picker,
 };
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent};
+use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent, SetupOverlay};
 use crate::tui_app::state::TuiState;
+use crate::tui_app::tiers_input::apply_closed_tiers;
 
 pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
-    let Some(Overlay::Connect(mut connect)) = state.overlay.overlay.take() else {
+    let Some(Overlay::Setup(mut setup)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
-    let starts_something = key.code == KeyCode::Enter || !connect.status_is_error;
-    if starts_something && connect.pending_delete.is_none() {
-        connect.status.clear();
+    let starts_something = key.code == KeyCode::Enter || !setup.connect.status_is_error;
+    if starts_something && setup.connect.pending_delete.is_none() {
+        setup.connect.status.clear();
     }
     let action = if key.code == KeyCode::Esc {
-        let Some(action) = close_connect_layer(state, &mut connect) else {
-            return UiAction::None;
+        let Some(action) = close_connect_layer(state, &mut setup.connect) else {
+            return apply_closed_tiers(state, Box::new(setup.tiers));
         };
         action
-    } else if connect.loading {
-        move_in_connect_lists(&mut connect, key.code);
+    } else if setup.connect.loading {
+        move_in_connect_lists(&mut setup.connect, key.code);
         UiAction::None
-    } else if let Some((_, status)) = &connect.login {
+    } else if let Some((_, status)) = &setup.connect.login {
         if key.code == KeyCode::Enter && status.finished() {
-            connect.login = None;
+            setup.connect.login = None;
         }
         UiAction::None
-    } else if let Some(harness_id) = connect.pending_delete.clone() {
-        answer_delete_confirmation(&mut connect, harness_id, key.code)
-    } else if connect.pending_consent.is_some() {
-        answer_runner_consent(&mut connect, key.code)
-    } else if connect.form.is_some() {
+    } else if let Some(harness_id) = setup.connect.pending_delete.clone() {
+        answer_delete_confirmation(&mut setup.connect, harness_id, key.code)
+    } else if setup.connect.pending_consent.is_some() {
+        answer_runner_consent(&mut setup.connect, key.code)
+    } else if setup.connect.form.is_some() {
         if !state.pending_op_saves_harness() {
-            return handle_connect_form_layer(state, connect, key);
+            return handle_connect_form_layer(state, setup, key);
         }
         UiAction::None
-    } else if connect.filtering {
-        handle_registry_filter_key(&mut connect, key)
+    } else if setup.connect.filtering {
+        handle_registry_filter_key(&mut setup.connect, key)
     } else {
-        handle_connect_list_key(&mut connect, key)
+        handle_connect_list_key(&mut setup.connect, key)
     };
-    state.overlay.overlay = Some(Overlay::Connect(connect));
+    state.overlay.overlay = Some(Overlay::Setup(setup));
     action
 }
 
@@ -141,16 +142,16 @@ fn save_registry_harness(id: String, command: String, args: Vec<String>) -> UiAc
 
 fn handle_connect_form_layer(
     state: &mut TuiState,
-    mut connect: Box<ConnectScreen>,
+    mut setup: Box<SetupOverlay>,
     key: KeyEvent,
 ) -> UiAction {
-    let action = handle_connect_form_key(&mut connect, key);
-    if let Some(mut picker) = take_connect_form_model_picker(&connect, &action) {
-        picker.return_overlay = Some(Box::new(Overlay::Connect(connect)));
+    let action = handle_connect_form_key(&mut setup.connect, key);
+    if let Some(mut picker) = take_connect_form_model_picker(&setup.connect, &action) {
+        picker.return_overlay = Some(Box::new(Overlay::Setup(setup)));
         state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
         return UiAction::None;
     }
-    state.overlay.overlay = Some(Overlay::Connect(connect));
+    state.overlay.overlay = Some(Overlay::Setup(setup));
     action
 }
 

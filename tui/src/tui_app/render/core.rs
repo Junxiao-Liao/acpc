@@ -79,8 +79,7 @@ fn hides_main_screen(overlay: &Overlay) -> bool {
 pub(super) fn is_fullscreen_overlay(overlay: &Overlay) -> bool {
     matches!(
         overlay,
-        Overlay::Tiers(_)
-            | Overlay::Connect(_)
+        Overlay::Setup(_)
             | Overlay::Help { .. }
             | Overlay::WorkerInspector { .. }
             | Overlay::Research(_)

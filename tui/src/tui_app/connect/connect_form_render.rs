@@ -13,10 +13,10 @@ use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow};
 use crate::tui_app::state::on_one_line;
 use crate::tui_app::theme::{
-    err_color, ok_color, row_focus_bg, surface_bg, text_faint_color, text_muted_color, tool_color,
-    warn_color,
+    accent_color, err_color, ok_color, row_focus_bg, surface_bg, text_faint_color,
+    text_muted_color, tool_color, warn_color,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, full_row, styled_field_row};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, button_span, full_row, styled_field_row};
 
 const LABEL_WIDTH: usize = 16;
 pub(crate) const FORM_VALUE_OFFSET: u16 = LABEL_WIDTH as u16 + 2;
@@ -37,9 +37,13 @@ pub(crate) fn render_harness_form_view(
         height: area.height - status_height,
         ..area
     };
-    let focused = form.focused as u16;
+    let rows = form.rows();
+    let focused = rows
+        .iter()
+        .position(|row| *row == form.focused)
+        .unwrap_or(0) as u16;
     let scroll = (focused + 1).saturating_sub(rows_area.height);
-    for (index, row) in HarnessFormRow::ALL.into_iter().enumerate() {
+    for (index, &row) in rows.iter().enumerate() {
         let Some(y) = (index as u16).checked_sub(scroll) else {
             continue;
         };
@@ -56,7 +60,7 @@ pub(crate) fn render_harness_form_view(
             frame.set_cursor_position((place.x + FORM_VALUE_OFFSET + column, place.y));
         }
     }
-    let below_rows = area.y + (HarnessFormRow::ALL.len() as u16).min(rows_area.height);
+    let below_rows = area.y + (rows.len() as u16).min(rows_area.height);
     frame.render_widget(
         Paragraph::new(status),
         Rect::new(area.x, below_rows, area.width, area.bottom() - below_rows),
@@ -89,6 +93,10 @@ fn form_line(form: &HarnessForm, row: HarnessFormRow, width: u16) -> Line<'stati
                 tool_color(),
                 text_faint_color(),
             );
+        }
+        HarnessFormRow::Submit => {
+            let button = button_span(&t!(connect::FORM_TITLE_ADD), focused, accent_color());
+            return styled_field_row(focused, width.into(), "", 0, vec![button], "");
         }
         HarnessFormRow::Account => {
             let value = if form.fields.consumer_subscription {
@@ -123,7 +131,9 @@ fn placeholder(form: &HarnessForm, row: HarnessFormRow) -> Cow<'static, str> {
         HarnessFormRow::DefaultModel => t!(connect::FORM_MODEL_PLACEHOLDER),
         HarnessFormRow::Login => t!(connect::FORM_LOGIN_PLACEHOLDER),
         HarnessFormRow::Environment => t!(connect::FORM_ENV_PLACEHOLDER),
-        HarnessFormRow::Account | HarnessFormRow::LoadModels => Cow::Borrowed(""),
+        HarnessFormRow::Account | HarnessFormRow::LoadModels | HarnessFormRow::Submit => {
+            Cow::Borrowed("")
+        }
     }
 }
 

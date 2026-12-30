@@ -37,6 +37,7 @@ pub(crate) enum HitTarget {
     ConnectFilterInput,
     ConnectConfiguredRow(usize),
     ConnectRegistryRow(usize),
+    SetupTab(crate::tui_app::overlay_state::SetupTab),
     FormField(usize),
     FormTab(usize),
     FormOption(usize),

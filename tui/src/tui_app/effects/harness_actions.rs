@@ -161,8 +161,8 @@ pub(super) async fn start_login(ctx: &mut IdleActionContext<'_>, harness_name: S
             let status = attempt.status();
             cancel_login(ctx.login_attempt);
             *ctx.login_attempt = Some(attempt);
-            if let Some(Overlay::Connect(connect)) = ctx.state.overlay.overlay.as_mut() {
-                connect.login = Some((harness_name, status));
+            if let Some(Overlay::Setup(setup)) = ctx.state.overlay.overlay.as_mut() {
+                setup.connect.login = Some((harness_name, status));
             }
         }
         Ok(None) => ctx.state.set_toast(

@@ -5,15 +5,15 @@ use super::tiers_defaults_render::render_defaults_section;
 use super::tiers_rows::{FieldValue, RowHit, TiersRows, ValuePart};
 use crate::strings::{app, tiers};
 use crate::tui_app::markdown::wrap_words;
+use crate::tui_app::overlay_state::SetupTab;
+use crate::tui_app::render_overlays::render_setup_tab_chrome;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     accent_color, err_color, filled_style, ok_color, spinner_frame, surface_bg, text_muted_style,
     tool_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
-use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
-};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, button_span, render_scrollbar};
 use acpc_core::{DelegationPolicy, TierMode};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -41,15 +41,15 @@ pub(crate) fn render_tiers_screen(
         Layout::vertical([Constraint::Fill(1), Constraint::Length(status_height)]).areas(body);
     let mut rows = TiersRows::new(screen, body.width.saturating_sub(1) as usize);
     if screen.configured.is_empty() && !screen.loading {
-        render_missing_harnesses(&mut rows);
+        render_missing_harnesses(frame, content, hit_map);
     } else {
         render_topology_section(&mut rows);
         rows.push_blank();
         render_assignments_section(&mut rows);
         rows.push_blank();
         render_defaults_section(&mut rows, state);
+        render_scrolled_rows(frame, content, rows, screen, state, hit_map);
     }
-    render_scrolled_rows(frame, content, rows, hit_map);
     frame.render_widget(Paragraph::new(status), status_area);
 }
 
@@ -60,8 +60,6 @@ fn render_tiers_chrome(
     screen: &TiersScreen,
     hit_map: &mut HitMap,
 ) -> Rect {
-    let crumb = t!(tiers::BREADCRUMB);
-    let breadcrumbs = ["acpc", crumb.as_ref()];
     let mut right_spans = Vec::new();
     if screen.loading {
         let spin = spinner_frame(state.viewport.tick);
@@ -80,11 +78,28 @@ fn render_tiers_chrome(
         ));
     }
     let picks_harness = screen.dropdown.is_some();
-    let mut hints = vec![("↑↓", t!(app::HINT_MOVE), None)];
-    if screen.focus_has_steps() && !picks_harness {
-        hints.push(("←→", t!(app::HINT_CHANGE), None));
+    let empty = screen.configured.is_empty() && !screen.loading;
+    let mut hints: Vec<(&'static str, Cow<'static, str>, Option<HitTarget>)> = Vec::new();
+    if !picks_harness && !screen.edits_note() {
+        hints.push((
+            "Tab",
+            t!(app::HINT_TABS),
+            Some(HitTarget::SetupTab(SetupTab::Harnesses)),
+        ));
     }
-    hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
+    if empty {
+        hints.push((
+            "Enter",
+            t!(app::HINT_OPEN),
+            Some(HitTarget::SetupTab(SetupTab::Harnesses)),
+        ));
+    } else {
+        hints.push(("↑↓", t!(app::HINT_MOVE), None));
+        if screen.focus_has_steps() && !picks_harness {
+            hints.push(("←→", t!(app::HINT_CHANGE), None));
+        }
+        hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
+    }
     let leave = if screen.edits_note() {
         t!(app::HINT_CANCEL)
     } else if picks_harness || !screen.dirty() {
@@ -95,7 +110,7 @@ fn render_tiers_chrome(
         t!(tiers::HINT_APPLY_CLOSE)
     };
     hints.push(("Esc", leave, Some(HitTarget::CloseOverlay)));
-    render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map)
+    render_setup_tab_chrome(frame, area, SetupTab::Tiers, right_spans, &hints, hit_map)
 }
 
 fn enter_hint(screen: &TiersScreen) -> Option<Cow<'static, str>> {
@@ -121,26 +136,41 @@ fn enter_hint(screen: &TiersScreen) -> Option<Cow<'static, str>> {
     Some(t!(hint))
 }
 
-fn render_missing_harnesses(rows: &mut TiersRows<'_>) {
-    rows.push_blank();
-    rows.push_text(
-        format!("  {}", t!(app::PLACEHOLDER_CONNECT)),
+fn render_missing_harnesses(frame: &mut Frame<'_>, content: Rect, hit_map: &mut HitMap) {
+    let message_line = Line::from(Span::styled(
+        format!("  {}", t!(app::NO_HARNESS_CONFIGURED)),
         text_muted_style(),
-    );
+    ));
+    let button = button_span(&t!(tiers::OPEN_HARNESSES), true, accent_color());
+    let button_line = Line::from(vec![Span::raw("  "), button]);
+    let lines = vec![Line::raw(""), message_line, Line::raw(""), button_line];
+    frame.render_widget(Paragraph::new(lines), content);
+    if content.height >= 4 {
+        hit_map.push_target(
+            Rect::new(content.x, content.y + 3, content.width, 1),
+            HitTarget::SetupTab(SetupTab::Harnesses),
+        );
+    }
 }
 
 fn render_scrolled_rows(
     frame: &mut Frame<'_>,
     content: Rect,
     rows: TiersRows<'_>,
+    screen: &TiersScreen,
+    state: &TuiState,
     hit_map: &mut HitMap,
 ) {
     let viewport = content.height as usize;
     let total = rows.lines.len();
-    let scroll = rows
-        .focused_line
-        .saturating_sub(viewport / 2)
-        .min(rows.lines.len().saturating_sub(viewport));
+    let max_scroll = total.saturating_sub(viewport);
+    let scroll = if screen.follow_focus {
+        rows.focused_line
+            .saturating_sub(viewport / 2)
+            .min(max_scroll)
+    } else {
+        screen.scroll.min(max_scroll)
+    };
     for RowHit {
         line,
         columns,
@@ -160,7 +190,16 @@ fn render_scrolled_rows(
     }
     let visible: Vec<Line<'static>> = rows.lines.into_iter().skip(scroll).take(viewport).collect();
     frame.render_widget(Paragraph::new(visible), content);
-    render_scrollbar(frame, content, total, viewport, scroll, false);
+    if let Some(sb) = render_scrollbar(
+        frame,
+        content,
+        total,
+        viewport,
+        scroll,
+        state.viewport.active_scrollbar_drag == Some(ScrollZone::Tiers),
+    ) {
+        hit_map.push_scrollbar(ScrollZone::Tiers, sb);
+    }
 }
 
 fn status_lines(screen: &TiersScreen, width: u16) -> Vec<Line<'static>> {

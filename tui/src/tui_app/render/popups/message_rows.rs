@@ -116,8 +116,7 @@ fn waiting_message(state: &TuiState) -> Option<std::borrow::Cow<'static, str>> {
 
 fn screen_shows(overlay: &Overlay, message: &str) -> bool {
     let status = match overlay {
-        Overlay::Connect(screen) => &screen.status,
-        Overlay::Tiers(screen) => &screen.status,
+        Overlay::Setup(setup) => setup.active_status(),
         _ => return false,
     };
     on_one_line(status) == message

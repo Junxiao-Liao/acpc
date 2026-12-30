@@ -118,6 +118,7 @@ impl TiersScreen {
         self.draft.replace_candidates(tier, candidates);
         self.opened = Some(TiersRow::Candidate(slot));
         self.focused = TiersRow::TierHarness(slot);
+        self.follow_focus = true;
     }
 
     pub(crate) fn remove_candidate(&mut self, slot: CandidateSlot) {
@@ -137,6 +138,7 @@ impl TiersScreen {
         } else {
             TiersRow::TierHarness(neighbour)
         };
+        self.follow_focus = true;
     }
 
     fn unused_candidate(&self, tier: Tier) -> Option<TierCandidate> {

@@ -26,20 +26,20 @@ pub(super) fn apply_harness_saved(
         ),
         (None, None) => (t!(app::SAVED_ID, id = id), ToastKind::Success),
     };
-    if is_current && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
-        connect.form = None;
-        connect.pending_consent = None;
+    if is_current && let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+        setup.connect.form = None;
+        setup.connect.pending_consent = None;
     }
     show_changed_setup(state, snapshot, message.into_owned(), kind);
-    if is_current && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
-        connect.select_configured(id);
+    if is_current && let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+        setup.connect.select_configured(id);
     }
 }
 
 pub(super) fn show_save_failure(state: &mut TuiState, op_id: u64, error: String) {
     if state.finish_pending_op(op_id)
-        && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
-        && let Some(form) = connect.form.as_mut()
+        && let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut()
+        && let Some(form) = setup.connect.form.as_mut()
     {
         form.status = Some(Err(error));
         form.refused = true;

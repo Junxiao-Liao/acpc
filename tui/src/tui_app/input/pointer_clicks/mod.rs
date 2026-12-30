@@ -22,6 +22,7 @@ use crate::tui_app::question_form::FormAction;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::research_view::{open_research, show_research_pane, toggle_research_source};
 use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState};
+use crate::tui_app::tiers_input::switch_setup_tab;
 use crate::tui_app::ui_chrome::HitTarget;
 use bridge_clicks::{click_bridge_button, click_bridge_field};
 use form_clicks::{
@@ -39,6 +40,9 @@ pub(crate) fn dispatch_click(
     col: u16,
     row: u16,
 ) -> UiAction {
+    if let HitTarget::SetupTab(tab) = target {
+        return switch_setup_tab(state, *tab);
+    }
     if is_tiers_target(target) {
         return dispatch_tiers_click(state, target);
     }

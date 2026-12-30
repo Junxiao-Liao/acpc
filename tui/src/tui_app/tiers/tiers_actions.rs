@@ -6,12 +6,8 @@ use tokio::sync::mpsc;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::background::{
-    BgResult, PendingOpKind, ProbeRequest, spawn_probe_harness, spawn_reload_setup,
-};
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::background::{BgResult, PendingOpKind, ProbeRequest, spawn_probe_harness};
 use crate::tui_app::state::TuiState;
-use crate::tui_app::tiers_state::TiersScreen;
 
 pub(crate) async fn spawn_picker_probe(
     store: &LocalEventStore,
@@ -55,26 +51,4 @@ pub(crate) async fn spawn_picker_probe(
             bg_tx.clone(),
         );
     }
-}
-
-pub(crate) fn open_tiers(
-    store: &LocalEventStore,
-    bg_tx: &mpsc::UnboundedSender<BgResult>,
-    state: &mut TuiState,
-) {
-    let refused = state
-        .overlay
-        .closed_tiers
-        .take_if(|screen| screen.refused_draft.is_some());
-    let mut screen = refused.unwrap_or_else(|| {
-        let snapshot = state.session.cached_setup.clone().unwrap_or_default();
-        Box::new(TiersScreen::from_snapshot(snapshot, &state.session.harness))
-    });
-    screen.loading = true;
-    state.overlay.overlay = Some(Overlay::Tiers(screen));
-    let op_id = state.notifications.pending_op.is_none().then(|| {
-        let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingSetup, t!(app::OP_LOADING));
-        op_id
-    });
-    spawn_reload_setup(op_id, store.clone(), bg_tx.clone());
 }

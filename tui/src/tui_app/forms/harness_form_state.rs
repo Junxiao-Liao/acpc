@@ -21,10 +21,11 @@ pub(crate) enum HarnessFormRow {
     Environment,
     Account,
     LoadModels,
+    Submit,
 }
 
 impl HarnessFormRow {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const EDIT_ROWS: [Self; 7] = [
         Self::Command,
         Self::Name,
         Self::DefaultModel,
@@ -34,11 +35,16 @@ impl HarnessFormRow {
         Self::LoadModels,
     ];
 
-    pub(crate) fn step(self, delta: isize) -> Self {
-        let count = Self::ALL.len() as isize;
-        let index = (self as isize + delta).rem_euclid(count) as usize;
-        Self::ALL.get(index).copied().unwrap_or(self)
-    }
+    pub(crate) const ADD_ROWS: [Self; 8] = [
+        Self::Command,
+        Self::Name,
+        Self::DefaultModel,
+        Self::Login,
+        Self::Environment,
+        Self::Account,
+        Self::LoadModels,
+        Self::Submit,
+    ];
 }
 
 #[derive(Clone, Default)]
@@ -162,6 +168,25 @@ impl HarnessForm {
             .unwrap_or_else(|| derive_id_from_command(self.fields.command_line.value()))
     }
 
+    pub(crate) fn rows(&self) -> &'static [HarnessFormRow] {
+        if self.saved.is_none() {
+            &HarnessFormRow::ADD_ROWS
+        } else {
+            &HarnessFormRow::EDIT_ROWS
+        }
+    }
+
+    pub(crate) fn step_row(&self, delta: isize) -> HarnessFormRow {
+        let rows = self.rows();
+        let count = rows.len() as isize;
+        let index = rows
+            .iter()
+            .position(|row| *row == self.focused)
+            .unwrap_or(0) as isize;
+        let next = (index + delta).rem_euclid(count) as usize;
+        rows.get(next).copied().unwrap_or(self.focused)
+    }
+
     pub(crate) fn text_input(&self, row: HarnessFormRow) -> Option<&TextInput> {
         let fields = &self.fields;
         match row {
@@ -170,7 +195,7 @@ impl HarnessForm {
             HarnessFormRow::DefaultModel => Some(&fields.default_model),
             HarnessFormRow::Login => Some(&fields.login),
             HarnessFormRow::Environment => Some(&fields.env),
-            HarnessFormRow::Account | HarnessFormRow::LoadModels => None,
+            HarnessFormRow::Account | HarnessFormRow::LoadModels | HarnessFormRow::Submit => None,
         }
     }
 
@@ -182,7 +207,7 @@ impl HarnessForm {
             HarnessFormRow::DefaultModel => Some(&mut fields.default_model),
             HarnessFormRow::Login => Some(&mut fields.login),
             HarnessFormRow::Environment => Some(&mut fields.env),
-            HarnessFormRow::Account | HarnessFormRow::LoadModels => None,
+            HarnessFormRow::Account | HarnessFormRow::LoadModels | HarnessFormRow::Submit => None,
         }
     }
 

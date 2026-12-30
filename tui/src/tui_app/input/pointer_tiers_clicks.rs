@@ -22,8 +22,8 @@ pub(crate) fn dispatch_tiers_click(state: &mut TuiState, target: &HitTarget) -> 
             UiAction::None
         }
         HitTarget::TiersDropdownOption(index) => {
-            if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
-                screen.pick_dropdown_option(*index);
+            if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+                setup.tiers.pick_dropdown_option(*index);
             }
             UiAction::None
         }
@@ -36,34 +36,36 @@ fn click_tiers_row(state: &mut TuiState, row: TiersRow) -> UiAction {
     if focus_clicked_row(state, row).is_none() || shows_every_choice {
         return UiAction::None;
     }
-    let Some(Overlay::Tiers(screen)) = state.overlay.overlay.take() else {
+    let Some(Overlay::Setup(setup)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
-    activate_tiers_row(state, screen, row)
+    activate_tiers_row(state, setup, row)
 }
 
 fn focus_clicked_row(state: &mut TuiState, row: TiersRow) -> Option<&mut TiersScreen> {
-    let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() else {
+    let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() else {
         return None;
     };
-    if screen.loading || !screen.rows().contains(&row) {
+    if setup.tiers.loading || !setup.tiers.rows().contains(&row) {
         return None;
     }
-    if let Some(dropdown) = screen.dropdown.take()
+    if let Some(dropdown) = setup.tiers.dropdown.take()
         && row == TiersRow::TierHarness(dropdown.slot)
     {
         return None;
     }
-    screen.focused = row;
-    Some(screen)
+    setup.tiers.focused = row;
+    setup.tiers.clear_inactive_note_edit();
+    setup.tiers.follow_focus = true;
+    Some(&mut setup.tiers)
 }
 
 pub(crate) fn scroll_tiers_focus(state: &mut TuiState, delta: isize) {
-    if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
-        if screen.dropdown.is_some() {
-            screen.move_dropdown(delta);
+    if let Some(Overlay::Setup(setup)) = state.overlay.overlay.as_mut() {
+        if setup.tiers.dropdown.is_some() {
+            setup.tiers.move_dropdown(delta);
         } else {
-            screen.move_focus(delta);
+            setup.tiers.move_focus(delta);
         }
     }
 }

@@ -1,6 +1,6 @@
 use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::form_input::handle_form_paste;
-use crate::tui_app::overlay_state::{Overlay, suggested_session_row};
+use crate::tui_app::overlay_state::{Overlay, SetupTab, suggested_session_row};
 use crate::tui_app::screen_selection::extract_screen_text;
 use crate::tui_app::selection::extract_markdown;
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -9,17 +9,20 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
     let open_session = state.open_session_id();
     if let Some(overlay) = &mut state.overlay.overlay {
         match overlay {
-            Overlay::Connect(connect) => {
-                if let Some(form) = connect.form.as_mut() {
-                    if let Some(input) = form.text_input_mut(form.focused) {
-                        input.insert_str(text);
+            Overlay::Setup(setup) => match setup.active_tab {
+                SetupTab::Harnesses => {
+                    if let Some(form) = setup.connect.form.as_mut() {
+                        if let Some(input) = form.text_input_mut(form.focused) {
+                            input.insert_str(text);
+                        }
+                    } else if setup.connect.filtering {
+                        setup.connect.filter.insert_str(text.trim());
+                        setup.connect.right_selected = 0;
+                        setup.connect.right_scroll = 0;
                     }
-                } else if connect.filtering {
-                    connect.filter.insert_str(text.trim());
-                    connect.right_selected = 0;
-                    connect.right_scroll = 0;
                 }
-            }
+                SetupTab::Tiers => setup.tiers.paste_into_note(text),
+            },
             Overlay::ModelPicker(picker) => {
                 picker.query.insert_str(text.trim());
                 picker.selected = 0;
@@ -31,7 +34,6 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                     input.insert_str(text);
                 }
             }
-            Overlay::Tiers(screen) => screen.paste_into_note(text),
             Overlay::Form(form) => handle_form_paste(form, text),
             Overlay::Sessions {
                 sessions,

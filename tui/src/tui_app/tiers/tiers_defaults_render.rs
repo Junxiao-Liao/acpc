@@ -5,6 +5,7 @@ use super::tiers_assignments_render::{limit_value, nested_label};
 use super::tiers_rows::{FieldValue, LABEL_WIDTH, TiersRows};
 use crate::strings::tiers;
 use crate::tui_app::background::PendingOpKind;
+use crate::tui_app::connect_form_render::model_count_label;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::spinner_frame;
 use crate::tui_app::tiers_state::{HarnessDefaultDraft, TiersRow, TiersScreen};
@@ -47,13 +48,13 @@ fn render_harness_defaults(rows: &mut TiersRows<'_>, index: usize, id: &str) {
     if screen.draft.uses_limits() {
         render_harness_limits(rows, index, id);
     }
-    if screen.catalog_stale(id) {
-        rows.push_action(
-            TiersRow::ProbeModels(index),
-            t!(tiers::PROBE_MODELS).as_ref(),
-            2,
-        );
-    }
+    let count = screen.harness_models.get(id).map_or(0, Vec::len);
+    let label = if count > 0 {
+        format!("{} ({})", t!(tiers::PROBE_MODELS), model_count_label(count))
+    } else {
+        t!(tiers::PROBE_MODELS).into_owned()
+    };
+    rows.push_action(TiersRow::ProbeModels(index), &label, 2);
 }
 
 fn render_harness_limits(rows: &mut TiersRows<'_>, index: usize, id: &str) {

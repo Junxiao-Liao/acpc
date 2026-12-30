@@ -74,9 +74,7 @@ impl TiersScreen {
             rows.push(TiersRow::HarnessLimit(index));
             rows.extend(self.draft.other_model_limits(id).map(TiersRow::OtherLimit));
         }
-        if self.catalog_stale(id) {
-            rows.push(TiersRow::ProbeModels(index));
-        }
+        rows.push(TiersRow::ProbeModels(index));
         rows
     }
 
@@ -95,6 +93,17 @@ impl TiersScreen {
 
     pub(super) fn toggle_opened(&mut self, row: TiersRow) {
         self.opened = (self.opened != Some(row)).then_some(row);
+        self.follow_focus = true;
+    }
+
+    pub(crate) fn clear_inactive_note_edit(&mut self) {
+        if self
+            .note_edit
+            .as_ref()
+            .is_some_and(|edit| self.focused != TiersRow::Note(edit.slot))
+        {
+            self.note_edit = None;
+        }
     }
 
     pub(crate) fn move_focus(&mut self, delta: isize) {
@@ -109,6 +118,8 @@ impl TiersScreen {
         if let Some(row) = rows.get(next) {
             self.focused = *row;
         }
+        self.clear_inactive_note_edit();
+        self.follow_focus = true;
     }
 
     pub(crate) fn move_dropdown(&mut self, delta: isize) {
@@ -116,6 +127,7 @@ impl TiersScreen {
         if let Some(dropdown) = self.dropdown.as_mut() {
             dropdown.selected = dropdown.selected.saturating_add_signed(delta).min(last);
         }
+        self.follow_focus = true;
     }
 
     pub(crate) fn pick_dropdown_option(&mut self, index: usize) {
@@ -124,6 +136,7 @@ impl TiersScreen {
         {
             self.set_candidate_harness(dropdown.slot, &harness);
         }
+        self.follow_focus = true;
     }
 
     pub(crate) fn keep_focus_valid(&mut self) {
@@ -136,5 +149,7 @@ impl TiersScreen {
         if !self.rows().contains(&self.focused) {
             self.focused = TiersRow::Mode;
         }
+        self.clear_inactive_note_edit();
+        self.follow_focus = true;
     }
 }

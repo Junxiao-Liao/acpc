@@ -17,8 +17,9 @@ use crate::tui_app::connect_form_render::{
 };
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::markdown::wrap_words;
-use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow};
+use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow, SetupTab};
 use crate::tui_app::render::{pending_op_status, spinner_frame};
+use crate::tui_app::render_overlays::render_setup_tab_chrome;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_style,
@@ -34,16 +35,7 @@ pub(crate) fn render_connect_screen(
     connect: &ConnectScreen,
     hit_map: &mut HitMap,
 ) {
-    let first = if connect.first_run {
-        t!(connect::BREADCRUMB_FIRST_RUN)
-    } else {
-        t!(connect::BREADCRUMB)
-    };
     let second = opened_step(connect);
-    let breadcrumbs = ["acpc", first.as_ref()]
-        .into_iter()
-        .chain(second.as_deref())
-        .collect::<Vec<_>>();
     let loading = connect.loading.then(|| {
         Span::styled(
             t!(connect::LOADING, spin = spinner_frame(state)),
@@ -51,14 +43,27 @@ pub(crate) fn render_connect_screen(
         )
     });
     let hints = key_hints(state, connect);
-    let body = render_screen_chrome(
-        frame,
-        area,
-        &breadcrumbs,
-        loading.into_iter().collect(),
-        &hints,
-        hit_map,
-    );
+    let body = if let Some(step) = second.as_deref() {
+        let first = t!(connect::TAB_HARNESSES);
+        let breadcrumbs = ["acpc", first.as_ref(), step];
+        render_screen_chrome(
+            frame,
+            area,
+            &breadcrumbs,
+            loading.into_iter().collect(),
+            &hints,
+            hit_map,
+        )
+    } else {
+        let right = loading
+            .or_else(|| {
+                (connect.first_run && connect.configured.is_empty())
+                    .then(|| Span::styled(t!(connect::BREADCRUMB_FIRST_RUN), text_muted_style()))
+            })
+            .into_iter()
+            .collect();
+        render_setup_tab_chrome(frame, area, SetupTab::Harnesses, right, &hints, hit_map)
+    };
     if body.height < 4 || body.width < 20 {
         return;
     }
@@ -168,7 +173,12 @@ fn key_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
     } else {
         app::HINT_CLOSE
     };
-    hints.into_iter().chain([escape_hint(leave)]).collect()
+    let tab_hint = (!connect.filtering).then(|| hint("Tab", app::HINT_TABS, KeyCode::Tab));
+    tab_hint
+        .into_iter()
+        .chain(hints)
+        .chain([escape_hint(leave)])
+        .collect()
 }
 
 fn form_key_hints(form: &HarnessForm) -> Vec<KeyHint> {
@@ -176,8 +186,9 @@ fn form_key_hints(form: &HarnessForm) -> Vec<KeyHint> {
     let enter = match form.focused {
         HarnessFormRow::DefaultModel if !form.probed_models.is_empty() => app::HINT_SELECT,
         HarnessFormRow::LoadModels => app::HINT_LOAD,
-        _ if adds => app::HINT_ADD,
-        _ => app::HINT_SAVE,
+        HarnessFormRow::Account => app::HINT_CHANGE,
+        HarnessFormRow::Submit => app::HINT_ADD,
+        _ => app::HINT_NEXT,
     };
     let change = (form.focused == HarnessFormRow::Account)
         .then(|| hint("←→", app::HINT_CHANGE, KeyCode::Right));
@@ -200,9 +211,18 @@ fn form_key_hints(form: &HarnessForm) -> Vec<KeyHint> {
 fn configured_pane_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
     let enter = |label: &'static str| hint("Enter", label, KeyCode::Enter);
     let row_hints = match (connect.left_selected, connect.selected_configured()) {
-        (0, _) => vec![enter(app::HINT_ADD)],
-        (1, _) => vec![enter(app::HINT_SYNC)],
-        (_, None) => Vec::new(),
+        (0, _) => vec![
+            enter(app::HINT_ADD),
+            hint("s", app::HINT_SYNC, KeyCode::Char('s')),
+        ],
+        (1, _) => vec![
+            enter(app::HINT_SYNC),
+            hint("n", app::HINT_ADD, KeyCode::Char('n')),
+        ],
+        (_, None) => vec![
+            hint("n", app::HINT_ADD, KeyCode::Char('n')),
+            hint("s", app::HINT_SYNC, KeyCode::Char('s')),
+        ],
         (_, Some((id, harness))) => {
             let switch = (state.session.harness != *id).then(|| enter(app::HINT_USE));
             let login = harness
@@ -215,6 +235,8 @@ fn configured_pane_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHi
                 .chain(login)
                 .chain([
                     hint("p", app::HINT_LOAD_MODELS, KeyCode::Char('p')),
+                    hint("n", app::HINT_ADD, KeyCode::Char('n')),
+                    hint("s", app::HINT_SYNC, KeyCode::Char('s')),
                     hint("Del", app::HINT_DELETE, KeyCode::Delete),
                 ])
                 .collect()
@@ -229,11 +251,20 @@ fn configured_pane_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHi
 fn registry_pane_hints(connect: &ConnectScreen) -> Vec<KeyHint> {
     let back = hint("←", app::HINT_CONFIGURED, KeyCode::Left);
     if connect.registry_synced_at_ms.is_none() {
-        return vec![hint("s", app::HINT_SYNC, KeyCode::Char('s')), back];
+        return vec![
+            hint("s", app::HINT_SYNC, KeyCode::Char('s')),
+            hint("n", app::HINT_ADD, KeyCode::Char('n')),
+            back,
+        ];
     }
     registry_row_hint(connect)
         .into_iter()
-        .chain([hint("/", app::HINT_SEARCH, KeyCode::Char('/')), back])
+        .chain([
+            hint("/", app::HINT_SEARCH, KeyCode::Char('/')),
+            hint("s", app::HINT_SYNC, KeyCode::Char('s')),
+            hint("n", app::HINT_ADD, KeyCode::Char('n')),
+            back,
+        ])
         .collect()
 }
 

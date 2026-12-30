@@ -15,9 +15,8 @@ use crate::tui_app::background::{BgResult, spawn_reload_setup};
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::bridge_actions::EnableBridgeContext;
 use crate::tui_app::composer_commands::unknown_command_message;
-use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::history_actions::{leave_session, show_older_history, with_stopped_task};
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, SetupOverlay, SetupTab};
 use crate::tui_app::session_ops::mode_change::show_mode_outcome;
 use crate::tui_app::session_ops::{
     ActiveSession, LaunchEnd, LaunchFailure, LoadedPage, SavedConversation, SessionBgResult,
@@ -296,11 +295,16 @@ fn report_launch_failure(ctx: &mut SessionBgContext<'_>, failure: &LaunchFailure
     ctx.state.set_toast(message.clone(), ToastKind::Error);
     if ctx.active.is_none() && ctx.state.session.harness.is_empty() {
         let snapshot = ctx.state.session.cached_setup.clone().unwrap_or_default();
-        let mut connect = ConnectScreen::from_snapshot(snapshot, false);
-        connect.loading = true;
-        connect.status = message;
-        connect.status_is_error = true;
-        ctx.state.overlay.overlay = Some(Overlay::Connect(Box::new(connect)));
+        let mut setup = SetupOverlay::from_snapshot(
+            SetupTab::Harnesses,
+            snapshot,
+            &ctx.state.session.harness,
+            false,
+            None,
+        );
+        setup.connect.status = message;
+        setup.connect.status_is_error = true;
+        ctx.state.overlay.overlay = Some(Overlay::Setup(Box::new(setup)));
         spawn_reload_setup(None, ctx.store.clone(), ctx.bg_tx.clone());
     }
 }
