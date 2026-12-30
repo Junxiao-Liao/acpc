@@ -314,8 +314,8 @@ test('renaming a harness uses atomic rename instead of saving and deleting', asy
   await dialog.getByLabel('Name').fill('alpha-renamed')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(row(page, 'alpha-renamed')).toContainText('1 model')
-  await expect(row(page, 'alpha')).toHaveCount(0)
+  await expect(row(page, 'Alpha Renamed')).toContainText('1 model')
+  await expect(page.getByRole('region', { name: 'Harnesses' }).getByRole('listitem')).toHaveCount(1)
   const calls = await page.evaluate(() => {
     const local = window as unknown as LocalWindow
     return {
