@@ -61,35 +61,48 @@ fn render_tiers_chrome(
     screen: &TiersScreen,
     hit_map: &mut HitMap,
 ) -> Rect {
-    let mut right_spans = Vec::new();
+    let right_spans = tiers_status_spans(state, screen);
+    let hints = tiers_key_hints(screen);
+    render_setup_tab_chrome(frame, area, SetupTab::Tiers, right_spans, &hints, hit_map)
+}
+
+fn tiers_status_spans(state: &TuiState, screen: &TiersScreen) -> Vec<Span<'static>> {
     if screen.loading {
         let spin = spinner_frame(state.viewport.tick);
-        right_spans.push(Span::styled(
+        vec![Span::styled(
             t!(tiers::LOADING, spin = spin),
             Style::default()
                 .fg(tool_color())
                 .add_modifier(Modifier::BOLD),
-        ));
+        )]
     } else if screen.dirty() {
-        right_spans.push(Span::styled(
+        vec![Span::styled(
             t!(tiers::CHANGED),
             Style::default()
                 .fg(accent_color())
                 .add_modifier(Modifier::BOLD),
-        ));
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
+fn tiers_key_hints(
+    screen: &TiersScreen,
+) -> Vec<(&'static str, Cow<'static, str>, Option<HitTarget>)> {
+    if screen.pending_remove.is_some() {
+        return vec![
+            (
+                "y",
+                t!(tiers::HINT_REMOVE),
+                Some(HitTarget::PressKey(KeyCode::Char('y'))),
+            ),
+            ("n/Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)),
+        ];
     }
     let picks_harness = screen.dropdown.is_some();
     let empty = screen.configured.is_empty() && !screen.loading;
-    let mut hints: Vec<(&'static str, Cow<'static, str>, Option<HitTarget>)> = Vec::new();
-    if screen.pending_remove.is_some() {
-        hints.push((
-            "y",
-            t!(tiers::HINT_REMOVE),
-            Some(HitTarget::PressKey(KeyCode::Char('y'))),
-        ));
-        hints.push(("n/Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)));
-        return render_setup_tab_chrome(frame, area, SetupTab::Tiers, right_spans, &hints, hit_map);
-    }
+    let mut hints = Vec::new();
     if !picks_harness && !screen.edits_note() {
         hints.push((
             "Tab",
@@ -109,23 +122,35 @@ fn render_tiers_chrome(
             hints.push(("←→", t!(app::HINT_CHANGE), None));
         }
         hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
-        if !picks_harness && !screen.edits_note() {
-            if screen.can_reset_model(screen.focused) {
-                hints.push((
-                    "Del",
-                    t!(tiers::HINT_RESET),
-                    Some(HitTarget::PressKey(KeyCode::Delete)),
-                ));
-            } else if screen.removable_candidate_slot(screen.focused).is_some() {
-                hints.push((
-                    "Del",
-                    t!(tiers::HINT_REMOVE),
-                    Some(HitTarget::PressKey(KeyCode::Delete)),
-                ));
-            }
-        }
+        hints.extend(delete_hint(screen, picks_harness));
     }
-    let leave = if screen.edits_note() {
+    hints.push((
+        "Esc",
+        tiers_leave_hint(screen, picks_harness),
+        Some(HitTarget::CloseOverlay),
+    ));
+    hints
+}
+
+fn delete_hint(
+    screen: &TiersScreen,
+    picks_harness: bool,
+) -> Option<(&'static str, Cow<'static, str>, Option<HitTarget>)> {
+    if picks_harness || screen.edits_note() {
+        return None;
+    }
+    let label = if screen.can_reset_model(screen.focused) {
+        tiers::HINT_RESET
+    } else if screen.removable_candidate_slot(screen.focused).is_some() {
+        tiers::HINT_REMOVE
+    } else {
+        return None;
+    };
+    Some(("Del", t!(label), Some(HitTarget::PressKey(KeyCode::Delete))))
+}
+
+fn tiers_leave_hint(screen: &TiersScreen, picks_harness: bool) -> Cow<'static, str> {
+    if screen.edits_note() {
         t!(app::HINT_CANCEL)
     } else if picks_harness || !screen.dirty() {
         t!(app::HINT_CLOSE)
@@ -133,9 +158,7 @@ fn render_tiers_chrome(
         t!(app::HINT_DISCARD)
     } else {
         t!(tiers::HINT_APPLY_CLOSE)
-    };
-    hints.push(("Esc", leave, Some(HitTarget::CloseOverlay)));
-    render_setup_tab_chrome(frame, area, SetupTab::Tiers, right_spans, &hints, hit_map)
+    }
 }
 
 fn enter_hint(screen: &TiersScreen) -> Option<Cow<'static, str>> {

@@ -37,25 +37,17 @@ pub(crate) fn render_setup_tab_chrome<L: AsRef<str>>(
 ) -> Rect {
     let tabs = [
         (
-            SetupTab::Harnesses,
             t!(connect::TAB_HARNESSES),
+            active_tab == SetupTab::Harnesses,
             HitTarget::SetupTab(SetupTab::Harnesses),
         ),
         (
-            SetupTab::Tiers,
             t!(tiers::BREADCRUMB),
+            active_tab == SetupTab::Tiers,
             HitTarget::SetupTab(SetupTab::Tiers),
         ),
     ];
-    render_tabbed_screen_chrome(
-        frame,
-        area,
-        &tabs,
-        &active_tab,
-        right_spans,
-        key_hints,
-        hit_map,
-    )
+    render_tabbed_screen_chrome(frame, area, &tabs, right_spans, key_hints, hit_map)
 }
 
 pub(crate) fn render_overlay(

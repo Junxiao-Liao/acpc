@@ -178,8 +178,7 @@ impl TiersScreen {
         let previous_saved = self
             .saved_draft
             .as_ref()
-            .map(|saved| saved.defaults.clone())
-            .unwrap_or_default();
+            .map_or_default(|saved| saved.defaults.clone());
         self.draft.drop_unknown_harnesses(names);
         self.draft.defaults.retain(|id, _| names.contains(id));
         if let Some(saved) = self.saved_draft.as_mut() {

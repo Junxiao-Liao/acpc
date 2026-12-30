@@ -45,37 +45,14 @@ pub(crate) fn render_sessions_dock(
 ) {
     let SessionsDockView {
         selected,
-        scroll,
         query,
         pending_delete,
+        ..
     } = view;
     let filtered: Vec<_> = matching_sessions(sessions, query.value()).collect();
     let session_focused = selected > 0 && filtered.get(selected - 1).is_some();
-    let hint = if pending_delete.is_some() {
-        t!(overlays::SESSIONS_DELETE_HINT)
-    } else if session_focused && query.is_empty() {
-        t!(overlays::SESSIONS_HINT_DEL)
-    } else if session_focused {
-        t!(overlays::SESSIONS_HINT_CTRL_D)
-    } else {
-        t!(overlays::SESSIONS_HINT)
-    };
-    let confirm_lines = pending_delete
-        .map(|(_, title)| {
-            let prompt = t!(overlays::CONFIRM_DELETE_SESSION, title = title);
-            wrap_words(&prompt, usize::from(area.width).saturating_sub(4).max(1))
-                .into_iter()
-                .map(|row| {
-                    Line::from(Span::styled(
-                        format!("  {}", row.text),
-                        Style::default()
-                            .fg(err_color())
-                            .add_modifier(Modifier::BOLD),
-                    ))
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let hint = sessions_dock_hint(pending_delete.is_some(), session_focused, query.is_empty());
+    let confirm_lines = session_delete_confirm_lines(pending_delete, area.width);
     let confirm_h = confirm_lines.len() as u16;
     let desired = ((filtered.len() + 1).clamp(3, 12) + 3) as u16 + confirm_h;
     let inner = render_dock_chrome(
@@ -114,6 +91,56 @@ pub(crate) fn render_sessions_dock(
         below_confirm.width,
         below_confirm.height.saturating_sub(1),
     );
+    render_sessions_list(frame, list_area, state, &filtered, view, hit_map);
+}
+
+fn sessions_dock_hint(
+    confirming_delete: bool,
+    session_focused: bool,
+    empty_query: bool,
+) -> std::borrow::Cow<'static, str> {
+    if confirming_delete {
+        t!(overlays::SESSIONS_DELETE_HINT)
+    } else if session_focused && empty_query {
+        t!(overlays::SESSIONS_HINT_DEL)
+    } else if session_focused {
+        t!(overlays::SESSIONS_HINT_CTRL_D)
+    } else {
+        t!(overlays::SESSIONS_HINT)
+    }
+}
+
+fn session_delete_confirm_lines(
+    pending_delete: Option<&(Uuid, String)>,
+    width: u16,
+) -> Vec<Line<'static>> {
+    pending_delete.map_or_default(|(_, title)| {
+        let prompt = t!(overlays::CONFIRM_DELETE_SESSION, title = title);
+        wrap_words(&prompt, usize::from(width).saturating_sub(4).max(1))
+            .into_iter()
+            .map(|row| {
+                Line::from(Span::styled(
+                    format!("  {}", row.text),
+                    Style::default()
+                        .fg(err_color())
+                        .add_modifier(Modifier::BOLD),
+                ))
+            })
+            .collect()
+    })
+}
+
+fn render_sessions_list(
+    frame: &mut Frame<'_>,
+    list_area: Rect,
+    state: &TuiState,
+    filtered: &[&LocalSessionSummary],
+    view: SessionsDockView<'_>,
+    hit_map: &mut HitMap,
+) {
+    let SessionsDockView {
+        selected, scroll, ..
+    } = view;
     let row_area_width = list_area.width.saturating_sub(1);
     let content_w = row_area_width as usize;
     let view_h = list_area.height as usize;

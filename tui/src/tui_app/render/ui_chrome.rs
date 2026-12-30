@@ -132,11 +132,10 @@ pub(crate) fn render_screen_chrome<L: AsRef<str>>(
     finish_screen_chrome(frame, area, title_line, key_hints, hit_map)
 }
 
-pub(crate) fn render_tabbed_screen_chrome<L: AsRef<str>, T: Clone + PartialEq>(
+pub(crate) fn render_tabbed_screen_chrome<L: AsRef<str>>(
     frame: &mut Frame<'_>,
     area: Rect,
-    tabs: &[(T, std::borrow::Cow<'_, str>, HitTarget)],
-    active_tab: &T,
+    tabs: &[(std::borrow::Cow<'_, str>, bool, HitTarget)],
     right_spans: Vec<Span<'static>>,
     key_hints: &[KeyHint<'_, L>],
     hit_map: &mut HitMap,
@@ -156,14 +155,14 @@ pub(crate) fn render_tabbed_screen_chrome<L: AsRef<str>, T: Clone + PartialEq>(
         Span::styled(CRUMB_SEP, Style::default().fg(text_faint_color())),
     ];
     let mut column = area.x + 1 + 4 + CRUMB_SEP.width() as u16;
-    for (idx, (tab, label, target)) in tabs.iter().enumerate() {
+    for (idx, (label, is_active, target)) in tabs.iter().enumerate() {
         if idx > 0 {
             left_spans.push(Span::raw(" "));
             column += 1;
         }
         let text = format!(" {} ", label.as_ref());
         let width = text.width() as u16;
-        let style = if tab == active_tab {
+        let style = if *is_active {
             filled_style(accent_color())
         } else {
             text_muted_style()

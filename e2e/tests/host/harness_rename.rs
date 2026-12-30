@@ -2,9 +2,9 @@ use acpc_core::{ConcurrencyLimit, DelegationPolicy, FusionProfile, TierCandidate
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::FakeVersion;
-use acpc_e2e::host_client::launch_host;
+use acpc_e2e::host_client::{HostClient, launch_host};
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[tokio::test]
 async fn atomic_harness_rename_preserves_dependents_and_rejects_conflicts() -> anyhow::Result<()> {
@@ -12,7 +12,64 @@ async fn atomic_harness_rename_preserves_dependents_and_rejects_conflicts() -> a
     let scenario = standard_scenario(&world, FakeVersion::V2);
     world.seed_fake_harness_as("alpha", &scenario, true);
     world.seed_fake_harness_as("beta", &scenario, false);
+    seed_alpha_dependents(&world).await?;
 
+    let (mut host, client, _) = launch_host(&world, true).await?;
+
+    let renamed = client
+        .post_json(
+            "/api/harnesses/alpha/rename",
+            rename_payload(
+                "alpha-renamed",
+                "alpha-bin",
+                &["--acp"],
+                Some("alpha-model"),
+            ),
+        )
+        .await?;
+    assert_eq!(renamed.status, 204, "{renamed:?}");
+
+    assert_renamed_dependents(&client).await?;
+
+    let conflict = client
+        .post_json(
+            "/api/harnesses/alpha-renamed/rename",
+            rename_payload("beta", "alpha-bin", &["--acp"], None),
+        )
+        .await?;
+    assert_eq!(conflict.status, 409, "{conflict:?}");
+    assert!(conflict.raw.contains("beta"), "{conflict:?}");
+
+    let missing = client
+        .post_json(
+            "/api/harnesses/does-not-exist/rename",
+            rename_payload("gamma", "gamma-bin", &[], None),
+        )
+        .await?;
+    assert_eq!(missing.status, 404, "{missing:?}");
+
+    let after = client.get("/api/harnesses").await?;
+    let after_items = after.body.as_array().expect("harnesses array");
+    assert!(
+        after_items.iter().any(|item| item["id"] == "alpha-renamed"),
+        "{after_items:?}"
+    );
+    assert!(
+        after_items.iter().any(|item| item["id"] == "beta"),
+        "{after_items:?}"
+    );
+    assert!(
+        after_items.iter().all(|item| item["id"] != "gamma"),
+        "{after_items:?}"
+    );
+
+    host.close_stdin();
+    let stopped = host.wait_exit(15).await?;
+    assert!(stopped.success(), "{}", stopped.stderr);
+    Ok(())
+}
+
+async fn seed_alpha_dependents(world: &AcpcWorld) -> anyhow::Result<()> {
     let store = db::open_store(&world.data_dir).await?;
     store
         .replace_harness_models(
@@ -69,28 +126,10 @@ async fn atomic_harness_rename_preserves_dependents_and_rejects_conflicts() -> a
             delegation_policy: DelegationPolicy::Flexible,
         })
         .await?;
-    drop(store);
+    Ok(())
+}
 
-    let (mut host, client, _) = launch_host(&world, true).await?;
-
-    let renamed = client
-        .post_json(
-            "/api/harnesses/alpha/rename",
-            json!({
-                "id": "alpha-renamed",
-                "harness": {
-                    "command": "alpha-bin",
-                    "args": ["--acp"],
-                    "env": {},
-                    "login": null,
-                    "consumer_subscription": false,
-                    "default_model": "alpha-model"
-                }
-            }),
-        )
-        .await?;
-    assert_eq!(renamed.status, 204, "{renamed:?}");
-
+async fn assert_renamed_dependents(client: &HostClient) -> anyhow::Result<()> {
     let harnesses = client.get("/api/harnesses").await?;
     assert_eq!(harnesses.status, 200, "{harnesses:?}");
     let items = harnesses.body.as_array().expect("harnesses array");
@@ -135,61 +174,19 @@ async fn atomic_harness_rename_preserves_dependents_and_rejects_conflicts() -> a
         profiles.body[0]["worker_candidates"][0]["harness_id"], "alpha-renamed",
         "{profiles:?}"
     );
-
-    let conflict = client
-        .post_json(
-            "/api/harnesses/alpha-renamed/rename",
-            json!({
-                "id": "beta",
-                "harness": {
-                    "command": "alpha-bin",
-                    "args": ["--acp"],
-                    "env": {},
-                    "login": null,
-                    "consumer_subscription": false,
-                    "default_model": null
-                }
-            }),
-        )
-        .await?;
-    assert_eq!(conflict.status, 409, "{conflict:?}");
-    assert!(conflict.raw.contains("beta"), "{conflict:?}");
-
-    let missing = client
-        .post_json(
-            "/api/harnesses/does-not-exist/rename",
-            json!({
-                "id": "gamma",
-                "harness": {
-                    "command": "gamma-bin",
-                    "args": [],
-                    "env": {},
-                    "login": null,
-                    "consumer_subscription": false,
-                    "default_model": null
-                }
-            }),
-        )
-        .await?;
-    assert_eq!(missing.status, 404, "{missing:?}");
-
-    let after = client.get("/api/harnesses").await?;
-    let after_items = after.body.as_array().expect("harnesses array");
-    assert!(
-        after_items.iter().any(|item| item["id"] == "alpha-renamed"),
-        "{after_items:?}"
-    );
-    assert!(
-        after_items.iter().any(|item| item["id"] == "beta"),
-        "{after_items:?}"
-    );
-    assert!(
-        after_items.iter().all(|item| item["id"] != "gamma"),
-        "{after_items:?}"
-    );
-
-    host.close_stdin();
-    let stopped = host.wait_exit(15).await?;
-    assert!(stopped.success(), "{}", stopped.stderr);
     Ok(())
+}
+
+fn rename_payload(id: &str, command: &str, args: &[&str], default_model: Option<&str>) -> Value {
+    json!({
+        "id": id,
+        "harness": {
+            "command": command,
+            "args": args,
+            "env": {},
+            "login": null,
+            "consumer_subscription": false,
+            "default_model": default_model
+        }
+    })
 }

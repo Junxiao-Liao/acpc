@@ -38,7 +38,9 @@ pub(crate) fn handle_tree_key(
                 UiAction::None
             }
             KeyCode::End => {
-                view.change_rows(|view| view.filter = TreeFilter::ALL[TreeFilter::ALL.len() - 1]);
+                if let Some(last) = TreeFilter::ALL.last().copied() {
+                    view.change_rows(|view| view.filter = last);
+                }
                 UiAction::None
             }
             _ => {

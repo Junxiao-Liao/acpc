@@ -81,14 +81,7 @@ fn filter_labels() -> impl Iterator<Item = (TreeFilter, String)> {
 }
 
 fn filter_spans(shown: TreeFilter, focused: bool) -> Vec<Span<'static>> {
-    let prefix = if focused {
-        Some(Span::styled(
-            "▸ ",
-            accent_style().add_modifier(Modifier::BOLD),
-        ))
-    } else {
-        None
-    };
+    let prefix = focused.then(|| Span::styled("▸ ", accent_style().add_modifier(Modifier::BOLD)));
     prefix
         .into_iter()
         .chain(filter_labels().map(|(filter, label)| {

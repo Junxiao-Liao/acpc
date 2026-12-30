@@ -68,6 +68,7 @@ impl From<Span<'static>> for ValuePart {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct InputCounter<'a> {
     pub input: &'a TextInput,
     pub placeholder: &'a str,
