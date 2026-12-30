@@ -9,7 +9,29 @@ use crate::local_events::database::{
 };
 use crate::local_events::orm;
 use crate::registry::Harness;
-use crate::strings::registry::HARNESS_NAME_TAKEN;
+use crate::strings::registry::{HARNESS_NAME_TAKEN, HARNESS_NOT_REGISTERED};
+
+#[derive(Debug)]
+pub struct HarnessNameTaken(pub String);
+
+impl std::fmt::Display for HarnessNameTaken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(t!(HARNESS_NAME_TAKEN, id = self.0).as_ref())
+    }
+}
+
+impl std::error::Error for HarnessNameTaken {}
+
+#[derive(Debug)]
+pub struct HarnessNotFound(pub String);
+
+impl std::fmt::Display for HarnessNotFound {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(t!(HARNESS_NOT_REGISTERED, id = self.0).as_ref())
+    }
+}
+
+impl std::error::Error for HarnessNotFound {}
 
 const CONVERSATIONS_OF_HARNESSES: &str =
     "SELECT bound.logical_session_id, bound.payload, sessions.cwd
@@ -54,12 +76,20 @@ impl LocalEventStore {
         let harness = harness.clone();
         self.write_exclusively(async move |mut db| {
             let mut transaction = immediate_transaction(&mut db).await?;
+            if let Some(previous) = previous_name.as_deref() {
+                let exists = orm::HarnessRow::filter_by_harness_id(previous.to_owned())
+                    .first()
+                    .exec(&mut transaction)
+                    .await?
+                    .is_some();
+                ensure!(exists, HarnessNotFound(previous.to_owned()));
+            }
             let taken = orm::HarnessRow::filter_by_harness_id(name.clone())
                 .first()
                 .exec(&mut transaction)
                 .await?
                 .is_some();
-            ensure!(!taken, t!(HARNESS_NAME_TAKEN, id = name).to_string());
+            ensure!(!taken, HarnessNameTaken(name.clone()));
             write_harness(&mut transaction, &name, harness).await?;
             if let Some(previous_name) = previous_name {
                 move_conversations(&mut transaction, &previous_name, &name).await?;

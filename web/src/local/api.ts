@@ -156,6 +156,7 @@ export type LocalApi = {
   syncRegistry: () => Promise<Reply<RegistryCatalogSnapshot>>
   probeHarness: (harness: HarnessInput, harnessId?: string) => Promise<Reply<HarnessProbeReply>>
   saveHarness: (id: string, harness: HarnessInput) => Promise<Reply<null>>
+  renameHarness: (previousId: string, id: string, harness: HarnessInput) => Promise<Reply<null>>
   deleteHarness: (id: string) => Promise<Reply<null>>
   settings: () => Promise<Reply<LocalSettings>>
   saveSettings: (changes: Partial<LocalSettings>) => Promise<Reply<null>>

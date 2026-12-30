@@ -207,6 +207,10 @@ fn catalog_api() -> Router<HostState> {
                 .delete(local_routes::local_catalog::delete_harness),
         )
         .route(
+            "/api/harnesses/{id}/rename",
+            axum::routing::post(local_routes::local_catalog::rename_harness),
+        )
+        .route(
             "/api/settings",
             axum::routing::get(local_routes::local_catalog::get_settings)
                 .put(local_routes::local_catalog::save_settings),

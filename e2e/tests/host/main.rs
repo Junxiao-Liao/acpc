@@ -12,6 +12,7 @@ pub mod delegation_channels;
 pub mod fd_churn;
 pub mod file_search;
 pub mod harness_readiness;
+pub mod harness_rename;
 pub mod local_process;
 pub mod native_modes;
 pub mod odd_harnesses;

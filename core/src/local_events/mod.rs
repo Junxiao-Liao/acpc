@@ -22,7 +22,7 @@ mod subagent_tool_rights;
 mod waiting_prompts;
 
 pub use binding::StoredBinding;
-pub use config_store::{StaleTierSetup, TierPreferenceValues};
+pub use config_store::{HarnessNameTaken, HarnessNotFound, StaleTierSetup, TierPreferenceValues};
 pub use database::LocalEventStore;
 pub(crate) use database::now_ms;
 pub(crate) use history::writer::WAIT_AT_THE_END;

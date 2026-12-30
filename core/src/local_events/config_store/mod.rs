@@ -16,6 +16,7 @@ mod remembered_choices;
 mod tier_setup;
 mod transactions;
 
+pub use harness_name::{HarnessNameTaken, HarnessNotFound};
 use remembered_choices::load_tier_preferences_tx;
 pub use tier_setup::StaleTierSetup;
 use transactions::{delete_harness_row, load_settings_tx, save_settings_tx, write_harness};

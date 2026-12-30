@@ -27,8 +27,8 @@ mod settings;
 mod tiers;
 
 pub(crate) use harnesses::{
-    delete_harness, harnesses, probe_harness_config, registry_catalog, sync_registry,
-    upsert_harness,
+    delete_harness, harnesses, probe_harness_config, registry_catalog, rename_harness,
+    sync_registry, upsert_harness,
 };
 pub(crate) use profiles::{delete_profile, list_profiles, save_profile};
 pub(crate) use settings::{get_settings, save_settings};

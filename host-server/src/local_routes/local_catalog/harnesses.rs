@@ -1,3 +1,5 @@
+use acpc_core::{HarnessNameTaken, HarnessNotFound};
+
 use super::{
     Deserialize, DetailedError, HARNESS_COMMAND_EMPTY, HARNESS_DELETION_FAILED, HARNESS_NOT_FOUND,
     HARNESSES_UNAVAILABLE, Harness, HostState, INVALID_HARNESS_CONFIGURATION, Json, JsonRejection,
@@ -11,6 +13,12 @@ pub(crate) struct ProbeHarnessRequest {
     #[serde(default)]
     harness_id: Option<String>,
     #[serde(flatten)]
+    harness: Harness,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RenameHarnessRequest {
+    id: String,
     harness: Harness,
 }
 
@@ -173,6 +181,32 @@ pub(crate) async fn upsert_harness(
                 StatusCode::BAD_REQUEST,
                 t!(INVALID_HARNESS_CONFIGURATION, error = error).into_owned(),
             )
+        })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn rename_harness(
+    State(state): State<HostState>,
+    id: Result<Path<String>, PathRejection>,
+    body: Result<Json<RenameHarnessRequest>, JsonRejection>,
+) -> Result<StatusCode, DetailedError> {
+    let previous_id = path_value(id)?;
+    let request = json_body(body)?;
+    state
+        .store
+        .save_harness_under_free_name(Some(&previous_id), &request.id, &request.harness)
+        .await
+        .map_err(|error| {
+            if error.is::<HarnessNotFound>() {
+                DetailedError::message(StatusCode::NOT_FOUND, error.to_string())
+            } else if error.is::<HarnessNameTaken>() {
+                DetailedError::message(StatusCode::CONFLICT, error.to_string())
+            } else {
+                DetailedError::message(
+                    StatusCode::BAD_REQUEST,
+                    t!(INVALID_HARNESS_CONFIGURATION, error = error).into_owned(),
+                )
+            }
         })?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -47,9 +47,12 @@ export function useHarnessChanges(
 
   const save = (id: string, input: HarnessInput, earlierId?: string) =>
     change(id, STRINGS.errors.local.saveHarness, async (local) => {
-      requireSuccess(await local.saveHarness(id, input))
-      if (earlierId !== undefined && earlierId !== id)
-        requireSuccess(await local.deleteHarness(earlierId))
+      if (earlierId !== undefined && earlierId !== id) {
+        requireSuccess(await local.renameHarness(earlierId, id, input))
+        forgetCheck(earlierId)
+      } else {
+        requireSuccess(await local.saveHarness(id, input))
+      }
     })
 
   const remove = (id: string) =>

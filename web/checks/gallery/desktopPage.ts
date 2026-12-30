@@ -172,6 +172,7 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
       notify: () => Promise.resolve(true),
       probeHarness: ({ command }: { command: string }) => reply(sample.probes[command]),
       saveHarness: () => reply(null),
+      renameHarness: () => reply(null),
       saveSettings: () => reply(null),
       saveTierSetup: (setup: unknown) => reply({ setup, revision: 'next' }),
       startLogin: () =>

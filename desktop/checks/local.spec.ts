@@ -113,6 +113,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'registryCatalog',
       'release',
       'remoteAccount',
+      'renameHarness',
       'resolveForm',
       'resolvePermission',
       'resume',

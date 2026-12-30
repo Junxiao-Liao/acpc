@@ -9,6 +9,8 @@ type SavedHarness = { command: string; args: string[]; env: Record<string, strin
 
 type LocalWindow = {
   saved: Record<string, SavedHarness>
+  renamed: Array<{ previousId: string; id: string; input: SavedHarness }>
+  deleted: string[]
   probed: string[]
   signedIn?: boolean
   loginAnswers: Array<'waiting' | 'lost' | 'succeeded'>
@@ -63,7 +65,14 @@ async function openHarnesses(
     ({ stored, agents }) => {
       const ok = (data: unknown) => Promise.resolve({ status: 200, data })
       const local = window as unknown as LocalWindow
-      Object.assign(window, { saved: {}, probed: [], loginAnswers: [], cancelled: [] })
+      Object.assign(window, {
+        saved: {},
+        renamed: [],
+        deleted: [],
+        probed: [],
+        loginAnswers: [],
+        cancelled: [],
+      })
       const harnesses = [...stored] as Array<Record<string, unknown>>
       const waiting = {
         state: 'awaiting_user',
@@ -82,7 +91,21 @@ async function openHarnesses(
           harnesses.splice(at < 0 ? harnesses.length : at, at < 0 ? 0 : 1, next)
           return ok(null)
         },
+        renameHarness: (previousId: string, id: string, input: SavedHarness) => {
+          local.renamed.push({ previousId, id, input })
+          const at = harnesses.findIndex((item) => item.id === previousId)
+          if (at < 0)
+            return Promise.resolve({
+              status: 404,
+              data: null,
+              error: `there is no harness '${previousId}'`,
+            })
+          const existing = harnesses[at]
+          harnesses.splice(at, 1, { ...existing, ...input, id, installed: true })
+          return ok(null)
+        },
         deleteHarness: (id: string) => {
+          local.deleted.push(id)
           harnesses.splice(
             harnesses.findIndex((item) => item.id === id),
             1,
@@ -278,6 +301,33 @@ test('commands and variables are saved as they were written', async ({ page }) =
     command: String.raw`C:\Tools\agent.exe`,
     args: ['--root', String.raw`C:\My Files`, 'two words', String.raw`a\b`],
     env: { A: '1,B=2', C: ' 3 ' },
+  })
+})
+
+test('renaming a harness uses atomic rename instead of saving and deleting', async ({ page }) => {
+  await openHarnesses(page, ['alpha'])
+  await row(page, 'alpha')
+    .getByRole('button', { name: /^More for/ })
+    .click()
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit alpha' })
+  await dialog.getByLabel('Name').fill('alpha-renamed')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(row(page, 'alpha-renamed')).toContainText('1 model')
+  await expect(row(page, 'alpha')).toHaveCount(0)
+  const calls = await page.evaluate(() => {
+    const local = window as unknown as LocalWindow
+    return {
+      saved: Object.keys(local.saved),
+      renamed: local.renamed.map(({ previousId, id }) => ({ previousId, id })),
+      deleted: local.deleted,
+    }
+  })
+  expect(calls).toEqual({
+    saved: [],
+    renamed: [{ previousId: 'alpha', id: 'alpha-renamed' }],
+    deleted: [],
   })
 })
 

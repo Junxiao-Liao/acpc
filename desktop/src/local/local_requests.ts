@@ -119,6 +119,14 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
     args.length === 2 && isNewHarnessName(args[0]) && isRecord(args[1])
       ? ['PUT', `/api/harnesses/${encodeURIComponent(args[0])}`, args[1]]
       : null,
+  renameHarness: (args) =>
+    args.length === 3 && isHarnessId(args[0]) && isNewHarnessName(args[1]) && isRecord(args[2])
+      ? [
+          'POST',
+          `/api/harnesses/${encodeURIComponent(args[0])}/rename`,
+          { id: args[1], harness: args[2] },
+        ]
+      : null,
   deleteHarness: (args) =>
     args.length === 1 && isHarnessId(args[0])
       ? ['DELETE', `/api/harnesses/${encodeURIComponent(args[0])}`]

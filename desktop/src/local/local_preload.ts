@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('acpcLocal', {
       harnessId !== undefined && harnessId !== '' ? [harness, harnessId] : [harness],
     ),
   saveHarness: (id: string, harness: unknown) => request('saveHarness', [id, harness]),
+  renameHarness: (previousId: string, id: string, harness: unknown) =>
+    request('renameHarness', [previousId, id, harness]),
   deleteHarness: (id: string) => request('deleteHarness', [id]),
   settings: () => request('settings', []),
   saveSettings: (settings: unknown) => request('saveSettings', [settings]),
