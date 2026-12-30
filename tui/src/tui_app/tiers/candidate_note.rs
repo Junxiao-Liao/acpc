@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use rust_i18n::t;
 
 use super::tiers_assignments_render::nested_label;
-use super::tiers_rows::{FieldValue, TiersRows};
+use super::tiers_rows::{FieldValue, InputCounter, TiersRows};
 use super::tiers_state::{CandidateSlot, NoteEdit, TiersRow, TiersScreen};
 use crate::strings::tiers;
 use crate::tui_app::text_input::TextInput;
@@ -100,11 +100,13 @@ pub(super) fn render_note(rows: &mut TiersRows<'_>, slot: CandidateSlot, depth: 
             rows.push_input_with_counter(
                 TiersRow::Note(slot),
                 &label,
-                input,
-                &example,
-                &counter,
-                count,
-                MAX_NOTE_CHARACTERS,
+                InputCounter {
+                    input,
+                    placeholder: &example,
+                    counter: &counter,
+                    count,
+                    max: MAX_NOTE_CHARACTERS,
+                },
             );
         }
         None => rows.push_text_field(

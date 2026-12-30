@@ -69,6 +69,14 @@ impl From<Span<'static>> for ValuePart {
     }
 }
 
+pub(super) struct InputCounter<'a> {
+    pub input: &'a TextInput,
+    pub placeholder: &'a str,
+    pub counter: &'a str,
+    pub count: usize,
+    pub max: usize,
+}
+
 pub(super) struct TiersRows<'a> {
     pub screen: &'a TiersScreen,
     pub width: usize,
@@ -129,27 +137,24 @@ impl<'a> TiersRows<'a> {
         self.push_wrapped(row, lines);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn push_input_with_counter(
         &mut self,
         row: TiersRow,
         label: &str,
-        input: &TextInput,
-        placeholder: &str,
-        counter: &str,
-        count: usize,
-        max: usize,
+        field: InputCounter<'_>,
     ) {
-        let counter_text = format!(" {counter}");
+        let counter_text = format!(" {}", field.counter);
         let counter_width = counter_text.width();
         let width = self
             .width
             .saturating_sub(LABEL_COLUMN + 2 + counter_width)
             .max(10);
-        let spans = input.render_spans(true, placeholder, false, width, surface_bg());
-        let counter_color = if count >= max {
+        let spans = field
+            .input
+            .render_spans(true, field.placeholder, false, width, surface_bg());
+        let counter_color = if field.count >= field.max {
             err_color()
-        } else if count * 10 >= max * 9 {
+        } else if field.count * 10 >= field.max * 9 {
             warn_color()
         } else {
             text_faint_color()
