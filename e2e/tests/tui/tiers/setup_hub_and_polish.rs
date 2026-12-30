@@ -82,7 +82,7 @@ async fn tiers_always_shows_load_models_and_clamps_numeric_steppers() -> anyhow:
         description: None,
     });
     store
-        .replace_harness_models("main", models.to_vec())
+        .replace_harness_models("worker", models.to_vec())
         .await?;
     drop(store);
 
@@ -136,9 +136,7 @@ async fn tiers_always_shows_load_models_and_clamps_numeric_steppers() -> anyhow:
         "intelligence wrapped above 10: {intel_max}"
     );
 
-    focus_row_down(&pty, "default model", 12).await?;
-    pty.write(DOWN)?;
-    settle(100).await;
+    focus_row_down(&pty, "worker", 12).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Load models (2 models)", 5).await?;
     focus_row_down(&pty, "Limit", 5).await?;
