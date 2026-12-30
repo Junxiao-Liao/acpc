@@ -3,11 +3,11 @@ use rust_i18n::t;
 
 use acpc_protocol::orchestration::Tier;
 
+use super::nullable_text;
 use super::remembered_choices::{
     load_tier_preferences_tx, write_tier_effort, write_tier_model_preference,
 };
 use super::transactions::{load_settings_tx, save_settings_tx};
-use super::{nullable_text, nullable_text_value};
 use crate::local_events::database::{LocalEventStore, immediate_transaction, now_ms};
 use crate::local_events::orm;
 use crate::registry::{
@@ -239,14 +239,12 @@ async fn store_harness_defaults(
     defaults: &HarnessDefaults,
 ) -> anyhow::Result<()> {
     let model_id = nullable_text(defaults.model_id.as_deref());
-    toasty::sql::statement(
-        "UPDATE harnesses SET default_model = ?1, updated_at_ms = ?2 WHERE harness_id = ?3",
-    )
-    .bind(nullable_text_value(model_id.as_deref()))
-    .bind(now_ms()?)
-    .bind(defaults.harness_id.clone())
-    .exec(&mut *executor)
-    .await?;
+    orm::HarnessRow::filter_by_harness_id(defaults.harness_id.clone())
+        .update()
+        .default_model(model_id.clone())
+        .updated_at_ms(now_ms()?)
+        .exec(&mut *executor)
+        .await?;
     let effort_key = model_id.unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
     match nullable_text(defaults.effort.as_deref()) {
         Some(level) => {

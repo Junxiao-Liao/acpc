@@ -140,24 +140,30 @@ impl LocalEventStore {
         model_id: Option<&str>,
     ) -> anyhow::Result<bool> {
         let id = id.to_owned();
-        let model = nullable_text_value(model_id);
+        let model = nullable_text(model_id);
         let updated = self
             .write_exclusively(async move |mut db| {
-                let updated = toasty::sql::statement(
-                    "UPDATE harnesses SET default_model = ?1, updated_at_ms = ?2 WHERE harness_id = ?3",
-                )
-                .bind(model)
-                .bind(now_ms()?)
-                .bind(id)
-                .exec(&mut db)
-                .await?;
-                Ok(updated)
+                let exists = orm::HarnessRow::filter_by_harness_id(id.clone())
+                    .first()
+                    .exec(&mut db)
+                    .await?
+                    .is_some();
+                if !exists {
+                    return Ok(false);
+                }
+                orm::HarnessRow::filter_by_harness_id(id)
+                    .update()
+                    .default_model(model)
+                    .updated_at_ms(now_ms()?)
+                    .exec(&mut db)
+                    .await?;
+                Ok(true)
             })
             .await?;
-        if updated > 0 {
+        if updated {
             self.changes.send_replace(());
         }
-        Ok(updated > 0)
+        Ok(updated)
     }
 
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
@@ -234,11 +240,4 @@ pub(crate) fn nullable_text(value: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
-}
-
-fn nullable_text_value(value: Option<&str>) -> toasty::stmt::Value {
-    match nullable_text(value) {
-        Some(text) => toasty::stmt::Value::from(text),
-        None => toasty::stmt::Value::Null,
-    }
 }
