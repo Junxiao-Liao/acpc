@@ -34,6 +34,11 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
             }
             UiAction::None
         }
+        Some(Overlay::Tree(mut view)) if view.filter_focused => {
+            view.filter_focused = false;
+            state.overlay.overlay = Some(Overlay::Tree(view));
+            UiAction::None
+        }
         Some(Overlay::Tree(mut view)) if !view.search.is_empty() => {
             view.clear_search();
             state.overlay.overlay = Some(Overlay::Tree(view));

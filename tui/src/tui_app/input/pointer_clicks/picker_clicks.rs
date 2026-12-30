@@ -78,6 +78,7 @@ fn click_model_row(
     idx: usize,
     is_double: bool,
 ) -> UiAction {
+    picker.effort_focused = false;
     let was_selected = picker.selected == idx;
     picker.selected = idx;
     if (was_selected || is_double)
@@ -106,6 +107,7 @@ fn select_next_effort(picker: &mut ModelPickerState) {
         return;
     }
     picker.effort_selected = (picker.effort_selected + 1) % picker.effort_options.len();
+    picker.effort_focused = !picker.query.is_empty();
     let effort = picker
         .effort_options
         .get(picker.effort_selected)
@@ -120,9 +122,15 @@ pub(super) fn click_picker_search_input(state: &mut TuiState, metrics: &RenderMe
         return;
     };
     let query = match state.overlay.overlay.as_mut() {
-        Some(Overlay::ModelPicker(picker)) => &mut picker.query,
+        Some(Overlay::ModelPicker(picker)) => {
+            picker.effort_focused = false;
+            &mut picker.query
+        }
         Some(Overlay::Sessions { query, .. }) => query,
-        Some(Overlay::Tree(view)) => &mut view.search,
+        Some(Overlay::Tree(view)) => {
+            view.filter_focused = false;
+            &mut view.search
+        }
         _ => return,
     };
     query.move_cursor_to_visual_col(

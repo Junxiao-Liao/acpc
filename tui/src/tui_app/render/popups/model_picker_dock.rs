@@ -16,7 +16,7 @@ use crate::tui_app::overlay_state::ModelPickerState;
 use crate::tui_app::render::pending_op_status;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_style, row_focus_bg, text_faint_color, text_muted_style, warn_style,
+    accent_style, row_focus_bg, surface_bg, text_faint_color, text_muted_style, warn_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, render_dock_chrome, search_input_width,
@@ -40,8 +40,12 @@ pub(super) fn render_model_picker_dock(
     let desired = (shown.len().clamp(3, 12) + 5) as u16;
     let hint = if picker.effort_options.is_empty() {
         t!(tiers::PICKER_HINT)
-    } else {
+    } else if picker.effort_focused {
+        t!(tiers::PICKER_HINT_EFFORT_FOCUSED)
+    } else if picker.query.is_empty() {
         t!(tiers::PICKER_HINT_WITH_EFFORT)
+    } else {
+        t!(tiers::PICKER_HINT_QUERY_WITH_EFFORT)
     };
     let inner = render_dock_chrome(frame, area, desired, &picker.title, &hint, hit_map);
     if inner.height < 3 || inner.width < 16 {
@@ -85,20 +89,26 @@ fn render_search_row(
     picker: &ModelPickerState,
     result: &ModelSearchResult,
 ) {
-    let row_style = Style::default().bg(row_focus_bg());
+    let focused = !picker.effort_focused;
+    let background = if focused {
+        row_focus_bg()
+    } else {
+        surface_bg()
+    };
+    let row_style = Style::default().bg(background);
     let query_width = search_input_width(area.width);
-    let mut spans = vec![Span::styled(
-        t!(tiers::PICKER_SEARCH_LABEL),
-        accent_style()
-            .bg(row_focus_bg())
-            .add_modifier(Modifier::BOLD),
-    )];
+    let label_style = if focused {
+        accent_style().bg(background).add_modifier(Modifier::BOLD)
+    } else {
+        text_muted_style().bg(background)
+    };
+    let mut spans = vec![Span::styled(t!(tiers::PICKER_SEARCH_LABEL), label_style)];
     spans.extend(picker.query.render_spans(
-        true,
+        focused,
         t!(tiers::PICKER_SEARCH_PLACEHOLDER).as_ref(),
         false,
         query_width,
-        row_focus_bg(),
+        background,
     ));
     let count = if result.matches.len() < result.total_available {
         t!(
@@ -116,14 +126,16 @@ fn render_search_row(
             " ".repeat(area.width as usize - used),
             row_style,
         ));
-        spans.push(Span::styled(count, text_muted_style().bg(row_focus_bg())));
+        spans.push(Span::styled(count, text_muted_style().bg(background)));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
-    let cursor_x = area
-        .x
-        .saturating_add(SEARCH_LABEL_WIDTH + picker.query.cursor_visual_col(query_width) as u16);
-    if cursor_x < area.x.saturating_add(area.width) {
-        frame.set_cursor_position((cursor_x, area.y));
+    if focused {
+        let cursor_x = area.x.saturating_add(
+            SEARCH_LABEL_WIDTH + picker.query.cursor_visual_col(query_width) as u16,
+        );
+        if cursor_x < area.x.saturating_add(area.width) {
+            frame.set_cursor_position((cursor_x, area.y));
+        }
     }
 }
 
@@ -138,7 +150,18 @@ fn render_effort_row(
     loading: Option<&str>,
     hit_map: &mut HitMap,
 ) {
-    let label = Span::styled(t!(tiers::PICKER_EFFORT_LABEL), text_muted_style());
+    let focused = picker.effort_focused && loading.is_none() && !picker.effort_options.is_empty();
+    let background = if focused {
+        row_focus_bg()
+    } else {
+        surface_bg()
+    };
+    let label_style = if focused {
+        accent_style().bg(background).add_modifier(Modifier::BOLD)
+    } else {
+        text_muted_style().bg(background)
+    };
+    let label = Span::styled(t!(tiers::PICKER_EFFORT_LABEL), label_style);
     let line = if let Some(status) = loading {
         Line::from(Span::styled(format!(" {status}"), accent_style()))
     } else if picker.effort_options.is_empty() {
@@ -150,8 +173,21 @@ fn render_effort_row(
     } else {
         hit_map.push_target(area, HitTarget::PickerEffort);
         let room = usize::from(area.width).saturating_sub(label.width());
-        let choices = effort_choices(&picker.effort_options, picker.effort_selected, room);
-        std::iter::once(label).chain(choices).collect()
+        let choices = effort_choices(
+            &picker.effort_options,
+            picker.effort_selected,
+            room,
+            background,
+        );
+        let mut spans: Vec<Span<'static>> = std::iter::once(label).chain(choices).collect();
+        let used = spans_width(&spans);
+        if focused && used < usize::from(area.width) {
+            spans.push(Span::styled(
+                " ".repeat(usize::from(area.width) - used),
+                Style::default().bg(background),
+            ));
+        }
+        Line::from(spans)
     };
     frame.render_widget(Paragraph::new(line), area);
 }
@@ -160,22 +196,23 @@ fn effort_choices(
     options: &[SessionConfigChoice],
     selected: usize,
     room: usize,
+    bg: ratatui::style::Color,
 ) -> Vec<Span<'static>> {
     let selected = selected.min(options.len().saturating_sub(1));
     let choices = options.iter().enumerate().map(|(index, option)| {
         if index == selected {
             Span::styled(
                 format!("● {}", option.name),
-                accent_style().add_modifier(Modifier::BOLD),
+                accent_style().bg(bg).add_modifier(Modifier::BOLD),
             )
         } else {
-            Span::styled(option.name.clone(), text_muted_style())
+            Span::styled(option.name.clone(), text_muted_style().bg(bg))
         }
     });
-    let gap = " ".repeat(COLUMN_GAP);
+    let gap = Span::styled(" ".repeat(COLUMN_GAP), Style::default().bg(bg));
     let all = choices
         .clone()
-        .flat_map(|choice| [Span::raw(gap.clone()), choice])
+        .flat_map(|choice| [gap.clone(), choice])
         .skip(1)
         .collect::<Vec<_>>();
     if spans_width(&all) <= room {

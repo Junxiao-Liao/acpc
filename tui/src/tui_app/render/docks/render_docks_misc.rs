@@ -154,17 +154,7 @@ pub(crate) fn render_sessions_dock(
     }
 }
 
-pub(crate) fn render_search_input(
-    frame: &mut Frame<'_>,
-    inner: Rect,
-    query: &TextInput,
-    placeholder: &str,
-    hit_map: &mut HitMap,
-) {
-    render_search_input_with_cursor(frame, inner, query, placeholder, true, hit_map);
-}
-
-fn render_search_input_with_cursor(
+pub(crate) fn render_search_input_with_cursor(
     frame: &mut Frame<'_>,
     inner: Rect,
     query: &TextInput,
@@ -173,13 +163,24 @@ fn render_search_input_with_cursor(
     hit_map: &mut HitMap,
 ) {
     let query_width = search_input_width(inner.width);
-    let mut search_spans = vec![Span::styled(
-        t!(overlays::SEARCH_LABEL),
-        accent_style()
-            .bg(row_focus_bg())
-            .add_modifier(Modifier::BOLD),
-    )];
-    search_spans.extend(query.render_spans(true, placeholder, false, query_width, row_focus_bg()));
+    let background = if show_cursor {
+        row_focus_bg()
+    } else {
+        crate::tui_app::theme::surface_bg()
+    };
+    let label_style = if show_cursor {
+        accent_style().bg(background).add_modifier(Modifier::BOLD)
+    } else {
+        text_muted_style().bg(background)
+    };
+    let mut search_spans = vec![Span::styled(t!(overlays::SEARCH_LABEL), label_style)];
+    search_spans.extend(query.render_spans(
+        show_cursor,
+        placeholder,
+        false,
+        query_width,
+        background,
+    ));
     let search_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1);
     hit_map.push_target(search_area, HitTarget::PickerSearchInput);
     frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);

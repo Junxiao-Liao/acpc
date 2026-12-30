@@ -15,10 +15,10 @@ use super::tree_view::TreeView;
 use crate::strings::{app, overlays};
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::render::{render_hairline, spinner_frame};
-use crate::tui_app::render_docks_misc::render_search_input;
+use crate::tui_app::render_docks_misc::render_search_input_with_cursor;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_color, accent_style, border_color, filled_style, text_color, text_faint_color,
+    accent_color, accent_style, border_color, filled_style, row_focus_bg, text_color,
     text_muted_color, text_muted_style, warn_color,
 };
 use crate::tui_app::ui_chrome::{
@@ -43,17 +43,18 @@ pub(crate) fn render_tree_screen(
         frame,
         area,
         &["acpc", title.as_ref()],
-        filter_spans(view.filter),
+        filter_spans(view.filter, view.filter_focused),
         &key_hints(view),
         hit_map,
     );
     push_filter_targets(area, hit_map);
     let [search, rest] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(body);
-    render_search_input(
+    render_search_input_with_cursor(
         frame,
         search,
         &view.search,
         &t!(overlays::TREE_SEARCH_PLACEHOLDER),
+        !view.filter_focused,
         hit_map,
     );
     if view.is_loading {
@@ -79,15 +80,22 @@ fn filter_labels() -> impl Iterator<Item = (TreeFilter, String)> {
         .map(|filter| (filter, format!(" {} ", t!(filter.label()))))
 }
 
-fn filter_spans(shown: TreeFilter) -> Vec<Span<'static>> {
-    let key = Span::styled(
-        format!("{} ", t!(overlays::TREE_FILTER_KEY)),
-        Style::default().fg(text_faint_color()),
-    );
-    std::iter::once(key)
+fn filter_spans(shown: TreeFilter, focused: bool) -> Vec<Span<'static>> {
+    let prefix = if focused {
+        Some(Span::styled(
+            "▸ ",
+            accent_style().add_modifier(Modifier::BOLD),
+        ))
+    } else {
+        None
+    };
+    prefix
+        .into_iter()
         .chain(filter_labels().map(|(filter, label)| {
             let style = if filter == shown {
                 filled_style(accent_color()).add_modifier(Modifier::BOLD)
+            } else if focused {
+                Style::default().fg(text_color()).bg(row_focus_bg())
             } else {
                 text_muted_style()
             };
@@ -110,10 +118,22 @@ fn push_filter_targets(area: Rect, hit_map: &mut HitMap) {
 }
 
 fn key_hints(view: &TreeView) -> Vec<Hint> {
+    if view.filter_focused {
+        return vec![
+            ("←→", t!(overlays::TREE_HINT_FILTER), None),
+            ("↓", t!(overlays::TREE_HINT_TREE), None),
+            ("Esc", t!(app::HINT_BACK), Some(HitTarget::CloseOverlay)),
+        ];
+    }
     let esc = if view.search.is_empty() {
         t!(app::HINT_CLOSE)
     } else {
         t!(app::HINT_CLEAR_SEARCH)
+    };
+    let left_right = if view.search.is_empty() {
+        ("←→", t!(overlays::TREE_HINT_FOLD), None)
+    } else {
+        ("←→", t!(overlays::TREE_HINT_CURSOR), None)
     };
     let enter = view.selected_node().and_then(|node| match node.choice {
         TreeChoice::StayHere => Some(overlays::TREE_ENTER_STAY),
@@ -123,14 +143,14 @@ fn key_hints(view: &TreeView) -> Vec<Hint> {
         TreeChoice::Unavailable(_) => None,
     });
     let enter_key = HitTarget::PressKey(crossterm::event::KeyCode::Enter);
-    [
-        ("↑↓", t!(app::HINT_MOVE), None),
-        ("←→", t!(overlays::TREE_HINT_FOLD), None),
-    ]
-    .into_iter()
-    .chain(enter.map(|label| ("Enter", t!(label), Some(enter_key))))
-    .chain([("Esc", esc, Some(HitTarget::CloseOverlay))])
-    .collect()
+    let top_filter = (view.rows.is_empty() || view.selected == 0)
+        .then(|| ("↑", t!(overlays::TREE_HINT_FILTER), None));
+    [("↑↓", t!(app::HINT_MOVE), None), left_right]
+        .into_iter()
+        .chain(top_filter)
+        .chain(enter.map(|label| ("Enter", t!(label), Some(enter_key))))
+        .chain([("Esc", esc, Some(HitTarget::CloseOverlay))])
+        .collect()
 }
 
 fn render_rows(

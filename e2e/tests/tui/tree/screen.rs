@@ -14,29 +14,59 @@ async fn filters_search_and_folds_change_the_shown_rows() -> anyhow::Result<()> 
     open_tree(&pty, "third answer").await?;
     assert_screen_absent(&pty, "weighing options");
     pty.write(TAB)?;
+    settle(150).await;
+    assert_screen(&pty, "Read parser.rs");
+    pty.write(HOME)?;
+    wait_screen(&pty, "↑ filter", 5).await?;
+    pty.write(UP)?;
+    wait_screen(&pty, "←→ filter · ↓ tree · Esc back", 5).await?;
+    pty.write(RIGHT)?;
     wait_screen_clear(&pty, &["Read parser.rs"], 5).await?;
     assert_screen(&pty, "first answer");
-    pty.write(TAB)?;
+    pty.write(RIGHT)?;
     wait_screen_clear(&pty, &["agent  first answer"], 5).await?;
     assert_eq!(list_rows(&pty).len(), 3, "{:#?}", list_rows(&pty));
-    pty.write(TAB)?;
+    pty.write(RIGHT)?;
     wait_screen(&pty, "think  weighing options", 5).await?;
     assert_screen(&pty, "choice Allowed once · Run the tests");
+    pty.write(DOWN)?;
+    wait_screen(&pty, "←→ fold", 5).await?;
     select_row(&pty, "weighing options").await?;
     wait_screen(&pty, "The turn goes on after this step", 5).await?;
     assert_screen_absent(&pty, "Enter ");
-    pty.write(b"\x1b[Z")?;
+    pty.write(HOME)?;
+    pty.write(UP)?;
+    wait_screen(&pty, "←→ filter · ↓ tree · Esc back", 5).await?;
+    pty.write(LEFT)?;
     wait_screen_clear(&pty, &["weighing options"], 5).await?;
     click_text(&pty, "default")?;
     wait_screen(&pty, "Read parser.rs", 5).await?;
 
-    pty.write_str("needle inside")?;
-    wait_screen(&pty, "Esc clear search", 5).await?;
+    pty.write_str("iside")?;
+    wait_screen(&pty, "Nothing matches", 5).await?;
+    wait_screen(&pty, "←→ cursor", 5).await?;
+    pty.write(HOME)?;
+    pty.write(RIGHT)?;
+    pty.write_str("n")?;
+    wait_screen(&pty, "inside", 5).await?;
+    wait_screen(&pty, "Read parser.rs", 5).await?;
     let rows = list_rows(&pty);
     assert_eq!(rows.len(), 1, "{rows:#?}");
     assert!(rows[0].contains("Read parser.rs"), "{rows:#?}");
+    pty.write(END)?;
     pty.write_str(" and more")?;
     wait_screen(&pty, "Nothing matches", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Esc close", 5).await?;
+    assert_eq!(list_rows(&pty).len(), 9, "{:#?}", list_rows(&pty));
+
+    pty.write_str("/slash")?;
+    wait_screen(&pty, "/slash", 5).await?;
+    wait_screen(&pty, "Nothing matches", 5).await?;
+    pty.write(LEFT)?;
+    pty.write(LEFT)?;
+    pty.write_str("x")?;
+    wait_screen(&pty, "/slaxsh", 5).await?;
     pty.write(ESC)?;
     wait_screen(&pty, "Esc close", 5).await?;
     assert_eq!(list_rows(&pty).len(), 9, "{:#?}", list_rows(&pty));
@@ -67,7 +97,7 @@ async fn the_tree_fits_a_narrow_window() -> anyhow::Result<()> {
     let screen = pty.screen_text();
     let lines: Vec<_> = screen.lines().map(str::trim_end).collect();
     assert!(
-        lines[0].contains("Tab  default  messages  user  all"),
+        lines[0].contains("default  messages  user  all") && !lines[0].contains("Tab"),
         "{screen}"
     );
     assert!(list_rows(&pty)[4].contains("here · "), "{screen}");

@@ -40,6 +40,7 @@ pub(crate) struct ModelPickerState {
     pub model_efforts: BTreeMap<String, String>,
     pub probing_model: Option<String>,
     pub effort_selected: usize,
+    pub effort_focused: bool,
     pub loading: bool,
     pub query: TextInput,
     pub selected: usize,
@@ -103,6 +104,9 @@ impl ModelPickerState {
                     group: None,
                 },
             );
+        }
+        if self.effort_options.is_empty() {
+            self.effort_focused = false;
         }
         let preferred = self
             .model_efforts

@@ -115,14 +115,74 @@ pub(crate) fn sync_model_picker_row_change(picker: &mut ModelPickerState) -> UiA
     after_model_row_change(picker, true)
 }
 
+fn step_effort(picker: &mut ModelPickerState, delta: isize) {
+    if picker.effort_options.is_empty() {
+        return;
+    }
+    picker.effort_selected = if delta < 0 {
+        picker.effort_selected.saturating_sub(delta.unsigned_abs())
+    } else {
+        picker
+            .effort_selected
+            .saturating_add(delta as usize)
+            .min(picker.effort_options.len() - 1)
+    };
+    if let Some(model_id) = picker.highlighted_model_id() {
+        if let Some(effort) = selected_effort(picker) {
+            picker.model_efforts.insert(model_id, effort);
+        } else {
+            picker.model_efforts.remove(&model_id);
+        }
+    }
+}
+
 pub(crate) fn handle_model_picker_key(
     picker: &mut ModelPickerState,
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
     let shown = picker.shown_models().len();
+    let has_word_modifier = key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    if picker.effort_focused {
+        return match key.code {
+            KeyCode::Up => UiAction::None,
+            KeyCode::Down => {
+                picker.effort_focused = false;
+                UiAction::None
+            }
+            KeyCode::Left if !has_word_modifier => {
+                step_effort(picker, -1);
+                UiAction::None
+            }
+            KeyCode::Right if !has_word_modifier => {
+                step_effort(picker, 1);
+                UiAction::None
+            }
+            KeyCode::Enter => {
+                if let Some(chosen) = picker.highlighted_model_id() {
+                    return apply_model_picker_choice(picker, chosen, keep_overlay);
+                }
+                UiAction::None
+            }
+            _ => {
+                picker.effort_focused = false;
+                if picker.query.handle_key(key) {
+                    picker.selected = 0;
+                    picker.scroll = 0;
+                    picker.sync_effort_to_highlighted();
+                }
+                UiAction::None
+            }
+        };
+    }
     match key.code {
         KeyCode::Up => {
+            if picker.selected == 0 && !picker.effort_options.is_empty() {
+                picker.effort_focused = true;
+                return UiAction::None;
+            }
             picker.selected = picker.selected.saturating_sub(1);
             if picker.selected < picker.scroll {
                 picker.scroll = picker.selected;
@@ -153,22 +213,10 @@ pub(crate) fn handle_model_picker_key(
         }
         KeyCode::Left | KeyCode::Right
             if !picker.effort_options.is_empty()
-                && !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                && picker.query.is_empty()
+                && !has_word_modifier =>
         {
-            picker.effort_selected = if key.code == KeyCode::Left {
-                picker.effort_selected.saturating_sub(1)
-            } else {
-                (picker.effort_selected + 1).min(picker.effort_options.len() - 1)
-            };
-            if let Some(model_id) = picker.highlighted_model_id() {
-                if let Some(effort) = selected_effort(picker) {
-                    picker.model_efforts.insert(model_id, effort);
-                } else {
-                    picker.model_efforts.remove(&model_id);
-                }
-            }
+            step_effort(picker, if key.code == KeyCode::Left { -1 } else { 1 });
             UiAction::None
         }
         KeyCode::Enter => {

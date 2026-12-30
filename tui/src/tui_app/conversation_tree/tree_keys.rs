@@ -15,16 +15,48 @@ pub(crate) fn handle_tree_key(
     keep_overlay: &mut bool,
 ) -> UiAction {
     let selected = view.selected;
-    let filters_back = key.code == KeyCode::BackTab
-        || (key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT));
     let edits_search = key
         .modifiers
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    if view.filter_focused {
+        return match key.code {
+            KeyCode::Up | KeyCode::Tab | KeyCode::BackTab => UiAction::None,
+            KeyCode::Down | KeyCode::Enter => {
+                view.filter_focused = false;
+                UiAction::None
+            }
+            KeyCode::Left if !edits_search => {
+                view.change_rows(|view| view.filter = view.filter.after(3));
+                UiAction::None
+            }
+            KeyCode::Right if !edits_search => {
+                view.change_rows(|view| view.filter = view.filter.after(1));
+                UiAction::None
+            }
+            KeyCode::Home => {
+                view.change_rows(|view| view.filter = TreeFilter::ALL[0]);
+                UiAction::None
+            }
+            KeyCode::End => {
+                view.change_rows(|view| view.filter = TreeFilter::ALL[TreeFilter::ALL.len() - 1]);
+                UiAction::None
+            }
+            _ => {
+                view.filter_focused = false;
+                edit_search(view, key);
+                UiAction::None
+            }
+        };
+    }
+    let moves_search_cursor = matches!(
+        key.code,
+        KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
+    ) && !view.search.is_empty();
     match key.code {
-        _ if edits_search => edit_search(view, key),
-        _ if filters_back => view.change_rows(|view| view.filter = view.filter.after(3)),
-        KeyCode::Tab => view.change_rows(|view| view.filter = view.filter.after(1)),
+        _ if edits_search || moves_search_cursor => edit_search(view, key),
+        KeyCode::Tab | KeyCode::BackTab => {}
         KeyCode::Enter => return choose(view, keep_overlay),
+        KeyCode::Up if view.rows.is_empty() || selected == 0 => view.filter_focused = true,
         KeyCode::Up => view.select(selected.saturating_sub(1)),
         KeyCode::Down => view.select(selected + 1),
         KeyCode::PageUp => view.select(selected.saturating_sub(PAGE)),
@@ -33,7 +65,6 @@ pub(crate) fn handle_tree_key(
         KeyCode::End => view.select(usize::MAX),
         KeyCode::Left => view.fold_or_go_up(),
         KeyCode::Right => view.unfold_or_go_down(),
-        KeyCode::Char('/') if view.search.is_empty() => {}
         _ => edit_search(view, key),
     }
     UiAction::None
@@ -52,6 +83,7 @@ pub(crate) fn click_tree_row(
     is_double: bool,
     keep_overlay: &mut bool,
 ) -> UiAction {
+    view.filter_focused = false;
     let was_selected = view.selected == row;
     view.select(row);
     if was_selected || is_double {
@@ -79,6 +111,7 @@ fn choose(view: &TreeView, keep_overlay: &mut bool) -> UiAction {
 
 pub(crate) fn click_tree_fold(state: &mut TuiState, row: usize) {
     if let Some(Overlay::Tree(view)) = state.overlay.overlay.as_mut() {
+        view.filter_focused = false;
         view.select(row);
         view.toggle_fold();
     }
@@ -86,6 +119,7 @@ pub(crate) fn click_tree_fold(state: &mut TuiState, row: usize) {
 
 pub(crate) fn click_tree_filter(state: &mut TuiState, filter: TreeFilter) {
     if let Some(Overlay::Tree(view)) = state.overlay.overlay.as_mut() {
+        view.filter_focused = true;
         view.change_rows(|view| view.filter = filter);
     }
 }

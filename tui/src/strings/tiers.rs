@@ -50,5 +50,7 @@ pub(crate) const PICKER_NO_MODELS: &str = "tiers.picker_no_models";
 pub(crate) const PICKER_AS_TYPED: &str = "tiers.picker_as_typed";
 pub(crate) const PICKER_HINT: &str = "tiers.picker_hint";
 pub(crate) const PICKER_HINT_WITH_EFFORT: &str = "tiers.picker_hint_with_effort";
+pub(crate) const PICKER_HINT_QUERY_WITH_EFFORT: &str = "tiers.picker_hint_query_with_effort";
+pub(crate) const PICKER_HINT_EFFORT_FOCUSED: &str = "tiers.picker_hint_effort_focused";
 pub(crate) const OPEN_HARNESSES: &str = "tiers.open_harnesses";
 pub(crate) const NOTE_COUNT: &str = "tiers.note_count";

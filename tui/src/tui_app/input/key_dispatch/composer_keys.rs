@@ -14,7 +14,11 @@ pub(super) fn handle_control_key(state: &mut TuiState, key: KeyEvent) -> UiActio
         KeyCode::Right => state.composer.editor.move_word_right(),
         KeyCode::Home => state.composer.editor.set_cursor(0),
         KeyCode::End => state.composer.editor.move_document_end(),
-        KeyCode::Backspace | KeyCode::Char('w' | 'h') => delete_word_back(state),
+        KeyCode::Backspace | KeyCode::Char('w') => delete_word_back(state),
+        KeyCode::Char('h') => {
+            state.composer.editor.backspace();
+            reset_popup_selections(state);
+        }
         KeyCode::Delete => delete_word_forward(state),
         KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => redo_edit(state),
         KeyCode::Char('z') => {

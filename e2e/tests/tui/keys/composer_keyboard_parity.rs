@@ -44,9 +44,9 @@ const EDITING_STAGES: [(&str, &[&[u8]], &str); 15] = [
         "echo(model-alpha): aa cc",
     ),
     (
-        "legacy ctrl+h word",
+        "ctrl+h char",
         &[b"aa bb", b"\x08", b"cc"],
-        "echo(model-alpha): aa cc",
+        "echo(model-alpha): aa bcc",
     ),
     (
         "alt+d forward word",
@@ -189,9 +189,11 @@ async fn exercise_resume_filter_editing(pty: &PtySessionHandle) -> anyhow::Resul
     settle(300).await;
     pty.write(b"\x08")?;
     settle(300).await;
+    assert_screen(pty, "alpha delt");
+    assert_screen_absent(pty, "alpha delta");
     pty.write_str("epsilon")?;
     settle(300).await;
-    assert_screen(pty, "alpha epsilon");
+    assert_screen(pty, "alpha deltepsilon");
     pty.write(b"\x1b[H")?;
     settle(150).await;
     pty.write(b"\x1b[1;5C")?;

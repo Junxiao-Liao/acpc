@@ -137,6 +137,7 @@ pub(crate) fn take_connect_form_model_picker(
         model_efforts,
         probing_model: None,
         effort_selected: 0,
+        effort_focused: false,
         loading: false,
         query: TextInput::default(),
         selected: 0,
