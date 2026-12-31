@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
-
+import { useTaskChoices } from '../../features/conversation/boards/useTaskChoices'
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
 import { composerPlaceholder } from '../../features/conversation/composer/composerPlaceholder'
-import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
 import type { StopTurn } from '../../features/conversation/useStopTurn'
 import { STRINGS } from '../../strings'
@@ -30,7 +29,10 @@ export function HostedFooter({
   onDecisionFocusConsumed?: () => void
 }) {
   const { view, draft, setDraft, sendDraft, turns, interactive } = hosted
-  const { choice, sendWith } = useResearchChoice(hosted.canResearch)
+  const { research, swarm, sendWith } = useTaskChoices({
+    research: hosted.canResearch,
+    swarm: hosted.canSwarm,
+  })
   const connectionLost = useConnectionLost(view.reconnecting)
   const hostOffline = selection.kind === 'work' && selection.offline === true
   return (
@@ -51,8 +53,7 @@ export function HostedFooter({
       composer={{
         draft,
         setDraft,
-        onSend: (given) =>
-          sendDraft(given, (text) => sendWith((research) => view.send(text.trim(), research))),
+        onSend: (given) => sendDraft(given, (text) => sendWith(text.trim(), view.send)),
         sending: view.sending,
         disabled: view.closed,
         canSend: view.ready && !hostOffline && (interactive || turn === undefined),
@@ -60,7 +61,8 @@ export function HostedFooter({
         problem: view.notice ?? undefined,
         tone: selection.kind === 'secret' ? 'temporary' : 'usual',
         focusOnOpen: view.ready,
-        research: choice,
+        research,
+        swarm,
         placeholder: composerPlaceholder({
           starting,
           turn: interactive ? turn : undefined,

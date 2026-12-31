@@ -25,6 +25,7 @@ export const BUILTIN_COMMANDS: Record<ComposerBuiltinCommand, SlashCommandSpec> 
     description: STRINGS.chat.composer.builtinDescriptions.bridge,
   },
   'deep-research': { name: '/deep-research', description: STRINGS.research.description },
+  swarm: { name: '/swarm', description: STRINGS.boards.description },
 }
 
 function whitespace(char: string | undefined): boolean {

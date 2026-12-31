@@ -9,15 +9,17 @@ import type { ComposerCommands } from './composerTypes'
 const TYPED_COMMAND = /^\/deep-research\s+/i
 const TYPED_DEPTH = /^--deep\s+/i
 
-export function useResearchCommand(
-  research: ResearchChoice | undefined,
-  commands: ComposerCommands | undefined,
-): {
+export type AskedInComposer = {
   commands: ComposerCommands | undefined
   added: readonly AddedThing[]
   placeholder: string | undefined
   typed: (draft: string) => string
-} {
+}
+
+export function useResearchCommand(
+  research: ResearchChoice | undefined,
+  commands: ComposerCommands | undefined,
+): AskedInComposer {
   return useMemo(() => {
     if (research === undefined)
       return { commands, added: [], placeholder: undefined, typed: (draft) => draft }

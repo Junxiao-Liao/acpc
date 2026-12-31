@@ -5,6 +5,7 @@ import { expectsTyping } from '../../../interface/focus'
 import { STRINGS } from '../../../strings'
 import { ReplyCards } from '../../quotes/ReplyCards'
 import { useQuotedReplies } from '../../quotes/useQuotedReplies'
+import { useSwarmCommand } from '../boards/useSwarmCommand'
 import { AddMenu } from './AddMenu'
 import type { ComposerProps } from './composerTypes'
 import { FileMentionPopup } from './FileMentionPopup'
@@ -69,7 +70,8 @@ export function Composer(props: ComposerProps) {
     turn,
     searchFiles,
   } = props
-  const asked = useResearchCommand(research, props.commands)
+  const asked = useSwarmCommand(props.swarm, useResearchCommand(research, props.commands))
+  const pills = [...asked.pills, ...chosen]
   const quotes = useQuotedReplies(message, setMessage, {
     fieldId: COMPOSER_AREA_ID,
     open: !disabled,
@@ -181,7 +183,7 @@ export function Composer(props: ComposerProps) {
           disabled={disabled}
         />
         {!rests && (
-          <ChosenPills place="above" chosen={chosen} research={research} onRemoved={focusMessage} />
+          <ChosenPills place="above" chosen={pills} research={research} onRemoved={focusMessage} />
         )}
         <div className={classNames('flex items-center gap-1', rests ? 'p-1.5' : 'px-2 pt-1 pb-2')}>
           {!rests && (
@@ -197,7 +199,7 @@ export function Composer(props: ComposerProps) {
               {tools}
               <ChosenPills
                 place="beside"
-                chosen={chosen}
+                chosen={pills}
                 research={research}
                 onRemoved={focusMessage}
               />

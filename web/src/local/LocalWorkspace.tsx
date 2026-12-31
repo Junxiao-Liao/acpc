@@ -13,6 +13,7 @@ import { LinkButton } from '../interface/actions/LinkButton'
 import { EmptyState } from '../interface/feedback/EmptyState'
 import { LoadProblem } from '../interface/feedback/LoadProblem'
 import { STRINGS } from '../strings'
+import { hasWorkers } from './api'
 import { LocalStart } from './home/LocalStart'
 import { LocalSidebar } from './LocalSidebar'
 import { type LocalWorkspaceState, useLocalWorkspace } from './workspace/useLocalWorkspace'
@@ -23,7 +24,7 @@ const LocalSettings = loadAhead(async () => (await import('./settings/LocalSetti
 const PAGES = [LocalConversation, LocalSettings]
 
 function OpenSession({ id, workspace }: { id: string; workspace: LocalWorkspaceState }) {
-  const { sessions, activeIds, attention, busy, harnesses } = workspace
+  const { sessions, activeIds, attention, busy, harnesses, settings, api } = workspace
   const session = sessions?.find((item) => item.id === id)
   const active = activeIds.has(id)
   if (session === undefined && !active)
@@ -53,6 +54,7 @@ function OpenSession({ id, workspace }: { id: string; workspace: LocalWorkspaceS
         session={session}
         active={active}
         busy={busy}
+        canSwarm={hasWorkers(settings) && api?.boards !== undefined}
         harnesses={harnesses ?? []}
         onResume={() => workspace.resume(id)}
         onRelease={() => void workspace.release(id)}

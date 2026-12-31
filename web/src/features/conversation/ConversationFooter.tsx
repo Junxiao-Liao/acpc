@@ -9,6 +9,7 @@ import { type Decision, DecisionDock } from '../decisions/DecisionDock'
 import { QuestionCard } from '../decisions/questions/QuestionCard'
 import type { FormRequest } from '../decisions/questions/questionFields'
 import type { QuestionSource } from '../decisions/questions/useQuestionForm'
+import { taskOfSwarm } from './boards/swarmCommand'
 import { useConversationContext } from './ConversationContext'
 import { COMPOSER_AREA_ID, Composer } from './composer/Composer'
 import type { ComposerProps } from './composer/composerTypes'
@@ -77,7 +78,9 @@ export function ConversationFooter({
   ]
   const edit = ({ text, research }: WaitingMessage) => {
     const kept = composer.draft.trim() === '' ? '' : `\n\n${composer.draft}`
-    composer.setDraft(`${text}${kept}`)
+    const task = composer.swarm === undefined ? null : taskOfSwarm(text)
+    composer.setDraft(`${task ?? text}${kept}`)
+    if (task !== null) composer.swarm?.choose(true)
     if (research !== undefined) composer.research?.restore(research)
     document.getElementById(COMPOSER_AREA_ID)?.focus()
   }

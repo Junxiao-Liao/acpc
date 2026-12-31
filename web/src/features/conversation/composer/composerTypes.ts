@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import type { SessionCommand } from '../../../hosted/types'
+import type { SwarmChoice } from '../boards/useTaskChoices'
 import type { ResearchChoice } from '../research/useResearchChoice'
 import type { StopTurn } from '../useStopTurn'
 import type { AddedThing } from './AddMenu'
@@ -11,7 +12,7 @@ export type SearchFiles = (
   query: string,
 ) => Promise<{ files: readonly ComposerFileMatch[]; scanning?: boolean; truncated?: boolean }>
 
-export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge' | 'deep-research'
+export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge' | 'deep-research' | 'swarm'
 
 export type ComposerCommands = {
   session?: readonly SessionCommand[]
@@ -33,6 +34,7 @@ export type ComposerProps = {
   added?: readonly AddedThing[]
   chosen?: readonly ChosenThing[]
   research?: ResearchChoice
+  swarm?: SwarmChoice
   problem?: string
   tone?: 'usual' | 'temporary'
   resting?: boolean

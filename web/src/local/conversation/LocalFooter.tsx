@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
-
+import { useTaskChoices } from '../../features/conversation/boards/useTaskChoices'
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
 import { composerPlaceholder } from '../../features/conversation/composer/composerPlaceholder'
-import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
 import type { StopTurn } from '../../features/conversation/useStopTurn'
 import { STRINGS } from '../../strings'
@@ -12,6 +11,7 @@ export function LocalFooter({
   view,
   active,
   busy,
+  canSwarm,
   control,
   starting,
   turn,
@@ -21,6 +21,7 @@ export function LocalFooter({
   view: LocalConversationState
   active: boolean
   busy: boolean
+  canSwarm: boolean
   control: ReactNode
   starting: boolean
   turn: StopTurn | undefined
@@ -30,7 +31,7 @@ export function LocalFooter({
   const { actions, turns } = view
   const { storageProblem } = view
   const connectionLost = useConnectionLost(view.failed)
-  const { choice, sendWith } = useResearchChoice(true)
+  const { research, swarm, sendWith } = useTaskChoices({ research: true, swarm: canSwarm })
   return (
     <ConversationFooter
       decisions={{
@@ -55,14 +56,14 @@ export function LocalFooter({
       composer={{
         draft: view.draft,
         setDraft: view.setDraft,
-        onSend: (given) =>
-          view.sendDraft(given, (text) => sendWith((research) => actions.send(text, research))),
+        onSend: (given) => view.sendDraft(given, (text) => sendWith(text, actions.send)),
         sending: actions.sending,
         canSend: view.ready && !busy,
         control,
         problem: view.notice === '' ? undefined : view.notice,
         focusOnOpen: view.ready && view.decisionsKnown,
-        research: choice,
+        research,
+        swarm,
         placeholder: composerPlaceholder({
           starting,
           turn: active ? turn : undefined,

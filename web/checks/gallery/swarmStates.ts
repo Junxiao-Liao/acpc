@@ -1,6 +1,6 @@
 import { openDetails } from '../support/actions'
 import { desktop, type GalleryState, session } from './galleryStates'
-import { inTurn, openWorker, type Prepare, press } from './pageSteps'
+import { inTurn, openMenu, openWorker, type Prepare, press } from './pageSteps'
 import { SWARM_SESSION } from './samples/desktop'
 
 const swarm = (name: string, prepare?: Prepare) =>
@@ -11,6 +11,10 @@ export const openBoard: Prepare = async (page) => {
   await page.getByRole('list', { name: 'Posts' }).waitFor()
 }
 
+const chooseSwarm: Prepare = inTurn(openMenu(/^Add$/), async (page) => {
+  await page.getByRole('menuitem', { name: 'Swarm' }).click()
+})
+
 const writePost: Prepare = async (page) => {
   await page
     .getByRole('textbox', { name: 'Write to the board' })
@@ -18,6 +22,7 @@ const writePost: Prepare = async (page) => {
 }
 
 export const SWARM_STATES: GalleryState[] = [
+  desktop('swarm-start', '#/', chooseSwarm),
   swarm('conversation'),
   swarm('details', async (page) => {
     await openDetails(page)

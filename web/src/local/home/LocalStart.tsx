@@ -1,8 +1,7 @@
 import { Suspense, useMemo, useState } from 'react'
-
+import { useTaskChoices } from '../../features/conversation/boards/useTaskChoices'
 import { ConversationFrame } from '../../features/conversation/ConversationFrame'
 import { COMPOSER_AREA_ID, Composer } from '../../features/conversation/composer/Composer'
-import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { Page } from '../../features/frame/Page'
 import { Greeting } from '../../features/home/Greeting'
 import { type Suggestion, Suggestions } from '../../features/home/Suggestions'
@@ -12,6 +11,7 @@ import { folderName } from '../../features/navigation/folderNames'
 import { loadAhead } from '../../features/navigation/loadAhead'
 import { LoadProblem } from '../../interface/feedback/LoadProblem'
 import { STRINGS } from '../../strings'
+import { hasWorkers } from '../api'
 import { modelGroups } from '../models/harnessModels'
 import type { LocalWorkspaceState } from '../workspace/useLocalWorkspace'
 import { FirstHarness } from './FirstHarness'
@@ -35,10 +35,13 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
     onFailed: workspace.startFailed,
   })
   const waiting = start.sentText !== null
-  const { choice, sendWith } = useResearchChoice(true)
-  const suggested = ({ text, research = false }: Suggestion) => {
-    if (research) choice?.choose('standard')
-    start.setDraft(text)
+  const { research, swarm, sendWith } = useTaskChoices({
+    research: true,
+    swarm: hasWorkers(settings) && api?.boards !== undefined,
+  })
+  const suggested = (suggestion: Suggestion) => {
+    if (suggestion.research === true) research?.choose('standard')
+    start.setDraft(suggestion.text)
     document.getElementById(COMPOSER_AREA_ID)?.focus()
   }
   if (workspace.problem !== undefined)
@@ -67,7 +70,8 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
       below={
         !waiting &&
         start.draft === '' &&
-        choice?.depth === null && (
+        research?.depth === null &&
+        swarm?.chosen !== true && (
           <Suggestions suggestions={STRINGS.home.folderSuggestions} onChoose={suggested} />
         )
       }
@@ -75,8 +79,9 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
         <Composer
           draft={start.draft}
           setDraft={start.setDraft}
-          onSend={(text) => sendWith((research) => start.send(text, research))}
-          research={choice}
+          onSend={(text) => sendWith(text ?? start.draft, start.send)}
+          research={research}
+          swarm={swarm}
           sending={waiting}
           canSend={harnesses !== null}
           focusOnOpen

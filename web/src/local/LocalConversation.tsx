@@ -28,6 +28,7 @@ type Props = {
   session: Summary | undefined
   active: boolean
   busy: boolean
+  canSwarm: boolean
   harnesses: Harness[]
   onResume: () => Promise<Continued>
   onRelease: () => void
@@ -40,6 +41,7 @@ export default function LocalConversation({
   session,
   active,
   busy,
+  canSwarm,
   harnesses,
   onResume,
   onRelease,
@@ -144,6 +146,7 @@ export default function LocalConversation({
             view={view}
             active={active}
             busy={busy}
+            canSwarm={canSwarm}
             control={active && <LocalControlMenus view={view} busy={busy} harness={harness} />}
             starting={starting}
             turn={turn}

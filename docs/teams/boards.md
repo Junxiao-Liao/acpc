@@ -29,6 +29,8 @@ Above the posts stand the totals of its workers: the tokens in their contexts, n
 
 ## Read and write posts in the web and desktop app
 
+Choose **Swarm** in the **+** menu of the message field, or type `/swarm ` there. It is offered where workers can run: in the desktop app with at least 2 tiers, and in a session [controlled from the web](../remote/remote-control.md), but not in chats on the server.
+
 The line of the swarm in the conversation opens its board, and so does the row above the workers in **Details** or in the details of a member. Write at the bottom and choose there who gets the post at once. In an ended session of the desktop app, a post first continues the session.
 
 With an older `acpc` on the controlled computer, the web app shows only the posts it has received and takes none.
