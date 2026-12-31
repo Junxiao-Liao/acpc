@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 pub use acpc_core::LocalEventStore;
 use acpc_core::local_events::branch::{BranchPoint, NewBranch};
 pub use acpc_e2e::acpc_world::{AcpcWorld, split_earlier_conversation};
@@ -190,18 +192,35 @@ pub async fn wait_until_loaded(pty: &PtySessionHandle) -> anyhow::Result<()> {
     anyhow::bail!("the tree is still loading:\n{}", pty.screen_text())
 }
 
+fn selected_line(pty: &PtySessionHandle) -> Option<String> {
+    pty.screen_text()
+        .lines()
+        .find(|line| line.starts_with("▸ "))
+        .map(str::to_owned)
+}
+
 pub async fn select_row(pty: &PtySessionHandle, row: &str) -> anyhow::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(20);
     pty.write(HOME)?;
-    for _ in 0..40 {
-        settle(80).await;
-        let screen = pty.screen_text();
-        if screen
-            .lines()
-            .any(|line| line.starts_with("▸ ") && line.contains(row))
-        {
-            return Ok(());
+    settle(80).await;
+    while Instant::now() < deadline {
+        let selected = selected_line(pty);
+        if selected.as_ref().is_some_and(|line| line.contains(row)) {
+            settle(80).await;
+            if selected_line(pty) == selected {
+                return Ok(());
+            }
+            continue;
         }
         pty.write(DOWN)?;
+        let moved_by = Instant::now() + Duration::from_secs(2);
+        while selected_line(pty) == selected && Instant::now() < moved_by {
+            settle(20).await;
+        }
+        if selected_line(pty) == selected {
+            pty.write(HOME)?;
+            settle(300).await;
+        }
     }
     anyhow::bail!("{row:?} was never selected:\n{}", pty.screen_text())
 }
