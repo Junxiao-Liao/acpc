@@ -80,7 +80,7 @@ impl ControlShared {
                 WorkerInvocation::Research(operation) => shared.research(operation).await,
                 WorkerInvocation::Board(operation) => shared.use_board(&active, operation).await,
             };
-            let result = shared.with_added_text(result);
+            let result = shared.with_added_text(result).await;
             if let Err(error) = result.as_ref() {
                 crate::diagnostics::log(
                     crate::diagnostics::LogLevel::Warn,
@@ -158,10 +158,14 @@ impl ControlShared {
             })
     }
 
-    fn with_added_text(&self, result: Result<String, String>) -> Result<String, String> {
-        let Some(text) = self.added_text().as_deref().and_then(AddedText::take) else {
+    async fn with_added_text(&self, result: Result<String, String>) -> Result<String, String> {
+        let Some(added_text) = self.added_text() else {
             return result;
         };
+        let Some(text) = added_text.take().await else {
+            return result;
+        };
+        added_text.taken_text_is_sent().await;
         let with_text = |result: String| format!("{result}\n\n{text}");
         result.map(with_text).map_err(with_text)
     }

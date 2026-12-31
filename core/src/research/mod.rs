@@ -17,7 +17,7 @@ mod tools;
 
 pub const RESEARCH_SCOPE: &str = "research:";
 
-pub(crate) use added_text::{AddedText, take_from_events};
+pub(crate) use added_text::{Added, AddedText, take_from_events};
 pub(crate) use checker::ResearchLead;
 pub use command::{
     RESEARCH_COMMAND, ResearchCommand, parse_research_command, research_command_line,

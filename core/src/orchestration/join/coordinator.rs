@@ -52,11 +52,13 @@ pub(crate) async fn continuation_prompt(
     .await
 }
 
-fn take_pending_input(
+async fn take_pending_input(
     added_text: Option<&AddedText>,
     steering: &mut Option<&mut PromptSteering>,
 ) -> Option<String> {
-    if let Some(text) = added_text.and_then(AddedText::take) {
+    if let Some(added_text) = added_text
+        && let Some(text) = added_text.take().await
+    {
         return Some(text);
     }
     if let Some(pipe) = steering.as_deref_mut()
@@ -171,7 +173,7 @@ pub(crate) async fn continuation_prompt_with_steering(
         let notified = shared.state_changed.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
-        if let Some(text) = take_pending_input(added_text.as_deref(), &mut context.steering) {
+        if let Some(text) = take_pending_input(added_text.as_deref(), &mut context.steering).await {
             return Ok(Some(text));
         }
         let Some(state) = shared

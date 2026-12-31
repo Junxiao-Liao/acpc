@@ -77,13 +77,6 @@ pub(crate) fn swarm_prompt(board: &str, task: &str) -> anyhow::Result<String> {
     )
 }
 
-pub(crate) fn is_pushed_post(text: &str) -> bool {
-    [PUSHED_POST, PUSHED_POST_OF_USER]
-        .iter()
-        .filter_map(|(_, template)| template.split_once("{{"))
-        .any(|(opening, _)| text.starts_with(opening))
-}
-
 pub(super) fn pushed_post(board: &str, post: &BoardPost) -> anyhow::Result<String> {
     let (source, template) = if post.from == USER_ON_BOARD {
         PUSHED_POST_OF_USER

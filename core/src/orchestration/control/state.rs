@@ -9,7 +9,7 @@ use crate::orchestration::AgentsElsewhere;
 use crate::orchestration::boards::{BoardSeat, Boards};
 use crate::orchestration::permission::ToolLimits;
 use crate::orchestration::projection::ProjectionMeta;
-use crate::research::AddedText;
+use crate::research::{Added, AddedText};
 use crate::turn_queue::Cancellation;
 use acpc_protocol::orchestration::{BoardOperation, ToolRights};
 use tokio::sync::mpsc;
@@ -129,7 +129,7 @@ pub(crate) struct AssignmentEntry {
     pub state: AssignmentLifecycle,
     pub cancellation: Cancellation,
     pub follow_up: Arc<AddedText>,
-    pub steer_tx: Option<mpsc::UnboundedSender<String>>,
+    pub steer_tx: Option<mpsc::UnboundedSender<Added>>,
     pub meta: ProjectionMeta,
     pub outcome: Option<SubagentOutcome>,
     pub outcome_consumed: bool,

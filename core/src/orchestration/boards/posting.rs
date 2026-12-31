@@ -6,9 +6,9 @@ use acpc_protocol::orchestration::{
 };
 use serde_json::{Map, Value, json};
 
-use super::Boards;
-use super::instructions::{new_posts_section, push_limit_reached, pushed_post, shown_posts};
+use super::instructions::{new_posts_section, push_limit_reached, shown_posts};
 use super::refusal::{PostRefused, storage_failed};
+use super::{Boards, PushedPost};
 use crate::local_events::boards::NewBoardPost;
 use crate::prompts;
 
@@ -43,7 +43,7 @@ impl Boards {
             ..PostedToBoard::default()
         };
         if !stored.to.is_empty() {
-            self.push_to_recipients(board, &stored, &mut posted).await?;
+            self.push_to_recipients(board, &stored, &mut posted).await;
         }
         let update = BoardUpdate {
             board: board.to_owned(),
@@ -52,29 +52,33 @@ impl Boards {
         Ok((posted, update))
     }
 
-    async fn push_to_recipients(
-        &self,
-        board: &str,
-        post: &BoardPost,
-        posted: &mut PostedToBoard,
-    ) -> Result<(), PostRefused> {
+    async fn push_to_recipients(&self, board: &str, post: &BoardPost, posted: &mut PostedToBoard) {
         if post.from != USER_ON_BOARD && !self.may_push_another(&post.from) {
             posted.note = push_limit_reached().ok();
-            return Ok(());
+            return;
         }
-        let message = pushed_post(board, post).map_err(|error| storage_failed(&error))?;
         for member in &post.to {
-            let group = if self.push(member, &message).await {
+            let pushed = PushedPost {
+                boards: self.clone(),
+                board: board.to_owned(),
+                member: member.clone(),
+                post: post.clone(),
+            };
+            let group = if self.push(pushed).await {
                 &mut posted.pushed
             } else {
                 &mut posted.finished
             };
             group.push(member.clone());
         }
+    }
+
+    pub(super) async fn unread_posts(&self, board: &str, reader: &str) -> Option<BTreeSet<u64>> {
         self.store
-            .mark_board_post_pushed(&self.session_id, board, post.number, &posted.pushed)
+            .unread_board_posts(&self.session_id, board, reader)
             .await
             .map_err(|error| storage_failed(&error))
+            .ok()
     }
 
     pub(crate) async fn read_as_member(

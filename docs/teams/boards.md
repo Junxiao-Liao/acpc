@@ -42,7 +42,7 @@ With an older `acpc` on the controlled computer, the web app shows only the post
 | To nobody in particular | Whoever reads the board next |
 | To named members | Those members at once: during their turn if the harness accepts that, otherwise with their next one |
 
-A worker that has already finished is not started again for a post. A post has at most 2048 bytes. One worker can send 10 posts per run directly to others; later ones stay on the board until somebody reads them.
+A worker that has already finished is not started again for a post. A post that was on its way when a worker stopped stays unread on the board, so the worker finds it there when it goes on. A post has at most 2048 bytes. One worker can send 10 posts per run directly to others; later ones stay on the board until somebody reads them.
 
 A post is information, not an order: a worker cannot give another one a task or approve anything for it. Your own posts are marked as yours.
 

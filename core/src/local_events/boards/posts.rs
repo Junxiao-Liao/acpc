@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use acpc_protocol::orchestration::{BoardPost, BoardPosts, LEAD_ON_BOARD};
 use uuid::Uuid;
@@ -30,7 +30,7 @@ pub(crate) struct NewBoardPost {
 
 struct StoredPost {
     post: BoardPost,
-    pushed: Vec<String>,
+    received_by: Vec<String>,
 }
 
 impl LocalEventStore {
@@ -79,39 +79,53 @@ impl LocalEventStore {
         .await
     }
 
-    pub(crate) async fn mark_board_post_pushed(
+    pub(crate) async fn mark_board_post_received(
         &self,
         session_id: &str,
         board: &str,
         number: u64,
-        members: &[String],
+        member: &str,
     ) -> anyhow::Result<()> {
-        if members.is_empty() {
-            return Ok(());
-        }
         let session_id = session_id.to_owned();
         let board = board.to_owned();
-        let members = members.to_vec();
+        let member = member.to_owned();
         let number = i64::try_from(number)?;
         self.write_exclusively(async move |mut db| {
             let mut transaction = immediate_transaction(&mut db).await?;
             if let Some(board) = board_named(&mut transaction, &session_id, &board).await? {
-                for member in members {
-                    BoardPostRecipientRow::filter_by_board_id_and_number_and_member(
-                        board.board_id.clone(),
-                        number,
-                        member,
-                    )
-                    .update()
-                    .pushed(true)
-                    .exec(&mut transaction)
-                    .await?;
-                }
+                BoardPostRecipientRow::filter_by_board_id_and_number_and_member(
+                    board.board_id,
+                    number,
+                    member,
+                )
+                .update()
+                .pushed(true)
+                .exec(&mut transaction)
+                .await?;
             }
             transaction.commit().await?;
             Ok(())
         })
         .await
+    }
+
+    pub(crate) async fn unread_board_posts(
+        &self,
+        session_id: &str,
+        board: &str,
+        reader: &str,
+    ) -> anyhow::Result<BTreeSet<u64>> {
+        let mut db = self.db();
+        let Some(board) = board_named(&mut db, session_id, board).await? else {
+            return Ok(BTreeSet::new());
+        };
+        let read_up_to = read_position(&mut db, &board, reader).await?;
+        Ok(stored_posts(&mut db, &board.board_id)
+            .await?
+            .iter()
+            .filter(|stored| is_unread_for(reader, read_up_to, stored))
+            .map(|stored| stored.post.number)
+            .collect())
     }
 
     pub(crate) async fn read_board_as(
@@ -133,11 +147,15 @@ impl LocalEventStore {
             let read_up_to = read_position(&mut transaction, &board, &reader).await?;
             let stored = stored_posts(&mut transaction, &board.board_id).await?;
             let last = stored.last().map_or(0, |stored| stored.post.number);
+            let skipped = stored.iter().any(|stored| {
+                after.is_some_and(|after| stored.post.number <= after)
+                    && is_unread_for(&reader, read_up_to, stored)
+            });
             let wanted = stored
                 .into_iter()
                 .filter(|stored| match after {
                     Some(after) => stored.post.number > after,
-                    None => stored.post.number > read_up_to && is_news_for(&reader, stored),
+                    None => is_unread_for(&reader, read_up_to, stored),
                 })
                 .map(|stored| stored.post)
                 .collect();
@@ -146,7 +164,7 @@ impl LocalEventStore {
                 Some(post) if more > 0 => post.number,
                 _ => last,
             };
-            if seen > read_up_to {
+            if seen > read_up_to && !skipped {
                 save_read_position(&mut transaction, &board, &reader, seen).await?;
             }
             let members = members_of(&mut transaction, &board.board_id).await?;
@@ -186,8 +204,10 @@ impl LocalEventStore {
     }
 }
 
-fn is_news_for(reader: &str, stored: &StoredPost) -> bool {
-    stored.post.from != reader && !stored.pushed.iter().any(|member| member == reader)
+fn is_unread_for(reader: &str, read_up_to: u64, stored: &StoredPost) -> bool {
+    stored.post.number > read_up_to
+        && stored.post.from != reader
+        && !stored.received_by.iter().any(|member| member == reader)
 }
 
 fn first_page(posts: Vec<BoardPost>, limits: PageLimits) -> (Vec<BoardPost>, u64) {
@@ -240,7 +260,7 @@ async fn stored_posts(
         .map(|row| {
             let recipients = by_number.remove(&row.number).unwrap_or_default();
             StoredPost {
-                pushed: recipients
+                received_by: recipients
                     .iter()
                     .filter(|recipient| recipient.pushed)
                     .map(|recipient| recipient.member.clone())

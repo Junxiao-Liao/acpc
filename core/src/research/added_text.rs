@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::instructions::added_by_user;
-use crate::orchestration::boards::is_pushed_post;
+use crate::orchestration::boards::PushedPost;
 use crate::orchestration::control::ControlShared;
 use crate::prompts;
 use crate::turn_queue::TurnQueue;
@@ -21,6 +21,23 @@ enum AddedTextKind {
     SubagentMessage,
 }
 
+pub(crate) enum Added {
+    Message(String),
+    Post(PushedPost),
+}
+
+impl From<&str> for Added {
+    fn from(message: &str) -> Self {
+        Self::Message(message.to_owned())
+    }
+}
+
+impl From<PushedPost> for Added {
+    fn from(post: PushedPost) -> Self {
+        Self::Post(post)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct AddedText {
     kind: AddedTextKind,
@@ -30,7 +47,8 @@ pub(crate) struct AddedText {
 
 #[derive(Default)]
 struct WaitingText {
-    texts: Vec<String>,
+    added: Vec<Added>,
+    taken_posts: Vec<PushedPost>,
     closed: bool,
 }
 
@@ -49,35 +67,59 @@ impl AddedText {
         }
     }
 
-    pub(crate) fn add(&self, text: &str) -> bool {
+    pub(crate) fn add(&self, added: impl Into<Added>) -> bool {
         let mut waiting = self.waiting();
         if waiting.closed {
             return false;
         }
-        waiting.texts.push(text.to_owned());
+        waiting.added.push(added.into());
         drop(waiting);
         self.arrived.notify_one();
         true
     }
 
-    pub(crate) fn take(&self) -> Option<String> {
-        let texts = std::mem::take(&mut self.waiting().texts);
-        for_the_lead(&self.kind, &texts)
+    pub(crate) async fn take(&self) -> Option<String> {
+        let added = self.waiting().take();
+        self.shown(added).await
     }
 
-    pub(crate) fn take_or_close(&self) -> Option<String> {
-        let texts = {
-            let mut waiting = self.waiting();
-            waiting.closed = waiting.texts.is_empty();
-            std::mem::take(&mut waiting.texts)
-        };
-        for_the_lead(&self.kind, &texts)
+    pub(crate) async fn take_or_close(&self) -> Option<String> {
+        loop {
+            let added = self.waiting().take_or_close();
+            if added.is_empty() {
+                return None;
+            }
+            if let Some(text) = self.shown(added).await {
+                return Some(text);
+            }
+        }
+    }
+
+    pub(crate) fn take_messages_or_close(&self) -> Option<String> {
+        let (messages, _) = messages_and_posts(self.waiting().take_or_close());
+        for_the_lead(&self.kind, &messages)
+    }
+
+    pub(crate) async fn taken_text_is_sent(&self) {
+        let posts = std::mem::take(&mut self.waiting().taken_posts);
+        for post in posts {
+            post.received().await;
+        }
+    }
+
+    async fn shown(&self, added: Vec<Added>) -> Option<String> {
+        let (messages, posts) = messages_and_posts(added);
+        let mut parts = Vec::from_iter(for_the_lead(&self.kind, &messages));
+        for post in posts {
+            if let Some(text) = post.shown_if_unread().await {
+                parts.push(text);
+                self.waiting().taken_posts.push(post);
+            }
+        }
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
     pub(crate) fn format(&self, text: &str) -> String {
-        if is_pushed_post(text) {
-            return text.to_owned();
-        }
         for_the_lead_single(&self.kind, text)
     }
 
@@ -98,21 +140,36 @@ impl AddedText {
     }
 }
 
-fn for_the_lead(kind: &AddedTextKind, texts: &[String]) -> Option<String> {
-    if texts.is_empty() {
-        return None;
+impl WaitingText {
+    fn take(&mut self) -> Vec<Added> {
+        std::mem::take(&mut self.taken_posts)
+            .into_iter()
+            .map(Added::Post)
+            .chain(std::mem::take(&mut self.added))
+            .collect()
     }
-    let (posts, messages): (Vec<&str>, Vec<&str>) = texts
-        .iter()
-        .map(String::as_str)
-        .partition(|text| is_pushed_post(text));
-    let messages =
-        (!messages.is_empty()).then(|| for_the_lead_single(kind, &messages.join("\n\n")));
-    let parts: Vec<String> = messages
-        .into_iter()
-        .chain(posts.into_iter().map(str::to_owned))
-        .collect();
-    Some(parts.join("\n\n"))
+
+    fn take_or_close(&mut self) -> Vec<Added> {
+        let added = self.take();
+        self.closed = added.is_empty();
+        added
+    }
+}
+
+fn messages_and_posts(added: Vec<Added>) -> (Vec<String>, Vec<PushedPost>) {
+    let mut messages = Vec::new();
+    let mut posts = Vec::new();
+    for added in added {
+        match added {
+            Added::Message(message) => messages.push(message),
+            Added::Post(post) => posts.push(post),
+        }
+    }
+    (messages, posts)
+}
+
+fn for_the_lead(kind: &AddedTextKind, messages: &[String]) -> Option<String> {
+    (!messages.is_empty()).then(|| for_the_lead_single(kind, &messages.join("\n\n")))
 }
 
 fn for_the_lead_single(kind: &AddedTextKind, text: &str) -> String {
@@ -173,7 +230,7 @@ pub(crate) async fn take_from_events(
         if !queue.can_promote_waiting(run, id).await {
             continue;
         }
-        if added_text.add(&text)
+        if added_text.add(text.as_str())
             && let Err(error) = queue.promote_waiting(run, id).await
         {
             crate::diagnostics::log_error(

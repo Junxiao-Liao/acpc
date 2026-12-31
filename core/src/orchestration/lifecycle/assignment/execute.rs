@@ -201,7 +201,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         follow_up,
     } = context;
     let mut prompt = child.prompt_for_task(task)?;
-    append_follow_up(&mut prompt, follow_up);
+    append_follow_up(&mut prompt, follow_up).await;
     let review_router = parent_review_router(
         active,
         child,
@@ -219,7 +219,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
     let mut relief = ContextRelief::new(active, launch, turn);
     loop {
         turn.resume().await;
-        let answer = collect_child_step(
+        let answer = Box::pin(collect_child_step(
             child,
             ChildStepRequest {
                 prompt: &prompt,
@@ -232,7 +232,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
                 follow_up,
             },
             &mut applied_policy,
-        )
+        ))
         .await?;
         let answer = match answer {
             WorkerAnswer::Complete(answer) => answer,
@@ -259,7 +259,9 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             continue;
         }
         let Some(seat) = lead_seat else {
-            if let Some(extra) = follow_up.and_then(AddedText::take_or_close) {
+            if let Some(follow_up) = follow_up
+                && let Some(extra) = follow_up.take_or_close().await
+            {
                 prompt = Box::pin(relief.before_next_prompt(child, extra)).await?;
                 continue;
             }

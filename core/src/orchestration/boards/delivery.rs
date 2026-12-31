@@ -3,10 +3,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use acpc_protocol::orchestration::{AssignmentLifecycle, LEAD_ON_BOARD, MessageSubagentStatus};
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::SendError;
 
+use super::PushedPost;
 use crate::local_events::LocalEventStore;
 use crate::orchestration::control::{AssignmentEntry, ControlShared};
-use crate::research::AddedText;
+use crate::research::{Added, AddedText};
 
 const SWARM_BOARD: &str = "swarm";
 pub(super) const PUSHED_POSTS_PER_RUN: usize = 10;
@@ -28,7 +30,7 @@ struct LiveMembers {
 pub(crate) struct LiveInbox {
     lifecycle: AssignmentLifecycle,
     follow_up: Arc<AddedText>,
-    steer_tx: Option<mpsc::UnboundedSender<String>>,
+    steer_tx: Option<mpsc::UnboundedSender<Added>>,
 }
 
 impl LiveInbox {
@@ -40,18 +42,21 @@ impl LiveInbox {
         })
     }
 
-    pub(crate) fn deliver(&self, message: &str) -> Option<MessageSubagentStatus> {
+    pub(crate) fn deliver(&self, added: impl Into<Added>) -> Option<MessageSubagentStatus> {
+        let added = added.into();
         if self.lifecycle == AssignmentLifecycle::Queued {
             return self
                 .follow_up
-                .add(message)
+                .add(added)
                 .then_some(MessageSubagentStatus::Queued);
         }
-        let during_the_turn = self
-            .steer_tx
-            .as_ref()
-            .is_some_and(|steer| steer.send(message.to_owned()).is_ok());
-        (during_the_turn || self.follow_up.add(message)).then_some(MessageSubagentStatus::Delivered)
+        let not_steered = match &self.steer_tx {
+            Some(steer) => steer.send(added).err().map(|SendError(added)| added),
+            None => Some(added),
+        };
+        not_steered
+            .is_none_or(|added| self.follow_up.add(added))
+            .then_some(MessageSubagentStatus::Delivered)
     }
 }
 
@@ -95,20 +100,24 @@ impl Boards {
         allowed
     }
 
-    pub(super) async fn push(&self, member: &str, message: &str) -> bool {
-        if member == LEAD_ON_BOARD {
+    pub(super) async fn push(&self, post: PushedPost) -> bool {
+        if post.member == LEAD_ON_BOARD {
             let lead = self.live().lead.clone();
-            return lead.is_some_and(|added_text| added_text.add(message));
+            return lead.is_some_and(|added_text| added_text.add(post));
         }
-        let parent = self.live().workers.get(member).and_then(Weak::upgrade);
+        let parent = self
+            .live()
+            .workers
+            .get(&post.member)
+            .and_then(Weak::upgrade);
         let Some(parent) = parent else {
             return false;
         };
         let inbox = {
             let state = parent.state.lock().await;
-            state.assignments.get(member).and_then(LiveInbox::of)
+            state.assignments.get(&post.member).and_then(LiveInbox::of)
         };
-        inbox.is_some_and(|inbox| inbox.deliver(message).is_some())
+        inbox.is_some_and(|inbox| inbox.deliver(post).is_some())
     }
 
     fn live(&self) -> MutexGuard<'_, LiveMembers> {

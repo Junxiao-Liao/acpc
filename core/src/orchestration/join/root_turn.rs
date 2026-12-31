@@ -272,6 +272,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             "orchestration turn cancelled"
         );
         let secrets = vec![control.token().to_owned(), control.endpoint().location];
+        added_text.taken_text_is_sent().await;
         let answer = Box::pin(collect_answer(
             crate::orchestration::answer::AnswerCollection {
                 session: &mut *lead,
@@ -319,7 +320,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             relief.before_next_prompt(lead).await?;
             continue;
         }
-        if let Some(text) = added_text.take_or_close() {
+        if let Some(text) = added_text.take_or_close().await {
             prompt = text;
             relief.before_next_prompt(lead).await?;
             continue;

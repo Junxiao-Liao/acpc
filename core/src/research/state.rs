@@ -257,7 +257,7 @@ impl ResearchState {
     }
 
     fn lead_answered(&mut self, answer: String) -> AfterAnswer {
-        if let Some(text) = self.added_text.take_or_close() {
+        if let Some(text) = self.added_text.take_messages_or_close() {
             return AfterAnswer::Continue(text);
         }
         let next = if self.no_web_access.is_some() {
