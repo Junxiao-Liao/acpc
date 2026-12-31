@@ -190,23 +190,22 @@ async fn swarm_works_in_a_live_session_only_with_two_tiers() -> anyhow::Result<(
             save_candidates(&world, Vec::new(), vec![candidate("worker", None, 5)]).await?;
         }
         let store = open_store(&world.data_dir).await?;
-        let (live, id) = Box::pin(live_session(&world, &store)).await?;
-        live.submit("/swarm find the port".to_owned()).await?;
-        finish_turn(&live).await?;
+        let (live, _) = Box::pin(live_session(&world, &store)).await?;
+        let submitted = live.submit("/swarm find the port".to_owned()).await;
+        if submitted.is_ok() {
+            finish_turn(&live).await?;
+        }
         let boards = live.boards().await?;
         live.stop().await;
         let rows = records(&world, "lead");
         if tiers == 2 {
+            submitted?;
             assert_eq!(boards[0].name, "swarm");
             assert!(prompts(&rows)[0].contains("board `swarm`"), "{rows:#?}");
         } else {
             assert!(boards.is_empty() && prompts(&rows).is_empty(), "{rows:#?}");
-            let events = store.replay(id, 0).await?;
-            let told = events.iter().any(|event| {
-                matches!(&event.event, Event::PromptFailed { reason: Some(reason), .. }
-                    if reason.contains("at least 2 tiers"))
-            });
-            assert!(told, "{events:#?}");
+            let refusal = submitted.expect_err("one tier has no workers").to_string();
+            assert!(refusal.contains("at least 2 tiers"), "{refusal}");
         }
     }
     Ok(())

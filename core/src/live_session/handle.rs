@@ -21,7 +21,7 @@ use crate::live_session::driver::{self, OrchestrationOverride};
 use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
 use crate::local_events::{LocalEventStore, SessionLease, WAIT_AT_THE_END};
 use crate::orchestration::AgentsElsewhere;
-use crate::orchestration::boards::Boards;
+use crate::orchestration::boards::{Boards, is_swarm_command, swarm_task};
 use crate::registry::{ActiveOrchestration, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
@@ -37,6 +37,7 @@ pub(super) struct Inner {
     pub(super) model_config_requests: mpsc::Sender<ModelConfigRequest>,
     orchestration_override: Arc<Mutex<OrchestrationOverride>>,
     may_research: bool,
+    runs_workers: bool,
     pub(super) boards: Boards,
 }
 
@@ -121,7 +122,8 @@ impl LiveSession {
         (orchestration_override, elsewhere): (OrchestrationOverride, Option<AgentsElsewhere>),
     ) -> Self {
         session.peer.log_fields.session_id = Some(id.to_string());
-        let may_research = local_cwd.is_some() || elsewhere.is_some();
+        let runs_workers = local_cwd.is_some();
+        let may_research = runs_workers || elsewhere.is_some();
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::with_policy(store.clone(), id, session.decision_policy());
         broker.set_native_auto(session.controls().supports_native_auto_mode());
@@ -190,6 +192,7 @@ impl LiveSession {
                 model_config_requests,
                 orchestration_override,
                 may_research,
+                runs_workers,
                 boards,
             }),
         }
@@ -208,8 +211,25 @@ impl LiveSession {
             research.is_none() || self.inner.may_research,
             t!(RESEARCH_NEEDS_LOCAL_SESSION).to_string()
         );
+        if research.is_none() && is_swarm_command(&text) {
+            swarm_task(&text, self.has_workers().await?)?;
+        }
         self.admit(self.inner.queue.submit_prompt(text, research))
             .await
+    }
+
+    async fn has_workers(&self) -> anyhow::Result<bool> {
+        if !self.inner.runs_workers {
+            return Ok(false);
+        }
+        let chosen = self.inner.orchestration_override.lock().await.clone();
+        Ok(match chosen {
+            OrchestrationOverride::Override(active) => active.is_some(),
+            OrchestrationOverride::Inherit => {
+                let settings = self.inner.store.load_settings().await?;
+                settings.active_orchestration().is_some()
+            }
+        })
     }
 
     async fn admit(
