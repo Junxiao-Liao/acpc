@@ -90,12 +90,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     let collector_secrets = secrets.clone();
     let flush_meta = meta.clone();
     let meta = meta.clone();
-    ensure!(
-        !sender.cancellation.is_cancelled(),
-        "orchestration turn cancelled"
-    );
-    let now_working = json!({"sessionUpdate":"state_update","state":"running"});
-    publish_active(sender, scoped_with_meta(scope, &meta, now_working)).await?;
+    show_as_running(sender, scope, &meta).await?;
     let leads_research = matches!(research, Some((_, None)));
     let origin = answer_origin(&meta, leads_research);
     let scoped_broker = scoped_answer_broker(sender, session.scope, origin, review_router);
@@ -103,7 +98,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         rx: &mut pipe.requests,
         tx: pipe.outcomes.clone(),
     });
-    let outcome = Box::pin(session.prompt_controlled_with_steering(
+    let finished = Box::pin(session.prompt_controlled_with_steering(
         prompt,
         scoped_broker.as_ref(),
         cancellation.clone(),
@@ -146,8 +141,12 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         },
         steering_channels,
     ))
-    .await?;
-    ensure_finished(outcome, &cancellation)?;
+    .await
+    .and_then(|outcome| ensure_finished(outcome, &cancellation));
+    if let Err(error) = finished {
+        show_end_of_failed_answer(sender, scope, &flush_meta, &live_filter).await;
+        return Err(error);
+    }
     finish_answer(AnswerFinish {
         sender,
         scope,
@@ -158,6 +157,33 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         secrets: &secrets,
     })
     .await
+}
+
+async fn show_as_running(
+    sender: &ProjectionSender,
+    scope: &str,
+    meta: &ProjectionMeta,
+) -> anyhow::Result<()> {
+    ensure!(
+        !sender.cancellation.is_cancelled(),
+        "orchestration turn cancelled"
+    );
+    let now_working = json!({"sessionUpdate":"state_update","state":"running"});
+    publish_active(sender, scoped_with_meta(scope, meta, now_working)).await
+}
+
+async fn show_end_of_failed_answer(
+    sender: &ProjectionSender,
+    scope: &str,
+    meta: &ProjectionMeta,
+    live_filter: &std::sync::Mutex<FallbackStreamFilter>,
+) {
+    let held = live_filter
+        .lock()
+        .map_or_default(|mut filter| filter.end_cut_off());
+    for update in held {
+        let _ = publish_active(sender, scoped_with_meta(scope, meta, update)).await;
+    }
 }
 
 fn answer_origin(meta: &ProjectionMeta, leads_research: bool) -> String {

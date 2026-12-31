@@ -84,6 +84,13 @@ impl FallbackStreamFilter {
             .collect()
     }
 
+    pub(crate) fn end_cut_off(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.messages)
+            .into_iter()
+            .filter_map(|(id, mut message)| message_part(&id, &message.show_held_end()))
+            .collect()
+    }
+
     fn show_held_end(&mut self) -> Option<Value> {
         let (id, message) = self.messages.last_mut()?;
         message_part(id, &message.show_held_end())

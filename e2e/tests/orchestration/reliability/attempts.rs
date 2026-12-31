@@ -179,6 +179,21 @@ async fn work_moves_to_another_candidate_when_a_long_limit_begins() -> anyhow::R
 }
 
 #[tokio::test]
+async fn the_last_characters_before_a_failure_reach_the_next_candidate() -> anyhow::Result<()> {
+    let last_words = "the lexer is fine, now src/";
+    let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
+        if seat == "first" {
+            worker.prompts = vec![script(vec![text(last_words), limit(4_425_000)])];
+        }
+    }))
+    .await?;
+    let told = run.told("second");
+    assert!(told.contains(last_words), "{told}");
+    assert!(run.shown.contains(last_words), "{}", run.shown);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_task_that_no_work_was_done_for_moves_with_its_own_words() -> anyhow::Result<()> {
     for refusal in ["prompt", "session"] {
         let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
