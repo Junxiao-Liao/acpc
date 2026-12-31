@@ -1,3 +1,4 @@
+use acpc_core::orchestration::SWARM_COMMAND;
 use acpc_core::research::RESEARCH_COMMAND;
 use acpc_core::slash_commands::{
     self, SlashCommandMatch as UnifiedSlashMatch, SlashCommandSource, SlashCommandSpec,
@@ -89,6 +90,15 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: true,
         accepts_args: true,
         input_hint_key: Some(commands::HINT_RESEARCH),
+        choices: &[],
+    },
+    SlashCommand {
+        name: SWARM_COMMAND,
+        aliases: &[],
+        description_key: commands::DESCRIPTION_SWARM,
+        completes_on_enter: true,
+        accepts_args: true,
+        input_hint_key: Some(commands::HINT_SWARM),
         choices: &[],
     },
     SlashCommand {

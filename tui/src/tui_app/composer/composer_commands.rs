@@ -1,3 +1,4 @@
+use acpc_core::orchestration::{SWARM_COMMAND, swarm_task};
 use acpc_core::research::{RESEARCH_COMMAND, ResearchCommand, parse_research_command};
 use rust_i18n::t;
 
@@ -89,6 +90,22 @@ fn dispatch_research(state: &mut TuiState, line: &str) -> UiAction {
     }
 }
 
+fn dispatch_swarm(state: &mut TuiState, task: &str) -> UiAction {
+    let line = format!("{SWARM_COMMAND} {task}");
+    match swarm_task(&line, state.session.orchestration.is_some()) {
+        Ok(_) => {
+            state.scroll_transcript_bottom();
+            UiAction::SubmitPrompt(SubmittedPrompt::Message(line))
+        }
+        Err(usage) if task.is_empty() => {
+            state.composer.editor.set_text(line);
+            state.set_toast(usage.to_string(), ToastKind::Info);
+            UiAction::None
+        }
+        Err(refusal) => refuse_line(state, &line, refusal.to_string()),
+    }
+}
+
 fn dispatch_side_question(state: &mut TuiState, question: &str) -> UiAction {
     if question.is_empty() {
         let command = format!("{SIDE_QUESTION_COMMAND} ");
@@ -163,6 +180,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
             }
             "/theme" => return dispatch_theme(state, trimmed, arg),
             RESEARCH_COMMAND => return dispatch_research(state, trimmed),
+            SWARM_COMMAND => return dispatch_swarm(state, arg),
             SIDE_QUESTION_COMMAND => return dispatch_side_question(state, arg),
             _ if arg.is_empty() => {
                 return match command.name {

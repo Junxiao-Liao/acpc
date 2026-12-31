@@ -230,7 +230,7 @@ Examples:
 "cli.plain.detail_full" = "Detail: full"
 "cli.plain.detail_concise" = "Detail: concise"
 "cli.plain.unknown_detail_level" = "No detail level '%{level}'; use concise or full"
-"cli.plain.unknown_slash_hint" = "Commands: /switch <harness>, /model [name], /effort [level], /detail [concise|full], /export [path], /login, /deep-research <question>"
+"cli.plain.unknown_slash_hint" = "Commands: /switch <harness>, /model [name], /effort [level], /detail [concise|full], /export [path], /login, /deep-research <question>, /swarm <task>"
 "cli.plain.available_models" = "Models (%{total}):"
 "cli.plain.model_set" = "Model: %{model}"
 "cli.plain.no_effort_levels" = "The model has no effort levels"

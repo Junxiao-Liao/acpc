@@ -72,7 +72,7 @@ async fn the_command_list_keeps_its_height_while_moving() -> anyhow::Result<()> 
         let first = pty.screen_text();
         let height = popup_height(&first);
         assert!(height.is_some(), "no command list:\n{first}");
-        for step in 0..18 {
+        for step in 0..19 {
             pty.write(DOWN)?;
             settle(60).await;
             let screen = pty.screen_text();
