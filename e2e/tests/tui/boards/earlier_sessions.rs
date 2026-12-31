@@ -18,7 +18,7 @@ async fn a_reopened_session_shows_its_board_and_a_copy_only_reads_it() -> anyhow
     let session = completed.session_id().context("session id")?;
     let mut args = vec!["--resume", session.as_str()];
     args.extend(WITH_WORKERS);
-    let pty = open_tui(&world, (60, 20), &args).await?;
+    let pty = open_tui(&world, (60, 32), &args).await?;
     wait_screen(&pty, "Swarm · 1 worker · 1 post", 20).await?;
     wait_screen_clear(&pty, &["Opening the session"], 20).await?;
     open_first_board(&pty).await?;
