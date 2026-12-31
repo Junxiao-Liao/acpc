@@ -3,6 +3,7 @@ use acpc_protocol::orchestration::ResearchRequest;
 use uuid::Uuid;
 
 use super::Cancellation;
+use crate::orchestration::boards::is_swarm_command;
 
 #[derive(Clone)]
 pub struct QueuedTurn {
@@ -10,6 +11,12 @@ pub struct QueuedTurn {
     pub text: String,
     pub research: Option<ResearchRequest>,
     pub cancellation: Cancellation,
+}
+
+impl QueuedTurn {
+    pub(super) fn may_join_running_turn(&self) -> bool {
+        self.research.is_none() && !is_swarm_command(&self.text)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

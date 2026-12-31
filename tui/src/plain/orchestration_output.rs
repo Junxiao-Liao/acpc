@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use acpc_core::handoff::{MessageToSend, prompt_with_owed_context};
 use acpc_core::orchestration::{
-    OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn,
+    OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn, swarm_task,
 };
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::approval_mode::ApprovalPolicy;
@@ -27,12 +27,13 @@ pub(crate) async fn prompt(
     config: OrchestrationConfig<'_>,
     posture: acpc_core::approvals::HeadlessPosture,
 ) -> anyhow::Result<()> {
+    let swarm = swarm_task(text, true)?;
     let message = MessageToSend {
         store,
         logical_session_id,
         turn_id: None,
         local_cwd: Some(config.local_cwd),
-        text,
+        text: swarm.as_deref().unwrap_or(text),
     };
     let told = Box::pin(prompt_with_owed_context(session, message)).await?;
     store
@@ -64,6 +65,7 @@ pub(crate) async fn prompt(
             root_scope: &root_scope,
             broker: Some(broker.clone()),
             cancellation: cancellation.clone().into(),
+            swarm: swarm.is_some(),
         },
         async |update| -> anyhow::Result<()> {
             record_and_show(

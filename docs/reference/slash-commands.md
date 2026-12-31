@@ -13,6 +13,7 @@ Type `/` to see them.
 | `/tiers` | `/tier`, `/fusion`, `/model`, `/effort` | Open the `Tiers` tab to set [lead, middle and workers](../teams/tiers.md) with model and effort |
 | `/mode` | | Choose the [approval mode](../approvals/modes.md) |
 | `/deep-research <question>` | | [Research](../research/start.md) on the web and write a report |
+| `/swarm <task>` | | Let several workers share a [board](../teams/boards.md) |
 | `/btw <question>` | | Ask a [side question](../conversation/messages.md#ask-something-beside-the-conversation) |
 | `/theme [name]` | | Change the [colors](settings.md#colors) |
 | `/resume` | `/sessions` | Open an earlier [session](../sessions/session.md) |
@@ -38,4 +39,4 @@ You do not have to type the whole name. `/mod` finds `/mode`, and also `/tiers` 
 
 ## In plain mode
 
-`acpc --plain` has `/switch <harness>`, `/model [name]`, `/effort [level]`, `/detail [concise|full]`, `/export [path]`, `/login` and `/deep-research`.
+`acpc --plain` has `/switch <harness>`, `/model [name]`, `/effort [level]`, `/detail [concise|full]`, `/export [path]`, `/login`, `/deep-research` and `/swarm`.

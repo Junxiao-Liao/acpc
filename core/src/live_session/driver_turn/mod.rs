@@ -15,7 +15,7 @@ use crate::failure::harness_was_lost;
 use crate::failure::{Failure, harness_must_start_again, history_write_failed};
 use crate::handoff::{MessageToSend, prompt_with_owed_context};
 use crate::live_session::driver::{DriverInput, OrchestrationOverride};
-use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
+use crate::orchestration::{OrchestrationConfig, OrchestrationSession, swarm_task};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::session::{PromptSteering, Session, SteerOutcome};
 use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
@@ -127,12 +127,13 @@ async fn execute_lead_turn(
     last_orch: &mut Option<ActiveOrchestration>,
 ) -> anyhow::Result<TurnOutcome> {
     let plan = orchestration_plan(input).await?;
+    let swarm = swarm_task(&turn.text, plan.is_some())?;
     let message = MessageToSend {
         store: &input.store,
         logical_session_id: input.logical_session_id,
         turn_id: Some(turn.id),
         local_cwd: input.local_cwd.as_deref(),
-        text: &turn.text,
+        text: swarm.as_deref().unwrap_or(&turn.text),
     };
     let text = Box::pin(prompt_with_owed_context(session, message)).await?;
     let turn = QueuedTurn {
@@ -145,7 +146,7 @@ async fn execute_lead_turn(
                 session,
                 input,
                 &turn,
-                plan,
+                (plan, swarm.is_some()),
                 orch_session,
                 last_orch,
             ))

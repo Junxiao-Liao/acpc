@@ -33,7 +33,7 @@ pub(super) async fn board_for(
     {
         return Err(format!("a resumed assignment keeps its board '{kept}'"));
     }
-    let board = kept.or(requested);
+    let board = kept.or(requested).or_else(|| config.board_of_turn.clone());
     match resumed {
         Some(record) if board.is_some() && is_reserved_on_boards(&record.handle) => Err(format!(
             "'{}' cannot join a board because of its name; start a new assignment",
@@ -56,7 +56,8 @@ pub(super) async fn announce_members(
     {
         if first_member {
             announce(active, &board, BoardPart::Opened).await;
-            if active.tier == Tier::Lead {
+            let lead_knows = active.config.board_of_turn.as_ref() == Some(&board);
+            if active.tier == Tier::Lead && !lead_knows {
                 notes.push(board_opened(&board).map_err(|error| format!("{error:#}"))?);
             }
         }

@@ -16,6 +16,7 @@ pub(super) struct OrchestratedTurn<'a> {
     pub orch_session: &'a mut OrchestrationSession,
     pub config: OrchestrationConfig<'a>,
     pub turn: &'a QueuedTurn,
+    pub swarm: bool,
     pub input: TurnInput<'a>,
     pub detail_full: &'a AtomicBool,
 }
@@ -27,6 +28,7 @@ impl OrchestratedTurn<'_> {
             orch_session,
             config,
             turn,
+            swarm,
             input,
             detail_full,
         } = self;
@@ -48,6 +50,7 @@ impl OrchestratedTurn<'_> {
                     root_scope: &root_scope,
                     broker: Some(input.broker.clone()),
                     cancellation: turn.cancellation.clone(),
+                    swarm,
                 },
                 async |event| display.record_and_show(event).await,
             ))

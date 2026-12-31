@@ -4,7 +4,7 @@ use super::{
     ActiveOrchestration, AgentSlots, DelegationChannel, OrchestrationConfig, OrchestrationSession,
     PreparedRoot, RuntimeOrchestration, Session, SubagentControl, Tier, first_prompt, role_prompt,
 };
-use crate::orchestration::boards::Boards;
+use crate::orchestration::boards::{Boards, swarm_prompt};
 use crate::research::AddedText;
 
 pub(crate) async fn runtime_orchestration(
@@ -30,6 +30,7 @@ pub(crate) async fn runtime_orchestration(
         research: None,
         elsewhere: None,
         boards: None,
+        board_of_turn: None,
     }
 }
 
@@ -47,6 +48,7 @@ impl OrchestrationSession {
         config: OrchestrationConfig<'_>,
         text: &str,
         root_scope: &str,
+        swarm: bool,
     ) -> anyhow::Result<PreparedRoot> {
         let control = self.control_for(lead).await?;
         self.control = Some(control.clone());
@@ -58,8 +60,18 @@ impl OrchestrationSession {
             .boards
             .get_or_insert_with(|| Boards::new(config.store.clone(), root_scope))
             .clone();
+        let board_of_turn = if swarm {
+            Some(boards.open_for_swarm().await?)
+        } else {
+            None
+        };
+        let text = &match &board_of_turn {
+            Some(board) => swarm_prompt(board, text)?,
+            None => text.to_owned(),
+        };
         let runtime = RuntimeOrchestration {
             boards: Some(boards),
+            board_of_turn,
             ..runtime_orchestration(config, root_scope, slots).await
         };
         if let Some(delegation) = lead.delegation.as_mut() {
@@ -68,7 +80,7 @@ impl OrchestrationSession {
         let new_instructions = self.new_instructions(lead, config.active)?;
         let prompt = match new_instructions.as_deref() {
             Some(instructions) => first_prompt(instructions, text)?,
-            None => text.to_owned(),
+            None => text.clone(),
         };
         let fallback_enabled = lead
             .delegation

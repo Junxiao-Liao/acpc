@@ -13,7 +13,7 @@ pub(super) async fn execute_orchestrated_turn(
     session: &mut Session,
     input: &DriverInput,
     turn: &crate::turn_queue::QueuedTurn,
-    plan: OrchestrationPlan,
+    (plan, swarm): (OrchestrationPlan, bool),
     orch_session: &mut Option<OrchestrationSession>,
     last_orch: &mut Option<ActiveOrchestration>,
 ) -> anyhow::Result<TurnOutcome> {
@@ -57,6 +57,7 @@ pub(super) async fn execute_orchestrated_turn(
                 broker: input.broker.clone(),
                 cancellation: prompt_cancellation.clone(),
                 added_text: Arc::clone(&added_text),
+                swarm,
                 steering: steering_supported.then_some(&mut steering_state),
             },
             async move |update| follow_lead_update(&shared, &broker, update).await,

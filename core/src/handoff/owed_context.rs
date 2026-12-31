@@ -9,6 +9,7 @@ use super::earlier_conversation::{
     conversation_beside, room_beside_prompt, with_earlier_conversation,
 };
 use crate::local_events::LocalEventStore;
+use crate::orchestration::boards::is_swarm_command;
 use crate::research::prompt_with_reports;
 use crate::session::{Session, is_prompt_evidence};
 
@@ -55,7 +56,7 @@ pub async fn prompt_with_owed_context(
 }
 
 pub(crate) fn carries_context(text: &str) -> bool {
-    !text.trim_start().starts_with('/')
+    !text.trim_start().starts_with('/') || is_swarm_command(text)
 }
 
 async fn last_event_before(

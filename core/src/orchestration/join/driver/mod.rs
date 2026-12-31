@@ -45,6 +45,7 @@ pub struct TurnRequest<'a> {
     pub root_scope: &'a str,
     pub broker: Option<DecisionBroker>,
     pub cancellation: Cancellation,
+    pub swarm: bool,
 }
 
 pub(crate) struct StoreTurnRequest<'a> {
@@ -55,6 +56,7 @@ pub(crate) struct StoreTurnRequest<'a> {
     pub broker: DecisionBroker,
     pub cancellation: Cancellation,
     pub added_text: Arc<AddedText>,
+    pub swarm: bool,
     pub steering: Option<&'a mut PromptSteering>,
 }
 
@@ -114,6 +116,7 @@ impl OrchestrationSession {
             root_scope,
             broker,
             cancellation,
+            swarm,
         } = request;
         validate_config(config)?;
         let (tx, receiver) = projection_channel();
@@ -124,7 +127,9 @@ impl OrchestrationSession {
             cancellation: turn_cancellation.clone(),
             signs_of_life: SignsOfLife::new(),
         };
-        let prepared = self.prepare_root(lead, config, text, root_scope).await?;
+        let prepared = self
+            .prepare_root(lead, config, text, root_scope, swarm)
+            .await?;
         let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, root_scope);
         let mut updates = TurnUpdates::new(receiver, usage);
@@ -165,6 +170,7 @@ impl OrchestrationSession {
             broker,
             cancellation,
             added_text,
+            swarm,
             steering,
         } = request;
         validate_config(config)?;
@@ -177,7 +183,9 @@ impl OrchestrationSession {
             signs_of_life: SignsOfLife::new(),
         };
         let root_scope = logical_session_id.to_string();
-        let mut prepared = self.prepare_root(lead, config, text, &root_scope).await?;
+        let mut prepared = self
+            .prepare_root(lead, config, text, &root_scope, swarm)
+            .await?;
         prepared.added_text = added_text;
         let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, &root_scope);

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use acpc_protocol::orchestration::{Board, LEAD_ON_BOARD, ToolRights};
 use uuid::Uuid;
 
-use super::super::database::{LocalEventStore, now_ms};
+use super::super::database::{LocalEventStore, immediate_transaction, now_ms};
 use super::super::orm::{BoardMemberRow, BoardPostRow, BoardRow};
 use super::super::subagent_assignments::SubagentAssignmentRecord;
 
@@ -34,6 +34,27 @@ impl LocalEventStore {
             .exec(&mut db)
             .await?;
         Ok(board.map(|board| board.name))
+    }
+
+    pub(crate) async fn open_new_board(
+        &self,
+        session_id: &str,
+        base: &str,
+    ) -> anyhow::Result<String> {
+        let session_id = session_id.to_owned();
+        let base = base.to_owned();
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            let taken = boards_of(&mut transaction, &session_id).await?;
+            let name = std::iter::once(base.clone())
+                .chain((2u64..).map(|number| format!("{base}-{number}")))
+                .find(|name| taken.iter().all(|board| board.name != *name))
+                .unwrap_or(base);
+            create_board(&mut transaction, &session_id, &name).await?;
+            transaction.commit().await?;
+            Ok(name)
+        })
+        .await
     }
 
     pub async fn boards(&self, logical_session_id: Uuid) -> anyhow::Result<Vec<Board>> {

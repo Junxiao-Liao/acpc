@@ -23,6 +23,7 @@ pub(crate) use transport::{
 };
 
 pub(crate) use answer::redact_update;
+pub use boards::{SWARM_COMMAND, is_swarm_command, swarm_task};
 pub use control::{SessionDelegation, WorkerInvocation};
 pub use delegated::open_lead_connection;
 pub(crate) use delegated::{

@@ -50,6 +50,14 @@ pub(crate) fn board_opened(board: &str) -> anyhow::Result<String> {
     )
 }
 
+pub(crate) fn swarm_prompt(board: &str, task: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "boards/swarm.md",
+        prompts::BOARD_SWARM,
+        &[("board", board), ("task", task)],
+    )
+}
+
 pub(crate) fn is_pushed_post(text: &str) -> bool {
     [PUSHED_POST, PUSHED_POST_OF_USER]
         .iter()

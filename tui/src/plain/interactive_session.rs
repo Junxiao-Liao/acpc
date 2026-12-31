@@ -3,7 +3,9 @@ use std::ops::ControlFlow;
 
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{MessageToSend, prompt_with_owed_context};
-use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
+use acpc_core::orchestration::{
+    OrchestrationConfig, OrchestrationSession, is_swarm_command, swarm_task,
+};
 use acpc_core::research::parse_research_command;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{
@@ -216,12 +218,23 @@ impl<'a> InteractiveSession<'a> {
             };
             return Box::pin(research.run(channels)).await;
         }
+        let swarm = match swarm_task(&turn.text, self.context.orchestration.is_some()) {
+            Ok(swarm) => swarm,
+            Err(error) => {
+                write_stderr_line(&error);
+                let reason = Some(error.to_string());
+                return self
+                    .queue
+                    .finish_with_reason(turn.id, TurnOutcome::Failed, reason)
+                    .await;
+            }
+        };
         let message = MessageToSend {
             store: self.store,
             logical_session_id: self.logical_session_id,
             turn_id: Some(turn.id),
             local_cwd: Some(&self.context.local_cwd),
-            text: &turn.text,
+            text: swarm.as_deref().unwrap_or(&turn.text),
         };
         let text = match Box::pin(prompt_with_owed_context(self.session, message)).await {
             Ok(text) => text,
@@ -262,6 +275,7 @@ impl<'a> InteractiveSession<'a> {
                 active,
             },
             turn,
+            swarm: swarm.is_some(),
             input,
             detail_full: &self.context.detail_full,
         };
@@ -417,7 +431,8 @@ impl<'a> InteractiveSession<'a> {
             handle_login_command(self.store, self.context).await;
         } else if let Some(command) = parse_research_command(&line) {
             queue_research(self.store, self.logical_session_id, &self.queue, command).await;
-        } else if harness_lacks_command(&line, self.session.controls()) {
+        } else if !is_swarm_command(&line) && harness_lacks_command(&line, self.session.controls())
+        {
             write_stderr_line(t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
         } else {
             submit_interactive(&self.queue, line).await;

@@ -1,6 +1,6 @@
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::MessageToSend;
-use acpc_core::orchestration::OrchestrationConfig;
+use acpc_core::orchestration::{OrchestrationConfig, swarm_task};
 use acpc_core::research::parse_research_command;
 use acpc_core::{LocalEventStore, Session};
 use uuid::Uuid;
@@ -64,6 +64,7 @@ async fn run_oneshot(
         ))
         .await;
     }
+    swarm_task(prompt, false)?;
     let broker = DecisionBroker::new(store.clone(), logical_session_id)
         .with_posture(context.headless_posture.clone());
     orchestration_output::announce_posture(&context.headless_posture);

@@ -95,14 +95,14 @@ impl Owner {
             }
             Question::MessageWaitsFirst(reply) => {
                 let first = self.waiting.front();
-                let _ = reply.send(first.is_some_and(|turn| turn.research.is_none()));
+                let _ = reply.send(first.is_some_and(QueuedTurn::may_join_running_turn));
             }
             Question::CanPromote(active_id, id, reply) => {
                 let can_promote = self.is_active(active_id)
                     && self
                         .waiting
                         .iter()
-                        .take_while(|turn| turn.research.is_none())
+                        .take_while(|turn| turn.may_join_running_turn())
                         .any(|turn| turn.id == id);
                 let _ = reply.send(can_promote);
             }
@@ -202,7 +202,7 @@ impl Owner {
         let (ids, texts): (Vec<_>, Vec<_>) = self
             .waiting
             .iter()
-            .take_while(|turn| turn.research.is_none())
+            .take_while(|turn| turn.may_join_running_turn())
             .skip(already_handed_over)
             .map(|turn| (turn.id, turn.text.clone()))
             .unzip();
@@ -227,11 +227,11 @@ impl Owner {
             WaitingTurn::WithId(id) => self
                 .waiting
                 .iter()
-                .take_while(|turn| turn.research.is_none())
+                .take_while(|turn| turn.may_join_running_turn())
                 .find(|turn| turn.id == *id),
         };
         let chosen = chosen
-            .filter(|turn| turn.research.is_none() && self.is_active(active_id))
+            .filter(|turn| turn.may_join_running_turn() && self.is_active(active_id))
             .map(|turn| (turn.id, turn.text.clone()));
         let Some((id, text)) = chosen else {
             return Some(Ok(false));

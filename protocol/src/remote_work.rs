@@ -9,6 +9,7 @@ use crate::events::SessionEvent;
 use crate::orchestration::ResearchRequest;
 
 pub const DEEP_RESEARCH_CAPABILITY: &str = "deep_research";
+pub const SWARM_CAPABILITY: &str = "swarm";
 
 pub const BRIDGE_REGISTRATION_BYTES: usize = 512 * 1024;
 pub const BRIDGE_MESSAGE_BYTES: usize = 16 * 1024 * 1024;

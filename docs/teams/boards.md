@@ -6,6 +6,8 @@ Workers normally report only to the lead. On a board they also write to each oth
 
 Ask for it in your own words, for example "let the workers share what they find". The lead then puts those workers on one board.
 
+With `/swarm <task>` you do not leave it to the lead: `acpc` opens a board, and every worker started in that turn joins it, unless the lead names another board for it. `/swarm` needs at least 2 [tiers](tiers.md).
+
 Boards cost more: every worker reads and writes posts besides its own work. Use them for tasks whose parts depend on each other.
 
 ## What happens to a post

@@ -6,7 +6,7 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::db_fixtures::open_store;
 use acpc_e2e::fake_acp_spec::{FakeVersion, Step, finish, text};
 use acpc_e2e::interactive::wait_for_file;
-use acpc_e2e::orchestration_support::{assert_logs_clean, role_paths};
+use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, role_paths};
 use acpc_protocol::events::Event;
 use anyhow::Context;
 use serde_json::json;
@@ -170,5 +170,44 @@ async fn a_person_reads_the_board_and_a_post_to_a_member_is_pushed() -> anyhow::
         )),
         "{events:#?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn swarm_works_in_a_live_session_only_with_two_tiers() -> anyhow::Result<()> {
+    for tiers in [1, 2] {
+        let world = AcpcWorld::new();
+        let first = vec![finish()];
+        let mut lead = lead(&world, first);
+        if tiers == 1 {
+            lead = orchestration_scenario(&world, "lead", FakeVersion::V2, false).0;
+            lead.prompts = vec![script(vec![text("not reached"), finish()])];
+        }
+        world.seed_fake_harness_as("lead", &lead, true);
+        let worker = workers(&world, FakeVersion::V1, Vec::new());
+        world.seed_fake_harness_as("worker", &worker, false);
+        if tiers == 2 {
+            save_candidates(&world, Vec::new(), vec![candidate("worker", None, 5)]).await?;
+        }
+        let store = open_store(&world.data_dir).await?;
+        let (live, id) = Box::pin(live_session(&world, &store)).await?;
+        live.submit("/swarm find the port".to_owned()).await?;
+        finish_turn(&live).await?;
+        let boards = live.boards().await?;
+        live.stop().await;
+        let rows = records(&world, "lead");
+        if tiers == 2 {
+            assert_eq!(boards[0].name, "swarm");
+            assert!(prompts(&rows)[0].contains("board `swarm`"), "{rows:#?}");
+        } else {
+            assert!(boards.is_empty() && prompts(&rows).is_empty(), "{rows:#?}");
+            let events = store.replay(id, 0).await?;
+            let told = events.iter().any(|event| {
+                matches!(&event.event, Event::PromptFailed { reason: Some(reason), .. }
+                    if reason.contains("at least 2 tiers"))
+            });
+            assert!(told, "{events:#?}");
+        }
+    }
     Ok(())
 }

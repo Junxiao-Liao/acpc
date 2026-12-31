@@ -27,6 +27,7 @@ pub(crate) struct RuntimeOrchestration {
     pub research: Option<ResearchHandle>,
     pub elsewhere: Option<AgentsElsewhere>,
     pub boards: Option<Boards>,
+    pub board_of_turn: Option<String>,
 }
 
 #[derive(Clone)]

@@ -8,6 +8,7 @@ use crate::local_events::LocalEventStore;
 use crate::orchestration::control::{AssignmentEntry, ControlShared};
 use crate::research::AddedText;
 
+const SWARM_BOARD: &str = "swarm";
 pub(super) const PUSHED_POSTS_PER_RUN: usize = 10;
 
 #[derive(Clone)]
@@ -61,6 +62,12 @@ impl Boards {
             session_id: session_id.into(),
             live: Arc::default(),
         }
+    }
+
+    pub(crate) async fn open_for_swarm(&self) -> anyhow::Result<String> {
+        self.store
+            .open_new_board(&self.session_id, SWARM_BOARD)
+            .await
     }
 
     pub(crate) fn worker_started(&self, handle: &str, parent: &Arc<ControlShared>) {
