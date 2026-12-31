@@ -109,7 +109,7 @@ async fn going_back_starts_nothing_until_a_message_is_sent() -> anyhow::Result<(
     );
     assert!(!earlier.contains("turn two"), "{earlier}");
     assert_eq!(message, "another way");
-    assert_screen(&pty, "another way");
+    wait_screen(&pty, "another way", 5).await?;
     assert_screen_absent(&pty, "earlier_conversation");
     let lineage = session_lineage(&world.data_dir).await?;
     assert_eq!(lineage.len(), 2, "{lineage:?}");

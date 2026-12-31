@@ -75,7 +75,7 @@ async fn browsing_tier_harnesses_keeps_the_remembered_models() -> anyhow::Result
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/tiers").await?;
-    wait_screen(&pty, "model-beta", 5).await?;
+    wait_screen(&pty, "Harness defaults", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     focus_row_down(&pty, "Harness", 4).await?;
     step_harness(&pty, RIGHT, "worker", "default").await?;
