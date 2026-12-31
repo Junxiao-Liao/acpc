@@ -1,7 +1,10 @@
-use acpc_protocol::orchestration::{BoardOperation, LEAD_ON_BOARD, MessageSubagentStatus, Tier};
+use acpc_protocol::orchestration::{
+    BoardOperation, LEAD_ON_BOARD, MessageSubagentStatus, PostedToBoard, Tier,
+};
 use serde_json::{Value, json};
 
 use super::Boards;
+use super::instructions::show_unread;
 use crate::local_events::boards::NewBoardPost;
 use crate::orchestration::control::{ActiveContext, ControlShared};
 use crate::orchestration::projection::{publish, scoped};
@@ -50,7 +53,14 @@ impl ControlShared {
                     .await
                     .map_err(|refused| refused.for_agents())?;
                 publish_board_update(active, update.to_update()).await;
-                serde_json::to_string(&posted).map_err(|error| error.to_string())
+                let arrived = self.take_added_text().await;
+                let unread = seat.boards.unread_posts(&seat.board, &seat.member).await;
+                let answer = answer_to_post(&posted, unread.map_or(0, |unread| unread.len()))
+                    .map_err(|error| error.to_string())?;
+                Ok(std::iter::once(answer)
+                    .chain(arrived)
+                    .collect::<Vec<_>>()
+                    .join("\n\n"))
             }
         }
     }
@@ -97,6 +107,12 @@ impl ControlShared {
     fn without_secrets(&self, text: &str) -> String {
         redact_text(text, &[self.token.clone(), self.endpoint().location])
     }
+}
+
+fn answer_to_post(posted: &PostedToBoard, unread: usize) -> serde_json::Result<String> {
+    let mut answer = serde_json::from_value(serde_json::to_value(posted)?)?;
+    show_unread(&mut answer, unread);
+    serde_json::to_string(&answer)
 }
 
 fn lead_boards(active: &ActiveContext) -> Option<&Boards> {

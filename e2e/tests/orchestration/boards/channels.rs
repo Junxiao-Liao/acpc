@@ -6,19 +6,36 @@ use serde_json::{Value, json};
 
 use super::*;
 
-fn delegate_one() -> Vec<Step> {
-    vec![call("delegate", member("alpha"), "delegated"), finish()]
-}
-
-async fn on_channel(http: bool, stdio: bool, prompts: Vec<PromptScript>) -> Vec<Value> {
+async fn on_channel(
+    http: bool,
+    stdio: bool,
+    prompts: impl FnOnce(Step) -> Vec<PromptScript>,
+) -> Vec<Value> {
     let world = AcpcWorld::new();
+    let [told] = signals(&world, ["told"]);
+    let delegate_and_post = vec![
+        call("delegate", member("alpha"), "delegated"),
+        call(
+            "message_subagent",
+            json!({"handle":"board:facts","message":"use IPv6"}),
+            "messaged",
+        ),
+        mark(&told),
+        finish(),
+    ];
     let (mut worker, _, _) =
         orchestration_capability_scenario(&world, "worker", FakeVersion::V1, true, http, stdio);
     if !http && !stdio {
         worker.expect_delegation_env = None;
     }
-    worker.prompts = prompts;
-    run(&world, &lead(&world, delegate_one()), &worker, "share it").await;
+    worker.prompts = prompts(wait(&told));
+    run(
+        &world,
+        &lead(&world, delegate_and_post),
+        &worker,
+        "share it",
+    )
+    .await;
     let posts = acpc_e2e::db_fixtures::scalar_count(
         &world.data_dir,
         "SELECT COUNT(*) FROM board_posts WHERE author = 'alpha' AND text = 'port is 4000'",
@@ -101,24 +118,27 @@ fn offered(rows: &[Value]) -> Vec<&str> {
 #[tokio::test]
 async fn a_member_posts_and_reads_over_both_mcp_transports() {
     for (http, stdio) in [(true, false), (false, true)] {
-        let rows = on_channel(
-            http,
-            stdio,
+        let rows = on_channel(http, stdio, |told| {
             vec![script(vec![
+                told,
                 surface_request("tools/list", "tools"),
                 call("post", json!({"text":"port is 4000"}), "posted"),
                 call("read_board", json!({}), "read"),
+                call("post", json!({"text":"noted"}), "posted_again"),
                 text("alpha is done"),
                 finish(),
-            ])],
-        )
+            ])]
+        })
         .await;
         assert_eq!(offered(&rows), ["post", "read_board"]);
-        assert_eq!(json_answer(&rows, "posted"), json!({"number":1}));
+        assert_eq!(json_answer(&rows, "posted"), json!({"number":2,"unread":1}));
+        let read = json_answer(&rows, "read");
         assert_eq!(
-            json_answer(&rows, "read"),
-            json!({"members":["lead","alpha"]})
+            read["posts"],
+            json!([{"number":1,"from":"lead","text":"use IPv6"}])
         );
+        assert_eq!(read["members"], json!(["lead", "alpha"]));
+        assert_eq!(json_answer(&rows, "posted_again"), json!({"number":3}));
     }
 }
 
@@ -132,16 +152,15 @@ async fn a_member_posts_and_reads_with_the_worker_command() {
             ..WorkerCommandStep::default()
         })
     };
-    let rows = on_channel(
-        false,
-        false,
+    let rows = on_channel(false, false, |told| {
         vec![script(vec![
+            told,
             command(&["post", "port is 4000"], "posted"),
             command(&["read-board", "--after", "0"], "read"),
             text("alpha is done"),
             finish(),
-        ])],
-    )
+        ])]
+    })
     .await;
     let output = |kind: &str| {
         rows.iter()
@@ -149,29 +168,34 @@ async fn a_member_posts_and_reads_with_the_worker_command() {
             .expect("recorded command")
             .to_string()
     };
-    assert!(output("posted").contains("number"), "{rows:#?}");
+    let posted = output("posted");
+    assert!(
+        posted.contains("number") && posted.contains("unread"),
+        "{posted}"
+    );
     assert!(output("read").contains("port is 4000"), "{rows:#?}");
 }
 
 #[tokio::test]
 async fn a_member_posts_and_reads_with_text_blocks() {
     let block = |operation: Value| {
-        script(vec![
+        vec![
             text(format!("```acpc-delegate\n{operation}\n```")),
             finish(),
-        ])
+        ]
     };
-    let rows = on_channel(
-        false,
-        false,
+    let rows = on_channel(false, false, |told| {
+        let mut first = vec![told];
+        first.extend(block(json!({"action":"post","text":"port is 4000"})));
         vec![
-            block(json!({"action":"post","text":"port is 4000"})),
-            block(json!({"action":"read_board","after":0})),
+            script(first),
+            script(block(json!({"action":"read_board","after":0}))),
             script(vec![text("alpha is done"), finish()]),
-        ],
-    )
+        ]
+    })
     .await;
     let prompts = prompts(&rows);
     assert_eq!(prompts.len(), 3, "{prompts:#?}");
+    assert!(prompts[1].contains(r#""unread":1"#), "{prompts:#?}");
     assert!(prompts[2].contains("port is 4000"), "{prompts:#?}");
 }

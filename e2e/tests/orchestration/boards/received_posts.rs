@@ -244,3 +244,62 @@ async fn a_post_that_waited_when_acpc_was_killed_is_unread_afterwards() -> anyho
     assert_eq!(news["posts"][0]["text"], PUSHED, "{news}");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_pushed_post_says_how_many_others_are_unread() -> anyhow::Result<()> {
+    for steered in [false, true] {
+        let world = AcpcWorld::new();
+        let [started, posted] = signals(&world, ["started", "posted"]);
+        let texts = world.path("steered");
+        let alpha = script(vec![
+            wait(&started),
+            call("post", json!({"text":"config is in etc"}), "first"),
+            call("post", json!({"text":"logs are in var"}), "second"),
+            post_to_beta(),
+            mark(&posted),
+            text("alpha is done"),
+            finish(),
+        ]);
+        let wait_for_post = if steered {
+            Step::WaitSteer { count: Some(1) }
+        } else {
+            wait(&posted)
+        };
+        let read = [
+            call("read_board", json!({}), "news"),
+            text("beta is done"),
+            finish(),
+        ];
+        let mut first = vec![mark(&started), wait_for_post];
+        let mut beta = Vec::new();
+        if steered {
+            first.push(Step::Delay { ms: 1_000 });
+            first.extend(read);
+        } else {
+            first.push(finish());
+            beta.push(script(read.to_vec()));
+        }
+        beta.insert(0, script(first));
+        let mut worker = workers(
+            &world,
+            FakeVersion::V2,
+            vec![("alpha", vec![alpha]), ("beta", beta)],
+        );
+        worker.capabilities.mid_turn_steer = steered;
+        worker.steer.accept = true;
+        worker.steer.texts_file = Some(texts.display().to_string());
+        let lead = lead(&world, vec![both_members(), finish()]);
+        run(&world, &lead, &worker, "share it").await;
+        let rows = records(&world, "worker");
+        let told = if steered {
+            std::fs::read_to_string(&texts).context("nothing was steered")?
+        } else {
+            prompts(&rows).join("\n")
+        };
+        assert!(told.contains(PUSHED), "{told}");
+        assert!(told.contains(r#""unread":2"#), "{told}");
+        let news = json_answer(&rows, "news");
+        assert_eq!(news["posts"].as_array().map(Vec::len), Some(2), "{news}");
+    }
+    Ok(())
+}

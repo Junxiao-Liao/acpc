@@ -34,6 +34,7 @@ async fn the_lead_reads_and_posts_with_a_message_to_the_board() {
         mark(&posted),
         wait(&answered),
         call("read_board", json!({}), "read"),
+        call("post", json!({"text":"noted"}), "noted"),
         call(
             "post",
             json!({"text":"port changed","to":["lead"]}),
@@ -56,14 +57,15 @@ async fn the_lead_reads_and_posts_with_a_message_to_the_board() {
     assert_eq!(read["posts"][0]["text"], "use port 5000", "{read}");
     assert_eq!(
         json_answer(&rows, "to_lead"),
-        json!({"number":3,"pushed":["lead"]})
+        json!({"number":4,"pushed":["lead"]})
     );
     let told = prompts(&lead_rows);
-    let times_told = told
+    let with_the_post: Vec<_> = told
         .iter()
         .filter(|prompt| prompt.contains("port changed"))
-        .count();
-    assert_eq!(times_told, 1, "{told:#?}");
+        .collect();
+    assert_eq!(with_the_post.len(), 1, "{told:#?}");
+    assert!(with_the_post[0].contains(r#""unread":1"#), "{told:#?}");
 }
 
 async fn live_session(

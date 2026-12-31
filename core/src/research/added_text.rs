@@ -110,8 +110,12 @@ impl AddedText {
     async fn shown(&self, added: Vec<Added>) -> Option<String> {
         let (messages, posts) = messages_and_posts(added);
         let mut parts = Vec::from_iter(for_the_lead(&self.kind, &messages));
-        for post in posts {
-            if let Some(text) = post.shown_if_unread().await {
+        let mut texts = Vec::with_capacity(posts.len());
+        for post in &posts {
+            texts.push(post.shown_if_unread(posts.iter()).await);
+        }
+        for (post, text) in posts.into_iter().zip(texts) {
+            if let Some(text) = text {
                 parts.push(text);
                 self.waiting().taken_posts.push(post);
             }

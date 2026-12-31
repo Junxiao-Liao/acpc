@@ -12,12 +12,23 @@ pub(crate) struct PushedPost {
 }
 
 impl PushedPost {
-    pub(crate) async fn shown_if_unread(&self) -> Option<String> {
+    pub(crate) async fn shown_if_unread(
+        &self,
+        arriving: impl Iterator<Item = &Self>,
+    ) -> Option<String> {
         let unread = self.boards.unread_posts(&self.board, &self.member).await;
-        if unread.is_some_and(|unread| !unread.contains(&self.post.number)) {
-            return None;
-        }
-        pushed_post(&self.board, &self.post).ok()
+        let others_unread = match unread {
+            Some(unread) if !unread.contains(&self.post.number) => return None,
+            Some(mut unread) => {
+                unread.remove(&self.post.number);
+                for post in arriving.filter(|post| post.board == self.board) {
+                    unread.remove(&post.post.number);
+                }
+                unread.len()
+            }
+            None => 0,
+        };
+        pushed_post(&self.board, &self.post, others_unread).ok()
     }
 
     pub(crate) async fn received(&self) {

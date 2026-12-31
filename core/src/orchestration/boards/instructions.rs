@@ -77,7 +77,11 @@ pub(crate) fn swarm_prompt(board: &str, task: &str) -> anyhow::Result<String> {
     )
 }
 
-pub(super) fn pushed_post(board: &str, post: &BoardPost) -> anyhow::Result<String> {
+pub(super) fn pushed_post(
+    board: &str,
+    post: &BoardPost,
+    others_unread: usize,
+) -> anyhow::Result<String> {
     let (source, template) = if post.from == USER_ON_BOARD {
         PUSHED_POST_OF_USER
     } else {
@@ -85,11 +89,18 @@ pub(super) fn pushed_post(board: &str, post: &BoardPost) -> anyhow::Result<Strin
     };
     let mut shown = shown_post(post);
     shown.insert("board".to_owned(), json!(board));
+    show_unread(&mut shown, others_unread);
     prompts::render(
         source,
         template,
         &[("post", &Value::Object(shown).to_string())],
     )
+}
+
+pub(super) fn show_unread(shown: &mut Map<String, Value>, unread: usize) {
+    if unread > 0 {
+        shown.insert("unread".to_owned(), json!(unread));
+    }
 }
 
 pub(super) fn push_limit_reached() -> anyhow::Result<String> {

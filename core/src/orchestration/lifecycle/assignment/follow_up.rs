@@ -124,7 +124,13 @@ async fn steer_child(
             Some(added) = requests.recv() => {
                 let text = match &added {
                     Added::Message(message) => Some(message.clone()),
-                    Added::Post(post) => post.shown_if_unread().await,
+                    Added::Post(post) => {
+                        let arriving = unanswered.iter().filter_map(|(_, added)| match added {
+                            Added::Post(post) => Some(post),
+                            Added::Message(_) => None,
+                        });
+                        post.shown_if_unread(arriving).await
+                    }
                 };
                 if let Some(text) = text {
                     let _ = to_harness.send(text.clone());

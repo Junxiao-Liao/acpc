@@ -159,15 +159,18 @@ impl ControlShared {
     }
 
     async fn with_added_text(&self, result: Result<String, String>) -> Result<String, String> {
-        let Some(added_text) = self.added_text() else {
+        let Some(text) = self.take_added_text().await else {
             return result;
         };
-        let Some(text) = added_text.take().await else {
-            return result;
-        };
-        added_text.taken_text_is_sent().await;
         let with_text = |result: String| format!("{result}\n\n{text}");
         result.map(with_text).map_err(with_text)
+    }
+
+    pub(crate) async fn take_added_text(&self) -> Option<String> {
+        let added_text = self.added_text()?;
+        let text = added_text.take().await;
+        added_text.taken_text_is_sent().await;
+        text
     }
 
     async fn research(&self, operation: ResearchOperation) -> Result<String, String> {
