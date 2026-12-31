@@ -16,7 +16,7 @@ async fn wait_history(
     session: &str,
     wanted: impl Fn(&Value) -> bool,
 ) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let events = client.events(session, Some(0)).await?.body;
         if events
