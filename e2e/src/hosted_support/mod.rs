@@ -213,7 +213,7 @@ impl HostedHost {
             .client
             .request(method, self.url(path))
             .bearer_auth(token)
-            .timeout(Duration::from_secs(10));
+            .timeout(Duration::from_secs(30));
         if let Some(body) = body {
             request = request.json(body);
         }
