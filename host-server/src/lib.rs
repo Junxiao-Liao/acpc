@@ -308,6 +308,14 @@ fn session_api() -> Router<HostState> {
             axum::routing::post(local_routes::routes::cancel_turn),
         )
         .route(
+            "/api/sessions/{id}/boards",
+            axum::routing::get(local_routes::boards::list),
+        )
+        .route(
+            "/api/sessions/{id}/boards/{board}/posts",
+            axum::routing::get(local_routes::boards::read).post(local_routes::boards::post),
+        )
+        .route(
             "/api/sessions/{id}/decisions",
             axum::routing::get(local_routes::routes::decisions),
         )

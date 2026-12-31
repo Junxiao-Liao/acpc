@@ -143,7 +143,7 @@ test('a local session is shared, steered from the server and stopped again', asy
     const [registered] = server.received('register')
     expect(registered.title).toBe('')
     expect(String(registered.computer)).not.toBe('')
-    expect(registered.capabilities).toContain('deep_research')
+    expect(registered.capabilities).toEqual(expect.arrayContaining(['deep_research', 'swarm']))
     await expect.poll(() => JSON.stringify(server.received('event'))).toContain('echo: warm up')
 
     server.send({ type: 'submit_prompt', request_id: 'request-1', text: 'from the phone' })
@@ -178,6 +178,24 @@ test('a local session is shared, steered from the server and stopped again', asy
         ok: false,
         payload: { error: 'this acpc does not know the command; update it' },
       })
+    server.send({ type: 'list_boards', request_id: 'request-5' })
+    await expect
+      .poll(() => server.received('response').at(-1))
+      .toMatchObject({ request_id: 'request-5', ok: true, payload: [] })
+    const post = { board: 'swarm', text: 'Hello', to: ['alpha'] }
+    for (const [request_id, command, error] of [
+      ['request-6', { type: 'read_board', board: 'swarm', after: 0 }, 'unknown board'],
+      ['request-7', { type: 'post_to_board', ...post }, 'post not accepted'],
+    ] as const) {
+      server.send({ request_id, ...command })
+      await expect
+        .poll(() => server.received('response').at(-1))
+        .toMatchObject({
+          request_id,
+          ok: false,
+          payload: { error: expect.stringContaining(error) },
+        })
+    }
 
     server.drop()
     await expect.poll(() => server.received('register').length, { timeout: 15_000 }).toBe(2)

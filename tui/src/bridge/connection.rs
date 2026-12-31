@@ -7,7 +7,7 @@ use acpc_core::{
 };
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{
-    BridgeClientMessage, BridgeServerMessage, DEEP_RESEARCH_CAPABILITY,
+    BridgeClientMessage, BridgeServerMessage, DEEP_RESEARCH_CAPABILITY, SWARM_CAPABILITY,
 };
 use anyhow::anyhow;
 use futures_util::stream::SplitSink;
@@ -402,12 +402,16 @@ fn register_message(registration: &BridgeRegistration, head: Option<i64>) -> Bri
         computer: gethostname::gethostname().into_string().ok(),
         cwd: registration.cwd.clone(),
         controls: registration.controls.clone(),
-        capabilities: vec![
-            "set_mode".to_owned(),
-            "tiered_controls".to_owned(),
-            "file_search".to_owned(),
-            DEEP_RESEARCH_CAPABILITY.to_owned(),
-        ],
+        capabilities: [
+            "set_mode",
+            "tiered_controls",
+            "file_search",
+            DEEP_RESEARCH_CAPABILITY,
+        ]
+        .into_iter()
+        .chain(registration.runs_swarms.then_some(SWARM_CAPABILITY))
+        .map(str::to_owned)
+        .collect(),
         head,
     }
 }

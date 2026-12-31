@@ -253,7 +253,7 @@ export function openLocalBridge({
         computer: hostname(),
         cwd,
         controls,
-        capabilities: ['set_mode', 'tiered_controls', 'file_search', 'deep_research'],
+        capabilities: ['set_mode', 'tiered_controls', 'file_search', 'deep_research', 'swarm'],
       })
       controlsFollow = registration.controlsFollow
       sendText(registration.text)

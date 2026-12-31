@@ -62,8 +62,22 @@ pub(crate) enum BridgeAction {
         query: String,
         limit: usize,
     },
+    Boards(BoardRequest),
     Refuse {
         reason: String,
+    },
+}
+
+pub(crate) enum BoardRequest {
+    List,
+    Read {
+        board: String,
+        after: u64,
+    },
+    Post {
+        board: String,
+        text: String,
+        to: Vec<String>,
     },
 }
 
@@ -139,6 +153,9 @@ pub(crate) trait BridgeFrontEnd {
         text: String,
         research: Option<ResearchRequest>,
     ) -> anyhow::Result<Uuid>;
+    async fn board_request(&self, _request: BoardRequest) -> anyhow::Result<Value> {
+        Err(anyhow!(t!(bridge::ERROR_NO_BOARDS).into_owned()))
+    }
     async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool>;
     async fn switch_harness(&mut self, harness: String, reply: BridgeReplyChannel);
     async fn set_model(&mut self, model_id: &str) -> anyhow::Result<SessionControls>;
@@ -214,6 +231,26 @@ pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid
             q,
             limit,
         } => Some((request_id, BridgeAction::SearchFiles { query: q, limit })),
+        BridgeServerMessage::ListBoards { request_id } => {
+            Some((request_id, BridgeAction::Boards(BoardRequest::List)))
+        }
+        BridgeServerMessage::ReadBoard {
+            request_id,
+            board,
+            after,
+        } => Some((
+            request_id,
+            BridgeAction::Boards(BoardRequest::Read { board, after }),
+        )),
+        BridgeServerMessage::PostToBoard {
+            request_id,
+            board,
+            text,
+            to,
+        } => Some((
+            request_id,
+            BridgeAction::Boards(BoardRequest::Post { board, text, to }),
+        )),
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
     }
 }
@@ -285,6 +322,9 @@ pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
             let root = front_end.workspace_root().to_path_buf();
             tokio::spawn(search_files(root, query, limit, reply));
             return;
+        }
+        BridgeAction::Boards(request) => {
+            BridgeResponse::from_result(front_end.board_request(request).await)
         }
         BridgeAction::Refuse { reason } => BridgeResponse::rejected(&reason),
     };

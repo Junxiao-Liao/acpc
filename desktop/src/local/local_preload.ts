@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   create: (harness: string) => request('create', [harness]),
   resume: (id: string) => request('resume', [id]),
   release: (id: string) => request('release', [id]),
+  boards: (id: string) => request('boards', [id]),
+  readBoard: (id: string, board: string, after: number) => request('readBoard', [id, board, after]),
+  postToBoard: (id: string, board: string, text: string, to: readonly string[]) =>
+    request('postToBoard', [id, board, text, to]),
   history: (id: string, before?: number) =>
     request('history', before === undefined ? [id] : [id, before]),
   events: (id: string, afterSeq: number) => request('events', [id, afterSeq]),

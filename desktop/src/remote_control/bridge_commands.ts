@@ -16,6 +16,9 @@ export type BridgeCommand = {
   mode_id?: unknown
   q?: unknown
   limit?: unknown
+  board?: unknown
+  after?: unknown
+  to?: unknown
 }
 
 export const CONTROLS_REFRESHING_COMMANDS = new Set([
@@ -42,6 +45,9 @@ function clampFileSearchLimit(rawLimit: unknown): number {
   const requestedLimit = typeof rawLimit === 'number' && Number.isInteger(rawLimit) ? rawLimit : 100
   return Math.min(Math.max(requestedLimit, 1), 100)
 }
+
+const boardPosts = (sessionId: string, board: unknown): string =>
+  `/api/sessions/${sessionId}/boards/${encodeURIComponent(String(board))}/posts`
 
 const BRIDGE_COMMAND_HANDLERS: Record<string, BridgeCommandHandler> = {
   submit_prompt: (sidecar, sessionId, message) =>
@@ -83,6 +89,17 @@ const BRIDGE_COMMAND_HANDLERS: Record<string, BridgeCommandHandler> = {
     ),
   set_mode: (sidecar, sessionId, message) =>
     sidecar.request('POST', `/api/sessions/${sessionId}/mode`, { mode_id: message.mode_id }),
+  list_boards: (sidecar, sessionId) => sidecar.request('GET', `/api/sessions/${sessionId}/boards`),
+  read_board: (sidecar, sessionId, message) =>
+    sidecar.request(
+      'GET',
+      `${boardPosts(sessionId, message.board)}?after=${Number(message.after) || 0}`,
+    ),
+  post_to_board: (sidecar, sessionId, message) =>
+    sidecar.request('POST', boardPosts(sessionId, message.board), {
+      text: message.text,
+      ...(message.to === undefined ? {} : { to: message.to }),
+    }),
   search_files: (sidecar, sessionId, message) => {
     const query = typeof message.q === 'string' ? message.q : ''
     const limit = clampFileSearchLimit(message.limit)

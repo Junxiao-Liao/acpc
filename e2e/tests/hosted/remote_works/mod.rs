@@ -1,3 +1,4 @@
+pub mod boards_in_remote_sessions;
 pub mod bridge_endings;
 pub mod bridge_long_history;
 pub mod cloud_projects;

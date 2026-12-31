@@ -103,6 +103,27 @@ const buildResolveForm: RequestBuilder = (args) => {
   return ['POST', `/api/sessions/${args[0]}/forms/${args[1]}`, args[2]]
 }
 
+const boardPosts = (id: string, board: string): string =>
+  `/api/sessions/${id}/boards/${encodeURIComponent(board)}/posts`
+
+const isBoardName = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && !NOT_A_PATH_PART.test(value)
+
+const buildReadBoard: RequestBuilder = (args) => {
+  const [id, board, after] = args
+  if (args.length !== 3 || !isUuid(id) || !isBoardName(board)) return null
+  return isSafeIntAtLeast(after, 0) ? ['GET', `${boardPosts(id, board)}?after=${after}`] : null
+}
+
+const buildPostToBoard: RequestBuilder = (args) => {
+  const [id, board, text, to] = args
+  if (args.length !== 4 || !isUuid(id) || !isBoardName(board)) return null
+  if (typeof text !== 'string' || text.trim() === '' || !Array.isArray(to)) return null
+  return to.every((member) => typeof member === 'string')
+    ? ['POST', boardPosts(id, board), { text, to }]
+    : null
+}
+
 const loginAttempt =
   (method: 'GET' | 'DELETE'): RequestBuilder =>
   (args) =>
@@ -144,6 +165,9 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
       : null,
   resume: sessionAction('POST', '/resume'),
   release: sessionAction('POST', '/release'),
+  boards: sessionAction('GET', '/boards'),
+  readBoard: buildReadBoard,
+  postToBoard: buildPostToBoard,
   history: buildHistory,
   events: (args) =>
     args.length === 2 && isUuid(args[0]) && isSafeIntAtLeast(args[1], 0)

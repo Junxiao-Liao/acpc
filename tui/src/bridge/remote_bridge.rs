@@ -26,6 +26,7 @@ pub(crate) struct BridgeRegistration {
     pub harness: String,
     pub cwd: String,
     pub controls: SessionControls,
+    pub runs_swarms: bool,
 }
 
 pub(crate) struct BridgeCommand {

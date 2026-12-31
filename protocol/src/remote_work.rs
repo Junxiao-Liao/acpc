@@ -145,5 +145,21 @@ pub enum BridgeServerMessage {
         q: String,
         limit: usize,
     },
+    ListBoards {
+        request_id: Uuid,
+    },
+    ReadBoard {
+        request_id: Uuid,
+        board: String,
+        #[serde(default)]
+        after: u64,
+    },
+    PostToBoard {
+        request_id: Uuid,
+        board: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to: Vec<String>,
+    },
     Close,
 }

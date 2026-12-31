@@ -125,6 +125,7 @@ pub(crate) async fn open_plain_bridge(
         harness: context.current_harness.clone(),
         cwd: context.local_cwd.display().to_string(),
         controls: session.controls().clone(),
+        runs_swarms: false,
     };
     let mut live = match start_bridge(registration, store.clone()) {
         Ok(live) => live,

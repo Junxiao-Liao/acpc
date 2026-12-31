@@ -5,10 +5,13 @@ use acpc_core::{LocalEventStore, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::{ResearchRequest, Tier};
 use rust_i18n::t;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, handle_bridge_command};
+use crate::bridge::controller::{
+    BoardRequest, BridgeFrontEnd, BridgeReplyChannel, handle_bridge_command,
+};
 use crate::remote_bridge::{BridgeCommand, BridgeRegistration, LiveBridge, start_bridge};
 use crate::strings::app;
 use crate::tui_app::background::PendingOpKind;
@@ -76,6 +79,17 @@ impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
         self.active.live.submit_prompt(text, research).await
     }
 
+    async fn board_request(&self, request: BoardRequest) -> anyhow::Result<Value> {
+        let live = &self.active.live;
+        Ok(match request {
+            BoardRequest::List => json!(live.boards().await?),
+            BoardRequest::Read { board, after } => json!(live.read_board(&board, after).await?),
+            BoardRequest::Post { board, text, to } => {
+                json!(live.post_to_board(&board, text, to).await?)
+            }
+        })
+    }
+
     async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool> {
         self.active.live.cancel(turn_id).await
     }
@@ -138,6 +152,7 @@ pub(crate) async fn open_bridge(
         harness: harness.to_owned(),
         cwd: local_cwd.display().to_string(),
         controls: active.live.controls().await,
+        runs_swarms: true,
     };
     start_bridge(registration, store.clone())
 }

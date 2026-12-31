@@ -1,3 +1,4 @@
+mod boards;
 pub(super) mod bridge;
 pub(super) mod control;
 
@@ -89,6 +90,11 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route("/api/works/{id}/mode", routing::post(control::set_mode))
         .route("/api/works/{id}/models", routing::get(search_models))
         .route("/api/works/{id}/files", routing::get(search_files))
+        .route("/api/works/{id}/boards", routing::get(boards::list))
+        .route(
+            "/api/works/{id}/boards/{board}/posts",
+            routing::get(boards::read).post(boards::post),
+        )
 }
 
 fn encode_work_summary(

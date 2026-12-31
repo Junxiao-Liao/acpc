@@ -11,6 +11,7 @@ pub(super) const HOSTED_WORKS_RUNTIME_UNAVAILABLE: &str = "cloud.hosted_works_ru
 pub(super) const REMOTE_PEER_NO_MODE_CONTROL: &str = "cloud.remote_peer_no_mode_control";
 pub(super) const REMOTE_PEER_NO_FILE_SEARCH: &str = "cloud.remote_peer_no_file_search";
 pub(super) const REMOTE_PEER_NO_RESEARCH: &str = "cloud.remote_peer_no_research";
+pub(super) const REMOTE_PEER_NO_BOARDS: &str = "cloud.remote_peer_no_boards";
 pub(super) const FALLBACK_LOCAL_SESSION_TITLE: &str = "cloud.fallback_local_session_title";
 pub(super) const FALLBACK_HOSTED_WORK_TITLE: &str = "cloud.fallback_hosted_work_title";
 pub(super) const PUSH_APPROVAL_TITLE: &str = "cloud.push_approval_title";

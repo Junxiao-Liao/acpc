@@ -4,6 +4,7 @@ _version = 1
 "bridge.connect_failed" = "Remote control could not connect: %{error}"
 "bridge.error_tier_not_active" = "this session does not use that tier"
 "bridge.error_unknown_tier" = "unknown tier; use lead, middle or worker"
+"bridge.error_no_boards" = "boards need the full-screen terminal app or the desktop app"
 "bridge.error_unknown_mode" = "unknown mode"
 "bridge.error_form_unavailable" = "this question is no longer open"
 "bridge.error_command_queue_full" = "too many commands are waiting"

@@ -1,3 +1,4 @@
+pub(crate) mod boards;
 pub(crate) mod files;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) mod live_changes;

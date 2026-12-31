@@ -3,9 +3,7 @@ use std::sync::Arc;
 use acpc_core::LiveSession;
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
-use acpc_protocol::remote_work::{
-    BridgeServerMessage, DEEP_RESEARCH_CAPABILITY, RemoteWorkSummary,
-};
+use acpc_protocol::remote_work::{BridgeServerMessage, DEEP_RESEARCH_CAPABILITY, SWARM_CAPABILITY};
 use axum::http::StatusCode;
 use serde_json::Value;
 use serde_json::json;
@@ -20,8 +18,8 @@ use super::strings::{
     THOUGHT_LEVEL_CHANGE_REJECTED,
 };
 use super::strings::{
-    INVALID_REMOTE_COMMAND, REMOTE_PEER_NO_RESEARCH, REMOTE_WORK_DISCONNECTED,
-    REMOTE_WORK_NOT_FOUND,
+    INVALID_REMOTE_COMMAND, REMOTE_PEER_NO_BOARDS, REMOTE_PEER_NO_RESEARCH,
+    REMOTE_WORK_DISCONNECTED, REMOTE_WORK_NOT_FOUND,
 };
 use crate::mutation::commit;
 use crate::strings::{FORM_UNAVAILABLE, PROMPT_NOT_ACCEPTED};
@@ -49,8 +47,10 @@ impl RemoteWorks {
                 .get(&id)
                 .filter(|entry| entry.owner == owner)
                 .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
-            if asks_for_research(&command) {
-                require_research(&entry.summary)?;
+            if let Some((capability, refusal)) = needed_capability(&command)
+                && !entry.summary.offers(capability)
+            {
+                return Err(ApiError(StatusCode::CONFLICT, refusal).into());
             }
             resolve_target(entry, &command)?
         };
@@ -78,21 +78,17 @@ impl RemoteWorks {
     }
 }
 
-fn asks_for_research(command: &BridgeServerMessage) -> bool {
-    matches!(
-        command,
+fn needed_capability(command: &BridgeServerMessage) -> Option<(&'static str, &'static str)> {
+    match command {
         BridgeServerMessage::SubmitPrompt {
-            research: Some(_),
-            ..
+            research: Some(_), ..
+        } => Some((DEEP_RESEARCH_CAPABILITY, REMOTE_PEER_NO_RESEARCH)),
+        BridgeServerMessage::ListBoards { .. }
+        | BridgeServerMessage::ReadBoard { .. }
+        | BridgeServerMessage::PostToBoard { .. } => {
+            Some((SWARM_CAPABILITY, REMOTE_PEER_NO_BOARDS))
         }
-    )
-}
-
-fn require_research(work: &RemoteWorkSummary) -> Result<(), ApiError> {
-    if work.offers(DEEP_RESEARCH_CAPABILITY) {
-        Ok(())
-    } else {
-        Err(ApiError(StatusCode::CONFLICT, REMOTE_PEER_NO_RESEARCH))
+        _ => None,
     }
 }
 
@@ -149,7 +145,10 @@ fn bridge_command_request_id(command: &BridgeServerMessage) -> Option<Uuid> {
         | BridgeServerMessage::SetModel { request_id, .. }
         | BridgeServerMessage::SetThoughtLevel { request_id, .. }
         | BridgeServerMessage::SetMode { request_id, .. }
-        | BridgeServerMessage::SearchFiles { request_id, .. } => Some(*request_id),
+        | BridgeServerMessage::SearchFiles { request_id, .. }
+        | BridgeServerMessage::ListBoards { request_id }
+        | BridgeServerMessage::ReadBoard { request_id, .. }
+        | BridgeServerMessage::PostToBoard { request_id, .. } => Some(*request_id),
         BridgeServerMessage::Registered { .. } | BridgeServerMessage::Close => None,
     }
 }
