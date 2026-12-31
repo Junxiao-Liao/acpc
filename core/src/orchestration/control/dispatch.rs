@@ -176,7 +176,12 @@ impl ControlShared {
         seat.handle.apply(operation).await
     }
 
-    pub(super) fn offer_candidates(&self, active: &ActiveOrchestration, tier: Tier) {
+    pub(crate) fn offers_boards(&self) -> bool {
+        self.research_seat().is_none() && self.tier.get() == Some(&Tier::Lead)
+    }
+
+    pub(super) fn offer_delegation(&self, active: &ActiveOrchestration, tier: Tier) {
+        let _ = self.tier.set(tier);
         if let Ok(mut current) = self.candidates_to_choose_from.lock() {
             active
                 .candidates_to_choose_from(active.tier_below(tier))

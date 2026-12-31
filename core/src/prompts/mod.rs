@@ -153,6 +153,10 @@ pub(crate) const DELEGATION_ADDED_BY_USER: &str =
     include_str!("../../prompts/delegation/added_by_user.md");
 pub(crate) const MESSAGE_FROM_PARENT: &str =
     include_str!("../../prompts/delegation/message_from_parent.md");
+pub(crate) const BOARD_ARGUMENT_WITH_SHELL: &str =
+    include_str!("../../prompts/boards/argument_with_shell.md");
+pub(crate) const BOARD_ARGUMENT_WITH_TEXT: &str =
+    include_str!("../../prompts/boards/argument_with_text.md");
 pub(crate) const BOARD_MEMBER: &str = include_str!("../../prompts/boards/member.md");
 pub(crate) const BOARD_MEMBER_WITH_MCP: &str =
     include_str!("../../prompts/boards/member_with_mcp.md");

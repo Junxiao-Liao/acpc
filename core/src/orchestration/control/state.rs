@@ -200,6 +200,7 @@ pub(crate) struct ControlShared {
     pub token: String,
     pub state: Mutex<ControlState>,
     pub state_changed: Notify,
+    pub(crate) tier: OnceLock<Tier>,
     pub(crate) candidates_to_choose_from: StdMutex<Vec<TierCandidate>>,
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,

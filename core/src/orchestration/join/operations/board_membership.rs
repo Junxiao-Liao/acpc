@@ -1,6 +1,6 @@
 use acpc_protocol::orchestration::{BoardPart, BoardUpdate, LEAD_ON_BOARD, Tier, USER_ON_BOARD};
 
-use super::{ActiveContext, SubagentAssignmentRecord};
+use super::{ActiveContext, ControlShared, SubagentAssignmentRecord};
 use crate::local_events::boards::BoardJoined;
 use crate::orchestration::boards::{board_opened, publish_board_update};
 
@@ -9,16 +9,17 @@ pub(super) fn is_reserved_on_boards(handle: &str) -> bool {
 }
 
 pub(super) async fn board_for(
+    shared: &ControlShared,
     active: &ActiveContext,
     requested: Option<String>,
     resumed: Option<&SubagentAssignmentRecord>,
 ) -> Result<Option<String>, String> {
     let config = &active.config;
+    if requested.is_some() && (config.boards.is_none() || active.tier != Tier::Lead) {
+        return Err("boards are not available here; omit 'board'".to_owned());
+    }
     if config.boards.is_none() {
-        return match requested {
-            Some(_) => Err("boards are not available here; omit 'board'".to_owned()),
-            None => Ok(None),
-        };
+        return Ok(None);
     }
     let kept = match resumed {
         Some(record) => config
@@ -33,7 +34,10 @@ pub(super) async fn board_for(
     {
         return Err(format!("a resumed assignment keeps its board '{kept}'"));
     }
-    let board = kept.or(requested).or_else(|| config.board_of_turn.clone());
+    let board = kept
+        .or(requested)
+        .or_else(|| shared.board_seat().map(|parent| parent.board.clone()))
+        .or_else(|| config.board_of_turn.clone());
     match resumed {
         Some(record) if board.is_some() && is_reserved_on_boards(&record.handle) => Err(format!(
             "'{}' cannot join a board because of its name; start a new assignment",

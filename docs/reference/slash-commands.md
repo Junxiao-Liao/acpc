@@ -13,7 +13,7 @@ Type `/` to see them.
 | `/tiers` | `/tier`, `/fusion`, `/model`, `/effort` | Open the `Tiers` tab to set [lead, middle and workers](../teams/tiers.md) with model and effort |
 | `/mode` | | Choose the [approval mode](../approvals/modes.md) |
 | `/deep-research <question>` | | [Research](../research/start.md) on the web and write a report |
-| `/swarm <task>` | | Let several workers share a [board](../teams/boards.md) |
+| `/swarm <task>` | | Let several workers share a [board](../teams/boards.md); asking for a swarm in your own words does the same |
 | `/btw <question>` | | Ask a [side question](../conversation/messages.md#ask-something-beside-the-conversation) |
 | `/theme [name]` | | Change the [colors](settings.md#colors) |
 | `/resume` | `/sessions` | Open an earlier [session](../sessions/session.md) |

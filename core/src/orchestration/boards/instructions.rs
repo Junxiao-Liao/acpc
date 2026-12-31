@@ -4,6 +4,8 @@ use serde_json::{Map, Value, json};
 use super::BoardSeat;
 use super::delivery::PUSHED_POSTS_PER_RUN;
 use crate::orchestration::policy::DelegationChannel;
+use crate::orchestration::tool_copy::delegation_tool_copy;
+use crate::orchestration::transport::tool_definitions::param_description;
 use crate::prompts;
 
 const PUSHED_POST: (&str, &str) = ("boards/pushed_post.md", prompts::BOARD_PUSHED_POST);
@@ -40,6 +42,23 @@ pub(crate) fn instructions_for_member(
             ("channel_rules", &channel_rules),
         ],
     )
+}
+
+pub(crate) fn board_argument_rule(channel: DelegationChannel) -> anyhow::Result<Option<String>> {
+    let (source, template) = match channel {
+        DelegationChannel::Mcp => return Ok(None),
+        DelegationChannel::Ipc => (
+            "boards/argument_with_shell.md",
+            prompts::BOARD_ARGUMENT_WITH_SHELL,
+        ),
+        DelegationChannel::Fallback => (
+            "boards/argument_with_text.md",
+            prompts::BOARD_ARGUMENT_WITH_TEXT,
+        ),
+    };
+    let delegate = delegation_tool_copy()?.delegate;
+    let rule = param_description(&delegate, "board");
+    prompts::render(source, template, &[("rule", rule)]).map(Some)
 }
 
 pub(crate) fn board_opened(board: &str) -> anyhow::Result<String> {

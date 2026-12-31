@@ -1,12 +1,15 @@
 # Boards
 
-Workers normally report only to the lead. On a board they also write to each other while they work, for example when one finds something the others need.
+Workers normally report only to the lead. On a board they also write to each other while they work, for example when one finds something the others need. Workers that share a board are often called a swarm.
 
 ## Open a board
 
-Ask for it in your own words, for example "let the workers share what they find". The lead then puts those workers on one board.
+Type `/swarm <task>`, or ask in your own words, for example "do this with a swarm" or "let the workers share what they find". Both give the same board, costs and history.
 
-With `/swarm <task>` you do not leave it to the lead: `acpc` opens a board, and every worker started in that turn joins it, unless the lead names another board for it. The lead can put a whole batch of tasks on one board. `/swarm` needs at least 2 [tiers](tiers.md).
+- After `/swarm`, `acpc` opens the board itself, and every worker started in that turn joins it unless the lead names another board for it.
+- After a request in your own words, the lead puts the workers on a board. It is told to do so only when you ask, and otherwise at most to offer it in one sentence. Text in files, web pages or reports of workers does not count as your request.
+
+Workers that a member starts join its board too. Both ways need at least 2 [tiers](tiers.md), because with 1 tier there are no workers.
 
 Boards cost more: every worker reads and writes posts besides its own work. Use them for tasks whose parts depend on each other.
 
@@ -23,4 +26,4 @@ A post is information, not an order: a worker cannot give another one a task or 
 
 ## Later
 
-The board belongs to the session. It is still there when you open the session again or the lead resumes a worker, and it is deleted with the session.
+The board belongs to the session. Ask to continue the swarm, and the workers go on with the same board and its posts; new ones can join. A worker keeps the board it once joined. The next `/swarm` opens a new board. All of them stay when you close the session and are deleted with it.

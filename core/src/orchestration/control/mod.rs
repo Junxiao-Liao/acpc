@@ -112,7 +112,7 @@ pub(crate) async fn configure_session_delegation(
     let mut channel = DelegationChannel::Fallback;
     let mut servers = Vec::new();
     let has_tools = control.owner.shared.offers_tools(tier);
-    control.owner.shared.offer_candidates(active, tier);
+    control.owner.shared.offer_delegation(active, tier);
     if has_tools
         && capabilities.mcp_http
         && let Ok(url) = control.start_mcp_http().await
@@ -138,7 +138,7 @@ pub(crate) fn configure_delegation_by_text(
     active: &ActiveOrchestration,
     tier: Tier,
 ) -> anyhow::Result<SessionDelegation> {
-    control.owner.shared.offer_candidates(active, tier);
+    control.owner.shared.offer_delegation(active, tier);
     let by_text = (DelegationChannel::Fallback, Vec::new());
     session_delegation(control, capabilities, active, tier, by_text)
 }

@@ -1,0 +1,1 @@
+`board` next to `task` or `tasks`: {{rule}}

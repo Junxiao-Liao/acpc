@@ -242,7 +242,7 @@ pub(super) async fn prepare_assignment(
         }
         None => None,
     };
-    let board = board_for(active, item.board, resume_record.as_ref()).await?;
+    let board = board_for(shared, active, item.board, resume_record.as_ref()).await?;
     let tool_rights = shared.tool_rights().narrowed_by(&requested_rights);
     let tool_rights = match &resume_record {
         Some(record) => active

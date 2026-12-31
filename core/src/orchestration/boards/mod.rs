@@ -8,7 +8,7 @@ mod tools;
 
 pub(crate) use delivery::{Boards, LiveInbox};
 pub(crate) use instructions::{
-    board_opened, instructions_for_member, is_pushed_post, swarm_prompt,
+    board_argument_rule, board_opened, instructions_for_member, is_pushed_post, swarm_prompt,
 };
 pub(crate) use posting::board_of_handle;
 pub(crate) use seat::{BoardSeat, publish_board_update};

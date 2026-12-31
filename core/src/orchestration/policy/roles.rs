@@ -1,6 +1,7 @@
 use acpc_protocol::orchestration::Tier;
 
 use super::candidates::{choose_candidate_rule, sole_candidate_note};
+use crate::orchestration::boards::board_argument_rule;
 use crate::prompts;
 use crate::registry::{ActiveOrchestration, DelegationPolicy};
 use crate::turn_queue::CancellationOrigin;
@@ -37,7 +38,12 @@ pub(crate) fn role_prompt(
     if tier == Tier::Worker {
         return prompts::render_static(source, template);
     }
-    let channel_rules = channel_instructions(channel, command)?;
+    let mut channel_rules = channel_instructions(channel, command)?;
+    if tier == Tier::Lead
+        && let Some(rule) = board_argument_rule(channel)?
+    {
+        channel_rules = format!("{}\n{rule}", channel_rules.trim_end());
+    }
     let common_rules = common_delegation_rules()?;
     let role = prompts::render(
         source,

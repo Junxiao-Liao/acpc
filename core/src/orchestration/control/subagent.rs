@@ -31,6 +31,7 @@ impl SubagentControl {
                         closing_children: BTreeMap::new(),
                     }),
                     state_changed: Notify::new(),
+                    tier: OnceLock::new(),
                     candidates_to_choose_from: StdMutex::new(Vec::new()),
                     endpoint: StdMutex::new(endpoint),
                     parent: StdMutex::new(None),
@@ -113,7 +114,7 @@ impl SubagentControl {
         sender: ProjectionSender,
     ) -> Uuid {
         let generation = Uuid::new_v4();
-        self.owner.shared.offer_candidates(&config.active, tier);
+        self.owner.shared.offer_delegation(&config.active, tier);
         let broker = sender.broker.clone();
         let mut state = self.owner.shared.state.lock().await;
         state.shutting_down = false;

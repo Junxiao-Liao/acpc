@@ -35,7 +35,7 @@ impl ControlShared {
         let delegates = seat.is_none_or(ResearchSeat::may_delegate)
             && board.is_none_or(|board| board.delegates);
         let mut tools = if delegates {
-            delegation_tool_definitions(&self.offered_candidates(), seat.is_none())?
+            delegation_tool_definitions(&self.offered_candidates(), self.offers_boards())?
         } else {
             Vec::new()
         };

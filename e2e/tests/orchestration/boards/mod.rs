@@ -2,6 +2,7 @@ pub mod channels;
 pub mod lead_and_user;
 pub mod pushed_posts;
 pub mod reopened;
+pub mod requests;
 pub mod swarm;
 
 use std::path::{Path, PathBuf};
