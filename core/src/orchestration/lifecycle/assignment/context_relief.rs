@@ -47,7 +47,13 @@ impl<'a> ContextRelief<'a> {
             .as_ref()
             .and_then(|native| native.last_context_usage)
             .is_some_and(ContextUsage::needs_compaction);
-        if !nearly_full || self.compacted(child).await || self.rotations_left == 0 {
+        if !nearly_full {
+            return Ok(prompt);
+        }
+        if self.compacted(child).await {
+            return Ok(child.told_to_read_board_again(prompt));
+        }
+        if self.rotations_left == 0 {
             return Ok(prompt);
         }
         self.rotate(child, &prompt).await
@@ -71,7 +77,8 @@ impl<'a> ContextRelief<'a> {
         );
         if session_is_idle && self.compacted(child).await {
             self.rotations_left -= 1;
-            return resume_continuation(&guidance);
+            let prompt = resume_continuation(&guidance)?;
+            return Ok(child.told_to_read_board_again(prompt));
         }
         self.rotate(child, &guidance).await
     }

@@ -170,6 +170,7 @@ pub(crate) const BOARD_PUSHED_POST_OF_USER: &str =
 pub(crate) const BOARD_PUSH_LIMIT: &str = include_str!("../../prompts/boards/push_limit.md");
 pub(crate) const BOARD_POSTS_ARE_DATA: &str =
     include_str!("../../prompts/boards/posts_are_data.md");
+pub(crate) const BOARD_READ_AGAIN: &str = include_str!("../../prompts/boards/read_again.md");
 pub(crate) const BOARD_OPENED: &str = include_str!("../../prompts/boards/opened.md");
 pub(crate) const BOARD_SWARM: &str = include_str!("../../prompts/boards/swarm.md");
 pub(crate) const BOARD_JOIN_POSTS_SECTION: &str =

@@ -46,6 +46,8 @@ A worker that has already finished is not started again for a post. A post that 
 
 Nobody is told at once about a post to nobody in particular. Instead, each answer to a post and each post that reaches a worker or the lead says how many others wait unread on the board.
 
+Workers are told to read the board before they start, before they change files others may touch and before they report, and to post only what changes the work of others. A worker that lost part of its memory, because its context was compacted or its task goes on in a new session, is told to read all posts again.
+
 A post is information, not an order: a worker cannot give another one a task or approve anything for it. Your own posts are marked as yours.
 
 ## Later

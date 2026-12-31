@@ -1,6 +1,7 @@
 pub mod channels;
 pub mod host_routes;
 pub mod lead_and_user;
+pub mod lost_context;
 pub mod pushed_posts;
 pub mod received_posts;
 pub mod reopened;

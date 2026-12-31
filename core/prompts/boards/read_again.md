@@ -1,0 +1,1 @@
+You may have forgotten board posts; read the board with `after` 0 to see all again.

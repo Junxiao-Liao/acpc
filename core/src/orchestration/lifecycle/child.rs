@@ -8,6 +8,7 @@ use crate::orchestration::control::{RuntimeOrchestration, SessionDelegation, Sub
 use crate::orchestration::delegated::open_connection_with_control;
 use crate::orchestration::open_elsewhere;
 use crate::orchestration::policy::DelegationChannel;
+use crate::prompts;
 use crate::registry::Harness;
 use crate::research::ResearchSeat;
 use crate::session::{AdditionalDirectories, Session};
@@ -166,6 +167,7 @@ impl ChildSession {
             } else {
                 crate::orchestration::policy::resume_wrapped_task(&context, &continuation)?
             };
+            effective = self.told_to_read_board_again(effective);
         }
         if let Some(limits) = self.control.shared().tool_limits() {
             effective = append_block(&limits.brief()?, &effective);
@@ -175,6 +177,13 @@ impl ChildSession {
         }
         self.bootstrapped = true;
         crate::orchestration::policy::first_prompt(&self.instructions, &effective)
+    }
+
+    pub(crate) fn told_to_read_board_again(&self, prompt: String) -> String {
+        match self.control.shared().board_seat() {
+            Some(_) => append_block(&prompt, prompts::BOARD_READ_AGAIN),
+            None => prompt,
+        }
     }
 
     pub(crate) async fn shutdown(mut self) {
