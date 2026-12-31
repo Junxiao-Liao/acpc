@@ -50,7 +50,8 @@ pub(crate) fn render_body(
         metrics.workers_area = Some(right_area);
         render_workers(frame, right_area, state, &mut metrics.hit_map);
     } else if state.workers_pane_visible() && area.height >= 2 {
-        let rows = u16::try_from(state.streaming.workers.len()).unwrap_or(u16::MAX);
+        let rows = u16::try_from(state.streaming.workers.len() + state.streaming.boards.len())
+            .unwrap_or(u16::MAX);
         let strip_h = rows
             .clamp(1, 3)
             .saturating_add(2)
@@ -169,6 +170,9 @@ pub(crate) fn push_line_targets(hit_map: &mut HitMap, line: &RenderedLine, row_a
     }
     if let Some(session_id) = &line.worker_session {
         hit_map.push_target(row_area, HitTarget::WorkerInspector(session_id.clone()));
+    }
+    if let Some(name) = &line.board {
+        hit_map.push_target(row_area, HitTarget::Board(name.clone()));
     }
     if let Some(turn_id) = line.research {
         hit_map.push_target(row_area, HitTarget::Research(turn_id));

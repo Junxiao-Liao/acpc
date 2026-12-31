@@ -1,3 +1,4 @@
+use crate::tui_app::board_view::paste_into_board;
 use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::form_input::handle_form_paste;
 use crate::tui_app::overlay_state::{Overlay, SetupTab, suggested_session_row};
@@ -34,6 +35,7 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                     input.insert_str(text);
                 }
             }
+            Overlay::Board(view) => paste_into_board(&mut state.streaming.boards, view, text),
             Overlay::Form(form) => handle_form_paste(form, text),
             Overlay::Sessions {
                 sessions,

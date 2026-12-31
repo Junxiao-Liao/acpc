@@ -192,6 +192,18 @@ pub(crate) fn join_nonempty(parts: Vec<String>) -> String {
         .join(" · ")
 }
 
+pub(crate) fn worker_urgency(state: &TuiState, node: &WorkerNode) -> u8 {
+    match node.status {
+        _ if worker_needs_approval(state, node) => 0,
+        WorkerStatus::Running => 1,
+        WorkerStatus::Queued => 2,
+        WorkerStatus::Waiting => 3,
+        WorkerStatus::Failed => 4,
+        WorkerStatus::Cancelled => 5,
+        WorkerStatus::Done => 6,
+    }
+}
+
 pub(crate) fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
     state
         .overlay
@@ -227,7 +239,7 @@ impl TuiState {
 
     pub(crate) fn workers_pane_visible(&self) -> bool {
         let shows_workers = self.delegates_work() || self.research_is_active();
-        shows_workers && !self.streaming.workers.is_empty()
+        (shows_workers && !self.streaming.workers.is_empty()) || !self.streaming.boards.is_empty()
     }
 
     pub(crate) fn focus_workers_badge(&mut self) {
@@ -242,7 +254,7 @@ impl TuiState {
         }
         self.streaming.focused_transcript_item = None;
         self.streaming.workers_focus = crate::tui_app::state::WorkersFocus::List;
-        let _ = self.selected_worker_key();
+        let _ = self.selected_workers_row();
     }
 
     pub(crate) fn focus_composer(&mut self) {
@@ -270,6 +282,15 @@ impl TuiState {
         }
     }
 
+    pub(crate) fn clear_worker_tree(&mut self) {
+        self.streaming.workers.clear();
+        self.streaming.boards.clear();
+        self.streaming.selected_workers_row = None;
+        self.streaming.workers_focus = crate::tui_app::state::WorkersFocus::None;
+        self.streaming.workers_scroll = 0;
+        self.bump_transcript();
+    }
+
     pub(crate) fn worker_key_for_session(&self, session_id: &str) -> Option<WorkerKey> {
         self.streaming
             .workers
@@ -286,62 +307,14 @@ impl TuiState {
     }
 
     pub(crate) fn workers_by_urgency(&self) -> Vec<WorkerKey> {
-        worker_tree_keys(
-            &self.streaming.workers,
-            &self.root_scope(),
-            |node| match node.status {
-                _ if worker_needs_approval(self, node) => 0,
-                WorkerStatus::Running => 1,
-                WorkerStatus::Queued => 2,
-                WorkerStatus::Waiting => 3,
-                WorkerStatus::Failed => 4,
-                WorkerStatus::Cancelled => 5,
-                WorkerStatus::Done => 6,
-            },
-        )
+        worker_tree_keys(&self.streaming.workers, &self.root_scope(), |node| {
+            worker_urgency(self, node)
+        })
     }
 
     fn root_scope(&self) -> String {
         self.session
             .logical_session_id
             .map_or_default(|id| id.to_string())
-    }
-
-    pub(crate) fn move_worker_selection(&mut self, delta: isize) {
-        let keys = self.workers_by_urgency();
-        if keys.is_empty() {
-            self.streaming.worker_selected = None;
-            return;
-        }
-        let current = self
-            .streaming
-            .worker_selected
-            .as_ref()
-            .and_then(|s| keys.iter().position(|k| k == s));
-        let next = match current {
-            Some(index) => index
-                .saturating_add_signed(delta)
-                .min(keys.len().saturating_sub(1)),
-            None if delta < 0 => keys.len().saturating_sub(1),
-            None => 0,
-        };
-        self.streaming.worker_selected = keys.get(next).cloned();
-    }
-
-    pub(crate) fn selected_worker_key(&mut self) -> Option<WorkerKey> {
-        let keys = self.workers_by_urgency();
-        if keys.is_empty() {
-            self.streaming.worker_selected = None;
-            return None;
-        }
-        if self
-            .streaming
-            .worker_selected
-            .as_ref()
-            .is_none_or(|s| !keys.contains(s))
-        {
-            self.streaming.worker_selected = keys.first().cloned();
-        }
-        self.streaming.worker_selected.clone()
     }
 }

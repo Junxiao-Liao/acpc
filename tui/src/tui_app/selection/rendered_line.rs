@@ -18,6 +18,7 @@ pub(crate) struct RenderedLine {
     pub is_streaming_thought: bool,
     pub tool_card_key: Option<String>,
     pub worker_session: Option<String>,
+    pub board: Option<String>,
     pub research: Option<Uuid>,
 }
 
@@ -35,6 +36,7 @@ impl RenderedLine {
             is_streaming_thought: false,
             tool_card_key: None,
             worker_session: None,
+            board: None,
             research: None,
         }
     }
@@ -135,6 +137,11 @@ impl RenderedLine {
 
     pub(crate) fn with_worker_session(mut self, session_id: &str) -> Self {
         self.worker_session = Some(session_id.to_owned());
+        self
+    }
+
+    pub(crate) fn with_board(mut self, name: &str) -> Self {
+        self.board = Some(name.to_owned());
         self
     }
 

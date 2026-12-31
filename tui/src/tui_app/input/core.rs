@@ -86,6 +86,7 @@ pub(crate) enum UiAction {
     DisableBridge,
     ClearBridge,
     OpenBridgeOverlay,
+    PostToBoard(String),
     Quit,
 }
 

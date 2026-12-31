@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthStr;
 use super::main_screen::render_main_screen;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::popups::message_rows::render_messages_over_a_screen;
+use crate::tui_app::render_board::render_board_view;
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::screen_selection::apply_screen_highlight;
@@ -40,6 +41,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
     }
     if let Some(overlay) = &state.overlay.overlay {
         render_worker_inspector(frame, area, state, metrics);
+        render_board_view(frame, area, state, metrics);
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
         render_messages_over_a_screen(frame, area, state, overlay, &mut metrics.hit_map);
     }
@@ -82,6 +84,7 @@ pub(super) fn is_fullscreen_overlay(overlay: &Overlay) -> bool {
         Overlay::Setup(_)
             | Overlay::Help { .. }
             | Overlay::WorkerInspector { .. }
+            | Overlay::Board(_)
             | Overlay::Research(_)
             | Overlay::Tree(_)
     )

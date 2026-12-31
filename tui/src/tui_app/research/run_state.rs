@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::research_text::run_time;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::message_text;
+use crate::tui_app::workers_rows::WorkersRow;
 
 const DEEPEST_AGENT: usize = 8;
 
@@ -212,8 +213,8 @@ fn forget_agents_of_earlier_runs(state: &mut TuiState) {
         .collect();
     for key in agents {
         state.streaming.workers.remove(&key);
-        if state.streaming.worker_selected.as_ref() == Some(&key) {
-            state.streaming.worker_selected = None;
+        if state.streaming.selected_workers_row == Some(WorkersRow::Worker(key)) {
+            state.streaming.selected_workers_row = None;
         }
     }
 }

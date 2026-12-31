@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::board_summary::{board_mark, board_title, post_count};
 use crate::tui_app::markdown::{wrap_name, wrap_segments, wrap_words};
 use crate::tui_app::render::truncate_width;
 use crate::tui_app::state::{TuiState, WorkersFocus};
@@ -22,11 +23,14 @@ use crate::tui_app::worker_display::{
     active_actor_label, compact_label, join_nonempty, worker_actor_label, worker_mark,
     worker_needs_approval,
 };
-use crate::tui_app::worker_tree::{WorkerNode, first_nonempty_line, worker_error_detail};
+use crate::tui_app::worker_tree::{
+    WorkerKey, WorkerNode, first_nonempty_line, worker_error_detail,
+};
+use crate::tui_app::workers_rows::WorkersRow;
 use crate::worker_status::WorkerStatus;
 
 struct DisplayRow {
-    session_id: Option<String>,
+    row: Option<WorkersRow>,
     depth: usize,
     glyph: Option<&'static str>,
     bold: bool,
@@ -70,11 +74,8 @@ pub(crate) fn render_workers(
     let scroll = scroll_showing_selection(state, &rows, view_h);
     let mut lines = Vec::new();
     for (row, y) in rows.iter().skip(scroll).take(view_h).zip(list_area.y..) {
-        if let Some(session_id) = &row.session_id {
-            hit_map.push_target(
-                Rect::new(list_area.x, y, list_area.width, 1),
-                HitTarget::WorkerInspector(session_id.clone()),
-            );
+        if let Some(target) = row.row.as_ref().map(click_target) {
+            hit_map.push_target(Rect::new(list_area.x, y, list_area.width, 1), target);
         }
         lines.push(render_display_row(row, row_width));
     }
@@ -96,6 +97,13 @@ pub(crate) fn render_workers(
         state.viewport.active_scrollbar_drag == Some(ScrollZone::Workers),
     ) {
         hit_map.push_scrollbar(ScrollZone::Workers, sb);
+    }
+}
+
+fn click_target(row: &WorkersRow) -> HitTarget {
+    match row {
+        WorkersRow::Board(name) => HitTarget::Board(name.clone()),
+        WorkersRow::Worker((_, _, session_id)) => HitTarget::WorkerInspector(session_id.clone()),
     }
 }
 
@@ -125,9 +133,9 @@ fn title_line(state: &TuiState, width: usize, list_is_hidden: bool) -> Line<'sta
     let room = width.saturating_sub(title.width());
     let details = if focused {
         let hints = [t!(app::WORKERS_ENTER_HINT), t!(app::WORKERS_ESC_HINT)];
-        selected_worker_name(state)
+        selected_name(state)
             .filter(|_| list_is_hidden)
-            .map(|name| truncate_width(name, room.saturating_sub(2)))
+            .map(|name| truncate_width(&name, room.saturating_sub(2)))
             .into_iter()
             .chain(hints.map(Cow::into_owned))
             .collect()
@@ -148,13 +156,14 @@ fn title_line(state: &TuiState, width: usize, list_is_hidden: bool) -> Line<'sta
     ])
 }
 
-fn selected_worker_name(state: &TuiState) -> Option<&str> {
-    let key = state.streaming.worker_selected.as_ref()?;
-    state
-        .streaming
-        .workers
-        .get(key)
-        .map(|node| node.name.as_str())
+fn selected_name(state: &TuiState) -> Option<String> {
+    match state.streaming.selected_workers_row.as_ref()? {
+        WorkersRow::Board(name) => Some(board_title(name)),
+        WorkersRow::Worker(key) => {
+            let node = state.streaming.workers.get(key)?;
+            Some(node.name.clone())
+        }
+    }
 }
 
 fn state_counts(state: &TuiState) -> Vec<String> {
@@ -188,7 +197,7 @@ fn display_rows(state: &TuiState, width: usize, compact: bool) -> Vec<DisplayRow
     let lead_left = t!(app::LEAD_LABEL).into_owned();
     let lead_room = width.saturating_sub(lead_left.width() + 7);
     let lead = (!compact).then(|| DisplayRow {
-        session_id: None,
+        row: None,
         depth: 0,
         glyph: None,
         bold: false,
@@ -197,16 +206,82 @@ fn display_rows(state: &TuiState, width: usize, compact: bool) -> Vec<DisplayRow
         color: text_muted_color(),
         selected: false,
     });
-    let workers = state.workers_by_urgency().into_iter().flat_map(|key| {
-        let selected = state.streaming.workers_focus == WorkersFocus::List
-            && state.streaming.worker_selected.as_ref() == Some(&key);
-        match state.streaming.workers.get(&key) {
-            Some(node) if compact => vec![compact_worker_row(state, node, selected)],
-            Some(node) => worker_rows(state, node, selected, width),
-            None => Vec::new(),
+    let list_has_focus = state.streaming.workers_focus == WorkersFocus::List;
+    let rows = state.workers_rows().into_iter().flat_map(|(row, depth)| {
+        let place = RowPlace {
+            depth: if compact { depth - 1 } else { depth },
+            selected: list_has_focus && state.streaming.selected_workers_row.as_ref() == Some(&row),
+            width,
+        };
+        match &row {
+            WorkersRow::Board(name) => board_rows(state, name, &place),
+            WorkersRow::Worker(key) => match state.streaming.workers.get(key) {
+                Some(node) if compact => vec![compact_worker_row(state, key, node, &place)],
+                Some(node) => worker_rows(state, key, node, &place),
+                None => Vec::new(),
+            },
         }
     });
-    lead.into_iter().chain(workers).collect()
+    lead.into_iter().chain(rows).collect()
+}
+
+fn board_rows(state: &TuiState, name: &str, place: &RowPlace) -> Vec<DisplayRow> {
+    let Some(board) = state.streaming.boards.get(name) else {
+        return Vec::new();
+    };
+    let named = NamedRow {
+        row: WorkersRow::Board(name.to_owned()),
+        name: board_title(name),
+        mark: board_mark(state, board),
+        right: post_count(board),
+    };
+    named.lines(place).collect()
+}
+
+struct RowPlace {
+    depth: usize,
+    selected: bool,
+    width: usize,
+}
+
+impl RowPlace {
+    fn text_width(&self) -> usize {
+        let used = indent_width(self.depth) + 5;
+        self.width.saturating_sub(used).max(8)
+    }
+}
+
+struct NamedRow {
+    row: WorkersRow,
+    name: String,
+    mark: (&'static str, Color),
+    right: String,
+}
+
+impl NamedRow {
+    fn lines(self, place: &RowPlace) -> impl Iterator<Item = DisplayRow> {
+        let (glyph, color) = self.mark;
+        let (depth, selected) = (place.depth, place.selected);
+        let used = self.right.width() + 2;
+        let width = place.text_width().saturating_sub(used).max(8);
+        within_lines(wrap_name(&self.name, width), width)
+            .into_iter()
+            .enumerate()
+            .map(move |(index, left)| DisplayRow {
+                row: Some(self.row.clone()),
+                depth,
+                glyph: (index == 0).then_some(glyph),
+                bold: true,
+                left,
+                right: if index == 0 {
+                    self.right.clone()
+                } else {
+                    String::new()
+                },
+                color,
+                selected,
+            })
+    }
 }
 
 fn time_or_state(node: &WorkerNode) -> String {
@@ -236,7 +311,12 @@ fn worker_activity_text(state: &TuiState, node: &WorkerNode) -> String {
         .unwrap_or_else(|| node.latest_activity_label())
 }
 
-fn compact_worker_row(state: &TuiState, node: &WorkerNode, selected: bool) -> DisplayRow {
+fn compact_worker_row(
+    state: &TuiState,
+    key: &WorkerKey,
+    node: &WorkerNode,
+    place: &RowPlace,
+) -> DisplayRow {
     let right = join_nonempty(vec![
         time_or_state(node),
         node.usage.context_label().unwrap_or_default(),
@@ -244,51 +324,42 @@ fn compact_worker_row(state: &TuiState, node: &WorkerNode, selected: bool) -> Di
     ]);
     let (glyph, color) = worker_mark(state, node);
     DisplayRow {
-        session_id: Some(node.session_id.clone()),
-        depth: worker_depth(state, node).saturating_sub(1),
+        row: Some(WorkersRow::Worker(key.clone())),
+        depth: place.depth,
         glyph: Some(glyph),
         bold: true,
         left: join_nonempty(vec![node.name.clone(), worker_activity_text(state, node)]),
         right,
         color,
-        selected,
+        selected: place.selected,
     }
 }
 
 fn worker_rows(
     state: &TuiState,
+    key: &WorkerKey,
     node: &WorkerNode,
-    selected: bool,
-    width: usize,
+    place: &RowPlace,
 ) -> Vec<DisplayRow> {
-    let depth = worker_depth(state, node);
-    let text_width = width.saturating_sub(indent_width(depth) + 5).max(8);
-    let time = time_or_state(node);
-    let (glyph, color) = worker_mark(state, node);
+    let text_width = place.text_width();
+    let mark = worker_mark(state, node);
+    let (_, color) = mark;
     let row = |left: String, color: Color| DisplayRow {
-        session_id: Some(node.session_id.clone()),
-        depth,
+        row: Some(WorkersRow::Worker(key.clone())),
+        depth: place.depth,
         glyph: None,
         bold: false,
         left,
         right: String::new(),
         color,
-        selected,
+        selected: place.selected,
     };
-    let name_width = text_width.saturating_sub(time.width() + 2).max(8);
-    let name = within_lines(wrap_name(&node.name, name_width), name_width)
-        .into_iter()
-        .enumerate()
-        .map(|(index, left)| DisplayRow {
-            glyph: (index == 0).then_some(glyph),
-            bold: true,
-            right: if index == 0 {
-                time.clone()
-            } else {
-                String::new()
-            },
-            ..row(left, color)
-        });
+    let name = NamedRow {
+        row: WorkersRow::Worker(key.clone()),
+        name: node.name.clone(),
+        mark,
+        right: time_or_state(node),
+    };
     let actor = worker_actor_label(node, state);
     let slot = node.waits_for.as_deref().unwrap_or_default();
     let actor = Some(actor).filter(|actor| !slot.starts_with(actor.as_str()));
@@ -310,7 +381,7 @@ fn worker_rows(
         .map(|left| row(left, text_muted_color()))
         .chain(activity.into_iter().map(|left| row(left, color)))
         .filter(|row| !row.left.is_empty());
-    name.chain(details).collect()
+    name.lines(place).chain(details).collect()
 }
 
 fn within_lines(mut lines: Vec<String>, width: usize) -> Vec<String> {
@@ -333,24 +404,6 @@ fn within_lines(mut lines: Vec<String>, width: usize) -> Vec<String> {
 
 fn indent_width(depth: usize) -> usize {
     depth * 2 + usize::from(depth > 0) * 2
-}
-
-fn worker_depth(state: &TuiState, node: &WorkerNode) -> usize {
-    let mut depth = 1usize;
-    let mut parent = node.parent_session_id.as_str();
-    for _ in 0..8 {
-        let Some(parent_node) = state
-            .streaming
-            .workers
-            .values()
-            .find(|worker| worker.session_id == parent)
-        else {
-            break;
-        };
-        depth += 1;
-        parent = parent_node.parent_session_id.as_str();
-    }
-    depth.min(4)
 }
 
 fn render_display_row(row: &DisplayRow, width: usize) -> Line<'static> {
@@ -384,7 +437,7 @@ fn render_display_row(row: &DisplayRow, width: usize) -> Line<'static> {
     } else {
         format!("  {}", row.right)
     };
-    let prefix_width = if row.session_id.is_some() { 2 } else { 0 };
+    let prefix_width = if row.row.is_some() { 2 } else { 0 };
     if width < 2 + indent_width + prefix_width + right.width() + 5 {
         right.clear();
     }

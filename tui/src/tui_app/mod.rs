@@ -1,3 +1,4 @@
+mod boards;
 mod bridge;
 mod composer;
 mod connect;
@@ -15,6 +16,11 @@ mod state;
 mod theme;
 mod tiers;
 mod workers;
+pub(crate) use boards::board_actions;
+pub(crate) use boards::board_state;
+pub(crate) use boards::board_summary;
+pub(crate) use boards::board_view;
+pub(crate) use boards::render_board;
 pub(crate) use bridge::bridge_actions;
 pub(crate) use bridge::bridge_dock;
 pub(crate) use bridge::bridge_overlay;
@@ -102,6 +108,7 @@ pub(crate) use workers::worker_inspector_keys;
 pub(crate) use workers::worker_message_lines;
 pub(crate) use workers::worker_tree;
 pub(crate) use workers::worker_updates;
+pub(crate) use workers::workers_rows;
 
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;

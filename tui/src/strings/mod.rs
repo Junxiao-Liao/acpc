@@ -1,5 +1,6 @@
 pub(crate) mod app;
 pub(crate) mod approvals;
+pub(crate) mod boards;
 pub(crate) mod bridge;
 pub(crate) mod cli;
 pub(crate) mod commands;

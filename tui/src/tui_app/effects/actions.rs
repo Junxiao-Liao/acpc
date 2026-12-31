@@ -16,6 +16,7 @@ use super::harness_actions::{
 use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
 use crate::tui_app::background::{BgResult, PendingOpKind, SaveHarnessRequest, spawn_reload_setup};
+use crate::tui_app::board_actions::post_to_board;
 use crate::tui_app::bridge_actions::{
     EnableBridgeContext, clear_bridge, copy_bridge_link, disable_bridge, enable_bridge,
     open_bridge_overlay,
@@ -143,6 +144,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::DisableBridge => {
             disable_bridge(ctx.store, ctx.bridge_config, ctx.bridge, ctx.state).boxed()
         }
+        UiAction::PostToBoard(board) => post_to_board(&mut ctx, board).boxed(),
         UiAction::ClearBridge => {
             clear_bridge(ctx.store, ctx.bridge_config, ctx.bridge, ctx.state).boxed()
         }

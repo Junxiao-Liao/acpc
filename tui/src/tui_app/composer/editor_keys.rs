@@ -2,6 +2,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::editor::ComposerEditor;
 
+pub(crate) fn edit_draft(editor: &mut ComposerEditor, key: KeyEvent) -> bool {
+    move_cursor(editor, key) || change_text(editor, key)
+}
+
 pub(crate) fn move_cursor(editor: &mut ComposerEditor, key: KeyEvent) -> bool {
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let by_word = control || key.modifiers.contains(KeyModifiers::ALT);

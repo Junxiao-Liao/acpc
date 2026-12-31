@@ -8,6 +8,7 @@ use crossterm::event::KeyCode;
 use super::completion_popup::{
     choose_slash_match, current_file_token, current_slash_matches, insert_file_completion,
 };
+use crate::tui_app::board_view::{click_board_field, open_board};
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::conversation_tree::{click_tree_filter, click_tree_fold};
 use crate::tui_app::file_completion::matching_files;
@@ -83,6 +84,7 @@ pub(crate) fn dispatch_click(
         | HitTarget::ToolCard(_)
         | HitTarget::WorkerInspector(_)
         | HitTarget::Research(_)
+        | HitTarget::Board(_)
         | HitTarget::ResearchPane(_)
         | HitTarget::ResearchSource(_)
         | HitTarget::CopyCodeBlock(_) => {
@@ -108,6 +110,10 @@ pub(crate) fn dispatch_click(
         }
         HitTarget::BridgeField(field) => {
             click_bridge_field(state, *field, metrics, col);
+            UiAction::None
+        }
+        &HitTarget::BoardField(field) => {
+            click_board_field(state, field, metrics, col, row);
             UiAction::None
         }
         HitTarget::BridgeButton(button) => click_bridge_button(state, *button),
@@ -212,6 +218,7 @@ fn click_transcript_item(state: &mut TuiState, target: &HitTarget, metrics: &Ren
             toggle_clicked_item(state, FocusedTranscriptItem::ToolCard(key.clone()));
         }
         HitTarget::WorkerInspector(session_id) => open_worker_inspector(state, session_id),
+        HitTarget::Board(name) => open_board(state, name),
         HitTarget::Research(turn_id) => open_research(state, *turn_id),
         HitTarget::ResearchPane(pane) => show_research_pane(state, *pane),
         HitTarget::ResearchSource(index) => toggle_research_source(state, *index),

@@ -5,6 +5,7 @@ mod scroll_keys;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use crate::tui_app::board_view::handle_board_view_key;
 use crate::tui_app::connect_input::handle_connect_key;
 use crate::tui_app::conversation_tree::handle_tree_key;
 use crate::tui_app::form_input::handle_form_key;
@@ -117,6 +118,7 @@ fn handle_open_overlay_key(
             handle_worker_inspector_key(state, scroll, focused, key, metrics);
             UiAction::None
         }
+        Overlay::Board(view) => handle_board_view_key(state, view, key, metrics),
         Overlay::Research(view) => {
             handle_research_view_key(state, view, key.code, metrics);
             UiAction::None

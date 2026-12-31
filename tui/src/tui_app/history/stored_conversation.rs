@@ -5,6 +5,7 @@ use acpc_core::local_events::branch::BranchPoint;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::board_summary::swarm_markdown;
 use crate::tui_app::render_transcript::plan_text;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::transcript_copy::answer_text;
@@ -91,6 +92,7 @@ fn item_markdown(shown: &TuiState, item: &TranscriptItem) -> Option<String> {
             Some(format!("- {title} [{}]", call.status))
         }
         TranscriptItem::WorkerAnchor(worker) => worker_section(shown, worker),
+        TranscriptItem::Swarm(name) => swarm_markdown(shown, name),
         TranscriptItem::Plan(steps) => Some(plan_text(steps)),
         TranscriptItem::System(text) | TranscriptItem::Error(text) => {
             Some(format!("· {}", text.trim_end()))

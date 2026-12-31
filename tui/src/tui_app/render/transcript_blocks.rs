@@ -36,6 +36,7 @@ pub(crate) fn wrap_block(
             Vec::new(),
         ),
         TranscriptItem::WorkerAnchor(_)
+        | TranscriptItem::Swarm(_)
         | TranscriptItem::WorkerMessage(_)
         | TranscriptItem::Research(_) => (Vec::new(), Vec::new()),
         TranscriptItem::Plan(steps) => (plan_lines(steps, wrap_width), Vec::new()),

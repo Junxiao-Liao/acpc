@@ -271,6 +271,7 @@ Examples:
 "cli.worker.report_line" = "%{name} report: %{text}"
 "cli.worker.state_line" = "%{name}: %{state}"
 "cli.worker.warning_line" = "%{name} warning: %{message}"
+"cli.worker.board_opened_line" = "%{name}: its workers share a board"
 "cli.worker.lead_warning_line" = "Warning: %{message}"
 "cli.worker.notice_with_detail" = "%{title} — %{description}"
 

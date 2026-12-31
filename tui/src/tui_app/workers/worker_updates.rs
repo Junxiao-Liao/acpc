@@ -10,6 +10,7 @@ use crate::tui_app::worker_tree::{
     WorkerNode, WorkerTextKind, first_nonempty_line, report_without_worker_name,
     without_control_characters, worker_key,
 };
+use crate::tui_app::workers_rows::WorkersRow;
 use crate::worker_status::{WorkerStatus, waits_for};
 
 pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &Value, live: bool) {
@@ -42,8 +43,8 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
                 .entry(key.clone())
                 .or_insert(existing);
         }
-        if state.streaming.worker_selected.as_ref() == Some(&old_key) {
-            state.streaming.worker_selected = Some(key.clone());
+        if state.streaming.selected_workers_row == Some(WorkersRow::Worker(old_key)) {
+            state.streaming.selected_workers_row = Some(WorkersRow::Worker(key.clone()));
         }
     }
     let node = state

@@ -118,7 +118,7 @@ pub(crate) fn render_overlay(
         Overlay::Bridge(ov) => {
             render_bridge_dock(frame, area, ov, state.session.logical_session_id, hit_map);
         }
-        Overlay::Form(_) | Overlay::WorkerInspector { .. } => {}
+        Overlay::Form(_) | Overlay::WorkerInspector { .. } | Overlay::Board(_) => {}
         Overlay::SideQuestion(view) => render_side_question(frame, area, state, view, hit_map),
         Overlay::Research(view) => render_research_view(frame, area, state, view, hit_map),
         Overlay::Tree(view) => render_tree_screen(frame, area, state, view, hit_map),

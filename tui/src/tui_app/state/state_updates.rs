@@ -1,9 +1,10 @@
-use acpc_protocol::orchestration::RESEARCH_UPDATE;
+use acpc_protocol::orchestration::{BOARD_UPDATE, RESEARCH_UPDATE};
 use serde_json::Value;
 
 use super::plan::apply_plan;
 pub(crate) use super::tool_calls::{apply_tool_call, apply_tool_output, stop_running_tools};
 use crate::notice_text::notice_text;
+use crate::tui_app::board_state::apply_board_update;
 use crate::tui_app::research_runs::apply_research_update;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::worker_display::active_actor_label;
@@ -105,6 +106,7 @@ pub(crate) fn apply_orchestration_update(
     let kind = update_kind(update);
     match kind {
         RESEARCH_UPDATE => apply_research_update(state, update),
+        BOARD_UPDATE => apply_board_update(state, update, live),
         "subagent_update" => apply_worker_snapshot(state, session_id, update, live),
         "session_message" => apply_worker_session_message(state, session_id, update),
         "notice" if !is_lead_scoped(state, session_id) => {

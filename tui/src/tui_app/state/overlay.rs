@@ -33,6 +33,7 @@ impl OverlayState {
                 Overlay::ModePicker { .. }
                     | Overlay::Form(_)
                     | Overlay::WorkerInspector { .. }
+                    | Overlay::Board(_)
                     | Overlay::SideQuestion(_)
                     | Overlay::Tree(_)
             )

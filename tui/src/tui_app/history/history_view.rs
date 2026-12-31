@@ -7,6 +7,7 @@ use anyhow::ensure;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::board_state::add_boards_of_history;
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::{TuiState, Usage};
 
@@ -156,6 +157,7 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     state.streaming.message_positions = projection.streaming.message_positions;
     state.streaming.binding_start_index = projection.streaming.binding_start_index;
     state.streaming.workers = projection.streaming.workers;
+    add_boards_of_history(state, projection.streaming.boards);
     state.notifications.usage = projection.notifications.usage;
     if live {
         state.notifications.usage = usage;

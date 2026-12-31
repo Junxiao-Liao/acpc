@@ -7,6 +7,7 @@ use acpc_core::orchestration::{
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::events::Event;
+use acpc_protocol::orchestration::{BOARD_UPDATE, BoardPart, BoardUpdate};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -17,6 +18,7 @@ use crate::cli::terminal_output::write_stderr_line;
 use crate::notice_text::notice_of_update;
 use crate::strings::cli;
 use crate::terminal_text::TerminalText;
+use crate::tui_app::board_summary::board_title;
 use crate::worker_status::{WorkerStatus, waits_for};
 
 pub(crate) async fn prompt(
@@ -201,10 +203,17 @@ pub(super) fn is_lead_update(update: &OrchestrationUpdate, root_scope: &str) -> 
 
 pub(crate) fn worker_line(update: &Value) -> Option<String> {
     match update.get("sessionUpdate").and_then(Value::as_str)? {
+        BOARD_UPDATE => board_opened_line(update),
         "session_message" => report_line(update),
         "subagent_update" => worker_state_line(update),
         _ => None,
     }
+}
+
+fn board_opened_line(update: &Value) -> Option<String> {
+    let BoardUpdate { board, part } = BoardUpdate::from_update(update)?;
+    (part == BoardPart::Opened)
+        .then(|| t!(cli::BOARD_OPENED_LINE, name = board_title(&board)).into_owned())
 }
 
 fn worker_warning_line(update: &Value) -> Option<String> {

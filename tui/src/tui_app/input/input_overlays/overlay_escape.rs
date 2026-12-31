@@ -62,7 +62,7 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
             state.overlay.overlay = Some(Overlay::Form(form));
             UiAction::None
         }
-        Some(Overlay::WorkerInspector { .. })
+        Some(Overlay::WorkerInspector { .. } | Overlay::Board(_))
             if state.streaming.focused_transcript_item.is_none() =>
         {
             state.focus_workers_list();

@@ -85,8 +85,12 @@ impl ComposerEditor {
         self.pills.clear();
     }
 
+    pub(crate) fn expanded_text(&self) -> String {
+        self.pills.expand(&self.text).trim().to_owned()
+    }
+
     pub(crate) fn take_trimmed(&mut self) -> String {
-        let value = self.pills.expand(&self.text).trim().to_owned();
+        let value = self.expanded_text();
         self.clear();
         self.undo.clear();
         self.redo.clear();

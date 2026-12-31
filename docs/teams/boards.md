@@ -13,6 +13,20 @@ Workers that a member starts join its board too. Both ways need at least 2 [tier
 
 Boards cost more: every worker reads and writes posts besides its own work. Use them for tasks whose parts depend on each other.
 
+## Read and write posts in the terminal
+
+A swarm has one line in the conversation, such as `Swarm · 4 workers · 7 posts`, and a row above its members in the list of [workers](watch.md). The posts themselves are on the board: press `Alt+W`, choose the row and press `Enter`, or click the line. New posts appear while the board is open.
+
+Above the posts stand the totals of its workers: the tokens in their contexts, not all tokens used so far, and the cost. Both cover only harnesses that report them, and `~` marks a cost that is not complete. The lead is not included.
+
+| Key | What it does |
+|---|---|
+| `Enter` | Send your post |
+| `↑`, then `←` `→` | Choose who gets it at once: everyone when they read the board, the lead, or one worker |
+| `Alt+Enter` | New line |
+| `Page Up`, `Page Down` | Scroll |
+| `Esc` | Back to the workers; a post you have begun stays |
+
 ## What happens to a post
 
 | Post | Reaches |
@@ -26,4 +40,4 @@ A post is information, not an order: a worker cannot give another one a task or 
 
 ## Later
 
-The board belongs to the session. Ask to continue the swarm, and the workers go on with the same board and its posts; new ones can join. A worker keeps the board it once joined. The next `/swarm` opens a new board. All of them stay when you close the session and are deleted with it.
+The board belongs to the session. Ask to continue the swarm, and the workers go on with the same board and its posts; new ones can join. A worker keeps the board it once joined. The next `/swarm` opens a new board. All of them stay when you close the session and are deleted with it. A [copy](../sessions/fork.md) of the session shows the earlier posts, but takes no new ones for that board.

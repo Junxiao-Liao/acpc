@@ -10,8 +10,10 @@ use rust_i18n::t;
 use super::bg_results_setup::show_setup_status;
 use super::harness_actions::keep_as_default;
 use crate::remote_bridge::LiveBridge;
-use crate::strings::{app, bridge};
+use crate::strings::{app, boards, bridge};
 use crate::tui_app::background::{BgResult, spawn_reload_setup};
+use crate::tui_app::board_actions::spawn_load_boards;
+use crate::tui_app::board_state::{StoredBoard, add_stored_boards};
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::bridge_actions::EnableBridgeContext;
 use crate::tui_app::composer_commands::unknown_command_message;
@@ -50,7 +52,9 @@ pub(crate) async fn apply_session_bg_result(
             conversation,
         } => {
             if ctx.active.is_none() && ctx.state.is_starting(op_id) {
+                let id = conversation.id;
                 show_saved_conversation(ctx.state, *conversation);
+                spawn_load_boards(ctx.store.clone(), id, ctx.sess_tx.clone());
             }
         }
         SessionBgResult::DriverStopped { session, error } => {
@@ -68,6 +72,7 @@ pub(crate) async fn apply_session_bg_result(
         SessionBgResult::OlderHistory { session, page } => {
             show_older_history(ctx.state, ctx.metrics, session, page);
         }
+        SessionBgResult::Boards { session, boards } => show_boards(ctx.state, session, boards),
         SessionBgResult::BranchPage { branch, page } => show_branch(ctx.state, branch, page),
         SessionBgResult::Launch { op_id, end } => {
             let current = ctx.state.finish_pending_op(op_id);
@@ -164,6 +169,16 @@ fn show_saved_conversation(state: &mut TuiState, conversation: SavedConversation
     }
 }
 
+fn show_boards(state: &mut TuiState, session: Uuid, boards: Result<Vec<StoredBoard>, String>) {
+    if state.session.logical_session_id != Some(session) {
+        return;
+    }
+    match boards {
+        Ok(boards) => add_stored_boards(state, boards),
+        Err(error) => state.set_toast(t!(boards::LOAD_FAILED, error = error), ToastKind::Error),
+    }
+}
+
 fn show_branch(state: &mut TuiState, branch: Uuid, page: LoadedPage) {
     let is_expected = state.session.branch_point.is_some()
         && state.session.logical_session_id == Some(branch)
@@ -204,6 +219,11 @@ async fn adopt_launched_session(
     }
     started.is_kept_without_prompts |= ctx.bridge_config.is_some();
     let has_prompt = !ctx.state.session.queued_launch_prompts.is_empty();
+    spawn_load_boards(
+        ctx.store.clone(),
+        started.logical_session_id,
+        ctx.sess_tx.clone(),
+    );
     submit_waiting_prompts(&started, ctx.store, ctx.state).await;
     attach_configured_bridge(ctx, &started).await;
     *ctx.active = Some(started);

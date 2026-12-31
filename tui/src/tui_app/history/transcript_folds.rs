@@ -4,6 +4,7 @@ use ratatui::text::Span;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::board_summary::swarm_lines;
 use crate::tui_app::render_transcript::end_compact_rows;
 use crate::tui_app::research_card::research_card;
 use crate::tui_app::selection::RenderedLine;
@@ -35,7 +36,10 @@ pub(crate) fn append_transcript_items(
             .iter()
             .zip(item_blocks.get(range.clone()).unwrap_or_default());
         match group {
-            [TranscriptItem::WorkerAnchor(_), ..] => {
+            [
+                TranscriptItem::WorkerAnchor(_) | TranscriptItem::Swarm(_),
+                ..,
+            ] => {
                 append_worker_anchors(lines, state, group, wrap_width);
             }
             [TranscriptItem::WorkerMessage(report), ..] => {
@@ -78,7 +82,10 @@ pub(crate) fn append_transcript_items(
 
 fn shares_fold_group(left: &TranscriptItem, right: &TranscriptItem, full_detail: bool) -> bool {
     match (left, right) {
-        (TranscriptItem::WorkerAnchor(_), TranscriptItem::WorkerAnchor(_)) => true,
+        (
+            TranscriptItem::WorkerAnchor(_) | TranscriptItem::Swarm(_),
+            TranscriptItem::WorkerAnchor(_) | TranscriptItem::Swarm(_),
+        ) => true,
         (
             TranscriptItem::Thought { actor: left, .. },
             TranscriptItem::Thought { actor: right, .. },
@@ -94,8 +101,12 @@ fn append_worker_anchors(
     wrap_width: usize,
 ) {
     for anchor in anchors {
-        if let TranscriptItem::WorkerAnchor(session_id) = anchor {
-            lines.extend(worker_anchor_lines(state, session_id, wrap_width));
+        match anchor {
+            TranscriptItem::WorkerAnchor(session_id) => {
+                lines.extend(worker_anchor_lines(state, session_id, wrap_width));
+            }
+            TranscriptItem::Swarm(name) => lines.extend(swarm_lines(state, name, wrap_width)),
+            _ => {}
         }
     }
 }

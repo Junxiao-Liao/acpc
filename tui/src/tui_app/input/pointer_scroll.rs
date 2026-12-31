@@ -73,6 +73,11 @@ pub(super) fn scroll_zone_by(
             Some(Overlay::ModelPicker(picker)) => {
                 picker.scroll = apply(picker.scroll);
             }
+            Some(Overlay::Board(view)) => {
+                if let Some(bar) = scrollbar {
+                    view.scroll_to(apply(bar.offset), bar.max_offset);
+                }
+            }
             Some(Overlay::Research(view)) => {
                 view.scroll = apply(shown_offset.unwrap_or(view.scroll));
                 view.follows_selection = false;
@@ -134,6 +139,7 @@ pub(super) fn set_zone_scroll(
             Some(Overlay::ModelPicker(picker)) => {
                 picker.scroll = clamped;
             }
+            Some(Overlay::Board(view)) => view.scroll_to(clamped, max_offset),
             Some(Overlay::Research(view)) => {
                 view.scroll = clamped;
                 view.follows_selection = false;

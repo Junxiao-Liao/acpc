@@ -11,6 +11,7 @@ pub(crate) use crate::tui_app::command_line::{format_cmd_line, non_empty};
 use crate::tui_app::conversation_tree::TreeView;
 
 use crate::strings::tiers;
+use crate::tui_app::board_view::BoardView;
 use crate::tui_app::bridge_overlay::BridgeOverlay;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::research_view::ResearchView;
@@ -327,6 +328,7 @@ pub(crate) enum Overlay {
         focused: Option<FocusedTranscriptItem>,
     },
     SideQuestion(SideQuestionView),
+    Board(BoardView),
     Research(Box<ResearchView>),
     Tree(Box<TreeView>),
 }
@@ -338,6 +340,10 @@ impl Overlay {
             scroll: 0,
             focused: None,
         }
+    }
+
+    pub(crate) fn board(name: String) -> Self {
+        Self::Board(BoardView::new(name))
     }
 
     pub(crate) fn sessions(sessions: Vec<LocalSessionSummary>, open_session: Option<Uuid>) -> Self {

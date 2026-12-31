@@ -6,6 +6,7 @@
 )]
 
 pub mod approvals;
+pub mod boards;
 pub mod bottom_bar;
 pub mod bridge;
 pub mod cli_progress;

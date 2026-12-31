@@ -1,5 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent};
 
+use crate::tui_app::board_view::open_board;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input::pointer_folds::toggle_transcript_item;
 use crate::tui_app::line_focus::{FocusStep, ShownLines};
@@ -7,6 +8,7 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_clicks::open_worker_inspector;
 use crate::tui_app::research_view::open_research;
 use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState, WorkersFocus};
+use crate::tui_app::workers_rows::WorkersRow;
 
 pub(super) fn handle_transcript_item_key(
     state: &mut TuiState,
@@ -76,6 +78,7 @@ fn open_transcript_item(
 ) {
     match item {
         FocusedTranscriptItem::Worker(session_id) => open_worker_inspector(state, session_id),
+        FocusedTranscriptItem::Board(name) => open_board(state, name),
         FocusedTranscriptItem::Research(turn_id) => open_research(state, *turn_id),
         _ => {
             state.viewport.scroll_top = shown_transcript(state, metrics).top_with(item);
@@ -121,16 +124,17 @@ fn handle_workers_list_key(
     metrics: &RenderMetrics,
 ) -> Option<UiAction> {
     match key.code {
-        KeyCode::Up => state.move_worker_selection(-1),
-        KeyCode::Down => state.move_worker_selection(1),
-        KeyCode::PageUp => state.move_worker_selection(-5),
-        KeyCode::PageDown => state.move_worker_selection(5),
-        KeyCode::Home => state.move_worker_selection(isize::MIN / 2),
-        KeyCode::End => state.move_worker_selection(isize::MAX / 2),
+        KeyCode::Up => state.move_workers_selection(-1),
+        KeyCode::Down => state.move_workers_selection(1),
+        KeyCode::PageUp => state.move_workers_selection(-5),
+        KeyCode::PageDown => state.move_workers_selection(5),
+        KeyCode::Home => state.move_workers_selection(isize::MIN / 2),
+        KeyCode::End => state.move_workers_selection(isize::MAX / 2),
         KeyCode::Enter => {
-            if let Some(worker) = state.selected_worker_key() {
-                state.overlay.overlay = Some(Overlay::worker_inspector(worker));
-            }
+            state.overlay.overlay = state.selected_workers_row().map(|row| match row {
+                WorkersRow::Board(name) => Overlay::board(name),
+                WorkersRow::Worker(worker) => Overlay::worker_inspector(worker),
+            });
         }
         KeyCode::Left => toggle_transcript_focus(state, metrics),
         KeyCode::Esc => state.unfocus_workers(),

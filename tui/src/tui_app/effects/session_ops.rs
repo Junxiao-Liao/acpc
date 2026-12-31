@@ -21,6 +21,7 @@ use rust_i18n::t;
 use crate::bridge::account_sign_in::SignedIn;
 use crate::launch_session::{self, LaunchInput};
 use crate::strings::app;
+use crate::tui_app::board_state::StoredBoard;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::history_view::apply_latest_page;
 use crate::tui_app::overlay_state::Overlay;
@@ -82,6 +83,10 @@ pub(crate) enum SessionBgResult {
     OlderHistory {
         session: Uuid,
         page: Result<HistoryPage, String>,
+    },
+    Boards {
+        session: Uuid,
+        boards: Result<Vec<StoredBoard>, String>,
     },
     BranchPage {
         branch: Uuid,

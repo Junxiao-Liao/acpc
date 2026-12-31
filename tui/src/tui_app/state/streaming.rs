@@ -2,10 +2,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use uuid::Uuid;
 
+use crate::tui_app::board_state::SharedBoard;
 use crate::tui_app::render::tools::images::ImageFiles;
 use crate::tui_app::research_runs::ResearchRun;
 use crate::tui_app::state::core::{TerminalStream, TranscriptItem, WorkersFocus};
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
+use crate::tui_app::workers_rows::WorkersRow;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum FocusedTranscriptItem {
@@ -13,6 +15,7 @@ pub(crate) enum FocusedTranscriptItem {
     StreamingThought,
     ToolCard(String),
     Worker(String),
+    Board(String),
     Research(Uuid),
 }
 
@@ -37,7 +40,8 @@ pub(crate) struct StreamingState {
     pub streamed_version: u64,
     pub workers: BTreeMap<WorkerKey, WorkerNode>,
     pub research_runs: BTreeMap<Uuid, ResearchRun>,
-    pub worker_selected: Option<WorkerKey>,
+    pub boards: BTreeMap<String, SharedBoard>,
+    pub selected_workers_row: Option<WorkersRow>,
     pub workers_focus: WorkersFocus,
     pub workers_scroll: usize,
 }

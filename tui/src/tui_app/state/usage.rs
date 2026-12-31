@@ -1,5 +1,6 @@
 use rust_i18n::t;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 use crate::strings::app;
 
@@ -52,6 +53,35 @@ impl Usage {
 
     pub(crate) fn cost_label(&self) -> Option<String> {
         self.cost.as_ref().map(Cost::label)
+    }
+
+    pub(crate) fn used(&self) -> Option<u64> {
+        self.used
+    }
+
+    pub(crate) fn total_costs<'a>(usages: impl Iterator<Item = &'a Self>) -> Vec<String> {
+        let mut costs = BTreeMap::<&str, Cost>::new();
+        let mut any_unknown = false;
+        for usage in usages {
+            let Some(cost) = &usage.cost else {
+                any_unknown |= !usage.is_empty();
+                continue;
+            };
+            let total = costs.entry(&cost.currency).or_insert_with(|| Cost {
+                amount: 0.0,
+                ..cost.clone()
+            });
+            total.amount += cost.amount;
+            total.partial |= cost.partial;
+        }
+        costs
+            .into_values()
+            .map(|cost| Cost {
+                partial: cost.partial || any_unknown,
+                ..cost
+            })
+            .map(|cost| cost.label())
+            .collect()
     }
 
     fn used_label(&self) -> Option<String> {

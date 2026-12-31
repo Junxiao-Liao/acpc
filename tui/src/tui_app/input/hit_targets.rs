@@ -1,3 +1,4 @@
+use crate::tui_app::board_view::BoardField;
 use crate::tui_app::bridge_overlay::{BridgeButton, BridgeField};
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
@@ -29,6 +30,8 @@ pub(crate) enum HitTarget {
     ToolCard(String),
     WorkerInspector(String),
     Research(Uuid),
+    Board(String),
+    BoardField(BoardField),
     ResearchPane(ResearchPane),
     ResearchSource(usize),
     ToastDismiss,

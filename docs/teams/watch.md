@@ -4,13 +4,13 @@ The conversation shows one line per worker with its name, state and time. What a
 
 ## In the terminal
 
-The workers pane appears with the first worker. Those that need an approval come first, then running, queued and finished ones.
+The workers pane appears with the first worker. Those that need an approval come first, then running, queued and finished ones. Workers that share a [board](boards.md) stand together below a row for it.
 
 | Key | What it does |
 |---|---|
 | `Alt+W` | Go to the list |
 | `Down` on the last line of the message box | Go to the list step by step |
-| `Enter` | Open the worker: its task, activity and report |
+| `Enter` | Open the worker: its task, activity and report. On a board: its posts |
 | `Esc` | Back to the message box |
 
 To open a folded report, click it, or press `Alt+T`, choose it with `↑` and press `Enter`. `Ctrl+O` opens all of them. The reports of workers of a middle agent stay in the screen of that worker.

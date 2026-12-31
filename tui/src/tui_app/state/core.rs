@@ -15,6 +15,7 @@ use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::render::tools::images::ToolImage;
 use crate::tui_app::render_approval::WrappedApproval;
+use crate::tui_app::render_board::DrawnPosts;
 use crate::tui_app::render_worker_inspector::InspectedWorker;
 use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
@@ -81,6 +82,7 @@ pub(crate) enum TranscriptItem {
     Tool(Box<ToolCall>),
     WorkerMessage(Box<WorkerReport>),
     WorkerAnchor(String),
+    Swarm(String),
     Research(Uuid),
     Plan(Vec<PlanStep>),
     System(String),
@@ -104,6 +106,7 @@ pub(crate) struct RenderMetrics {
     pub total_lines: usize,
     pub transcript_cache: TranscriptCache,
     pub inspected_worker: Option<InspectedWorker>,
+    pub drawn_posts: Option<DrawnPosts>,
     pub wrapped_approval: Option<WrappedApproval>,
     pub frame_buffer: Option<Buffer>,
 }
@@ -472,14 +475,6 @@ impl TuiState {
         self.session.last_seq = 0;
         self.session.session_connected = false;
         self.session.session_history.clear();
-        self.bump_transcript();
-    }
-
-    pub(crate) fn clear_worker_tree(&mut self) {
-        self.streaming.workers.clear();
-        self.streaming.worker_selected = None;
-        self.streaming.workers_focus = WorkersFocus::None;
-        self.streaming.workers_scroll = 0;
         self.bump_transcript();
     }
 

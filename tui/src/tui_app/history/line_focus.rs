@@ -57,6 +57,7 @@ pub(crate) fn target_of(line: &RenderedLine) -> Option<FocusedTranscriptItem> {
                 .clone()
                 .map(FocusedTranscriptItem::Worker)
         })
+        .or_else(|| line.board.clone().map(FocusedTranscriptItem::Board))
         .or_else(|| line.research.map(FocusedTranscriptItem::Research))
 }
 

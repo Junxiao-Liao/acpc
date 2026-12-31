@@ -14,7 +14,9 @@ pub(crate) fn toggle_transcript_item(state: &mut TuiState, item: &FocusedTranscr
                 state.streaming.expanded_tool_cards.insert(call_id.clone());
             }
         }
-        FocusedTranscriptItem::Worker(_) | FocusedTranscriptItem::Research(_) => {}
+        FocusedTranscriptItem::Worker(_)
+        | FocusedTranscriptItem::Board(_)
+        | FocusedTranscriptItem::Research(_) => {}
     }
     state.bump_transcript();
 }
