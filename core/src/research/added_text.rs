@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::instructions::added_by_user;
+use crate::orchestration::boards::is_pushed_post;
 use crate::orchestration::control::ControlShared;
 use crate::prompts;
 use crate::turn_queue::TurnQueue;
@@ -74,6 +75,9 @@ impl AddedText {
     }
 
     pub(crate) fn format(&self, text: &str) -> String {
+        if is_pushed_post(text) {
+            return text.to_owned();
+        }
         for_the_lead_single(&self.kind, text)
     }
 
@@ -98,8 +102,17 @@ fn for_the_lead(kind: &AddedTextKind, texts: &[String]) -> Option<String> {
     if texts.is_empty() {
         return None;
     }
-    let text = texts.join("\n\n");
-    Some(for_the_lead_single(kind, &text))
+    let (posts, messages): (Vec<&str>, Vec<&str>) = texts
+        .iter()
+        .map(String::as_str)
+        .partition(|text| is_pushed_post(text));
+    let messages =
+        (!messages.is_empty()).then(|| for_the_lead_single(kind, &messages.join("\n\n")));
+    let parts: Vec<String> = messages
+        .into_iter()
+        .chain(posts.into_iter().map(str::to_owned))
+        .collect();
+    Some(parts.join("\n\n"))
 }
 
 fn for_the_lead_single(kind: &AddedTextKind, text: &str) -> String {

@@ -90,6 +90,7 @@ fn invocation_request(invocation: &WorkerInvocation) -> anyhow::Result<Map<Strin
         ),
         WorkerInvocation::Cancel { handle } => ("cancel", json!({ "handle": handle })),
         WorkerInvocation::Research(operation) => (operation.action(), json!(operation)),
+        WorkerInvocation::Board(operation) => (operation.action(), json!(operation)),
     };
     let mut request: Map<String, Value> = serde_json::from_value(arguments)?;
     request.insert("action".to_owned(), json!(action));

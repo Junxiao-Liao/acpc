@@ -23,6 +23,7 @@ impl ControlShared {
                 WorkerInvocation::ResolveReview { .. } => "resolve_subagent_review",
                 WorkerInvocation::Cancel { .. } => "cancel_subagent",
                 WorkerInvocation::Research(operation) => operation.action(),
+                WorkerInvocation::Board(operation) => operation.action(),
             };
             crate::diagnostics::log(
                 crate::diagnostics::LogLevel::Info,
@@ -39,7 +40,11 @@ impl ControlShared {
             let Some(active) = active else {
                 return Err("subagent delegation is not active for the current turn".to_owned());
             };
-            if active.tier == Tier::Worker && !matches!(invocation, WorkerInvocation::Research(_)) {
+            let delegates = !matches!(
+                invocation,
+                WorkerInvocation::Research(_) | WorkerInvocation::Board(_)
+            );
+            if active.tier == Tier::Worker && delegates {
                 return Err("worker tiers cannot delegate further".to_owned());
             }
             let result = match invocation {
@@ -73,6 +78,7 @@ impl ControlShared {
                     operations::cancel_subagent(Arc::clone(&shared), active, handle).await
                 }
                 WorkerInvocation::Research(operation) => shared.research(operation).await,
+                WorkerInvocation::Board(operation) => shared.use_board(&active, operation).await,
             };
             let result = shared.with_added_text(result);
             if let Err(error) = result.as_ref() {
@@ -130,7 +136,7 @@ impl ControlShared {
 
     pub(crate) fn offers_tools(&self, tier: Tier) -> bool {
         let researches = self.research_seat().is_some() && !self.checks_citations();
-        researches || tier != Tier::Worker
+        researches || self.board_seat().is_some() || tier != Tier::Worker
     }
 
     pub(crate) fn set_added_text(&self, added_text: Option<Arc<AddedText>>) {

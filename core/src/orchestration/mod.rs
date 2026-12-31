@@ -1,3 +1,4 @@
+pub(crate) mod boards;
 pub(crate) mod concurrency;
 pub(crate) mod control;
 mod join;

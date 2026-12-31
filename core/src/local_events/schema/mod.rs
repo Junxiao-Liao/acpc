@@ -1,5 +1,7 @@
 use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
+mod assignment_details;
+mod boards;
 mod candidate_notes;
 mod event_statistics;
 mod failure_kinds;
@@ -9,6 +11,8 @@ mod subagent_tool_rights;
 mod tier_candidates;
 mod windows_folders;
 
+use assignment_details::MIGRATE_V6_TO_V7;
+use boards::MIGRATE_V14_TO_V15;
 use candidate_notes::MIGRATE_V11_TO_V12;
 use event_statistics::MIGRATE_V7_TO_V8;
 use failure_kinds::MIGRATE_V13_TO_V14;
@@ -17,7 +21,7 @@ use no_default_limits::MIGRATE_V8_TO_V9;
 use subagent_tool_rights::MIGRATE_V9_TO_V10;
 use tier_candidates::MIGRATE_V5_TO_V6;
 
-pub(crate) const SCHEMA_VERSION: i64 = 14;
+pub(crate) const SCHEMA_VERSION: i64 = 15;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -443,26 +447,6 @@ const MIGRATE_V4_TO_V5: MigrationStep = MigrationStep {
     backfills: V5_BACKFILLS,
 };
 
-const V7_LEGACY_COLUMNS: &[LegacyColumn] = &[
-    LegacyColumn {
-        table: "subagent_assignments",
-        column: "candidate",
-        alteration: "ALTER TABLE subagent_assignments ADD COLUMN candidate TEXT",
-    },
-    LegacyColumn {
-        table: "subagent_assignments",
-        column: "elapsed_ms",
-        alteration: "ALTER TABLE subagent_assignments ADD COLUMN elapsed_ms INTEGER",
-    },
-];
-
-const MIGRATE_V6_TO_V7: MigrationStep = MigrationStep {
-    from_version: 6,
-    ddl: &[],
-    legacy_columns: V7_LEGACY_COLUMNS,
-    backfills: &[],
-};
-
 const V11_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
     table: "local_settings",
     column: "bridge_account",
@@ -494,5 +478,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V11_TO_V12,
         MIGRATE_V12_TO_V13,
         MIGRATE_V13_TO_V14,
+        MIGRATE_V14_TO_V15,
     ],
 };

@@ -1,9 +1,11 @@
+use super::board_membership::{announce_members, board_for};
 use super::delegate_handle::{AssignmentReservation, assignment_handle, check_claim_limits};
 use super::{
     ActiveContext, Arc, AssignmentEntry, AssignmentLaunch, AssignmentLifecycle, AssignmentSpec,
     ControlShared, ControlState, DelegateOutput, DelegatedTask, HashSet, STATUS_RUNNING,
     SubagentAssignmentRecord, label_beside, normalize_worker, now_ms, output, sanitize_task,
 };
+use crate::local_events::boards::StartedAssignment;
 use crate::orchestration::assignment::{
     AssignmentStart, ResolvedLaunch, offered_candidates, resolve_downstream_assignment,
     spawn_assignment,
@@ -22,6 +24,7 @@ pub(crate) struct PreparedAssignment {
     timeout_secs: u64,
     launch: AssignmentLaunch,
     tool_rights: ToolRights,
+    pub(super) board: Option<String>,
     note: Option<String>,
 }
 
@@ -40,6 +43,7 @@ impl PreparedAssignment {
             timeout_secs,
             launch,
             tool_rights: ToolRights::default(),
+            board: None,
             note: None,
         }
     }
@@ -93,19 +97,28 @@ pub(crate) async fn start_assignments(
     let started = claimed
         .planned
         .iter()
-        .map(|planned| (planned.record.clone(), planned.spec.tool_rights.clone()))
+        .map(|planned| StartedAssignment {
+            record: planned.record.clone(),
+            tool_rights: planned.spec.tool_rights.clone(),
+            board: planned.spec.board.clone(),
+        })
         .collect::<Vec<_>>();
-    if let Err(error) = active
+    let saved = active
         .config
         .store
         .start_subagent_assignments(started)
-        .await
-    {
-        rollback_claimed(shared, claimed).await;
-        return Err(format!(
-            "subagent assignment ledger unavailable; delegation was not started: {error:#}"
-        ));
-    }
+        .await;
+    let joined = match saved {
+        Ok(joined) => joined,
+        Err(error) => {
+            rollback_claimed(shared, claimed).await;
+            return Err(format!(
+                "subagent assignment ledger unavailable; delegation was not started: {error:#}"
+            ));
+        }
+    };
+    enter_boards(shared, active, &claimed.planned);
+    notes.extend(announce_members(active, joined).await?);
     let started = start_or_queue(shared, active, claimed.planned, notes).await?;
     shared.notify_changed();
     Ok(started)
@@ -229,6 +242,7 @@ pub(super) async fn prepare_assignment(
         }
         None => None,
     };
+    let board = board_for(active, item.board, resume_record.as_ref()).await?;
     let tool_rights = shared.tool_rights().narrowed_by(&requested_rights);
     let tool_rights = match &resume_record {
         Some(record) => active
@@ -266,6 +280,7 @@ pub(super) async fn prepare_assignment(
         timeout_secs,
         launch,
         tool_rights,
+        board,
         note,
     })
 }
@@ -434,12 +449,29 @@ fn plan_assignment(
             resume_record,
             timeout_secs: item.timeout_secs,
             tool_rights: item.tool_rights,
+            board: item.board,
         },
         record,
         launch,
         cancellation,
     };
     (planned, previous.map(|entry| (handle, entry)))
+}
+
+fn enter_boards(
+    shared: &Arc<ControlShared>,
+    active: &ActiveContext,
+    planned: &[PlannedAssignment],
+) {
+    let Some(boards) = &active.config.boards else {
+        return;
+    };
+    for assignment in planned
+        .iter()
+        .filter(|planned| planned.spec.board.is_some())
+    {
+        boards.worker_started(&assignment.spec.handle, shared);
+    }
 }
 
 async fn rollback_claimed(shared: &ControlShared, claimed: ClaimedAssignments) {

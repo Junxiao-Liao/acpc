@@ -21,6 +21,7 @@ use crate::approvals::review_routing::{
     RoutedPermissionReview,
 };
 use crate::local_events::LocalEventStore;
+use crate::orchestration::boards::instructions_for_member;
 use crate::orchestration::concurrency::{AgentSlots, CountedAgent};
 use crate::orchestration::ipc_bridge::{IpcEndpoint, start_listener};
 use crate::orchestration::ipc_shim::{PreparedShim, fallback_command, prepare_shim};
@@ -176,6 +177,16 @@ fn delegation_instructions(
     };
     match control.owner.shared.research_seat() {
         Some(seat) => research_instructions(seat, active, channel, &command),
-        None => role_prompt(tier, active, channel, &command),
+        None => {
+            let role = role_prompt(tier, active, channel, &command)?;
+            match control.owner.shared.board_seat() {
+                None => Ok(role),
+                Some(seat) => Ok(format!(
+                    "{}\n\n{}",
+                    role.trim_end(),
+                    instructions_for_member(seat, channel, &command)?
+                )),
+            }
+        }
     }
 }

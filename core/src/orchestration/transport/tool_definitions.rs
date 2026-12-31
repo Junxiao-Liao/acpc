@@ -1,16 +1,25 @@
 use serde_json::{Map, Value, json};
 
+use crate::orchestration::boards::{board_server_instructions, board_tool_definitions};
 use crate::orchestration::control::ControlShared;
 use crate::orchestration::policy::candidates::least_intelligent_first;
 use crate::orchestration::tool_copy::{ToolCopy, delegation_tool_copy, server_instructions};
 use crate::registry::TierCandidate;
-use crate::research::{research_server_instructions, research_tool_definitions};
+use crate::research::{ResearchSeat, research_server_instructions, research_tool_definitions};
 
 impl ControlShared {
     pub(crate) fn server_instructions(&self) -> anyhow::Result<String> {
         let delegation = || server_instructions(delegation_tool_copy()?.delegate);
         match self.research_seat() {
-            None => delegation(),
+            None => match self.board_seat() {
+                None => delegation(),
+                Some(seat) if !seat.delegates => board_server_instructions(),
+                Some(_) => Ok(format!(
+                    "{}\n{}",
+                    delegation()?,
+                    board_server_instructions()?
+                )),
+            },
             Some(seat) if !seat.may_delegate() => research_server_instructions(),
             Some(_) => Ok(format!(
                 "{}\n{}",
@@ -22,10 +31,17 @@ impl ControlShared {
 
     pub(crate) fn tool_definitions(&self) -> anyhow::Result<Value> {
         let seat = self.research_seat();
-        let mut tools = match seat {
-            Some(seat) if !seat.may_delegate() => Vec::new(),
-            _ => delegation_tool_definitions(&self.offered_candidates())?,
+        let board = self.board_seat();
+        let delegates = seat.is_none_or(ResearchSeat::may_delegate)
+            && board.is_none_or(|board| board.delegates);
+        let mut tools = if delegates {
+            delegation_tool_definitions(&self.offered_candidates(), seat.is_none())?
+        } else {
+            Vec::new()
         };
+        if board.is_some() {
+            tools.extend(board_tool_definitions()?);
+        }
         if let Some(seat) = seat {
             tools.extend(research_tool_definitions(seat)?);
         }
@@ -33,14 +49,24 @@ impl ControlShared {
     }
 }
 
-fn delegation_tool_definitions(candidates: &[TierCandidate]) -> anyhow::Result<Vec<Value>> {
+fn delegation_tool_definitions(
+    candidates: &[TierCandidate],
+    offers_boards: bool,
+) -> anyhow::Result<Vec<Value>> {
     let copy = delegation_tool_copy()?;
     Ok(vec![
-        delegate_tool_definition(&copy.delegate, candidates),
+        delegate_tool_definition(&copy.delegate, candidates, offers_boards),
         message_tool_definition(&copy.message),
         resolve_review_tool_definition(&copy.resolve_review),
         cancel_tool_definition(&copy.cancel),
     ])
+}
+
+pub(crate) fn changing_nothing(mut tool: Value) -> Value {
+    if let Some(fields) = tool.as_object_mut() {
+        fields.insert("annotations".to_owned(), json!({"readOnlyHint":true}));
+    }
+    tool
 }
 
 pub(crate) fn param_description<'a>(copy: &'a ToolCopy, name: &str) -> &'a str {
@@ -49,7 +75,11 @@ pub(crate) fn param_description<'a>(copy: &'a ToolCopy, name: &str) -> &'a str {
         .map_or("", |param| param.description.as_str())
 }
 
-fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> Map<String, Value> {
+fn assignment_properties(
+    delegate: &ToolCopy,
+    candidates: &[TierCandidate],
+    offers_boards: bool,
+) -> Map<String, Value> {
     let label = param_description(delegate, "label");
     let task = param_description(delegate, "task");
     let candidate = param_description(delegate, "candidate");
@@ -69,15 +99,24 @@ fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> M
         ("timeout_secs", json!({"type":"integer","minimum":0,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs})),
         ("allowed_tools", tool_names("allowed_tools")),
         ("denied_tools", tool_names("denied_tools")),
+        ("board", json!({"type":"string","minLength":1,"maxLength":acpc_protocol::orchestration::BOARD_NAME_LIMIT_BYTES,"description":param_description(delegate, "board")})),
     ]
     .into_iter()
-    .filter(|(name, _)| *name != "candidate" || !candidates.is_empty())
+    .filter(|(name, _)| match *name {
+        "candidate" => !candidates.is_empty(),
+        "board" => offers_boards,
+        _ => true,
+    })
     .map(|(name, schema)| (name.to_owned(), schema))
     .collect()
 }
 
-fn delegate_tool_definition(delegate: &ToolCopy, candidates: &[TierCandidate]) -> Value {
-    let assignment = assignment_properties(delegate, candidates);
+fn delegate_tool_definition(
+    delegate: &ToolCopy,
+    candidates: &[TierCandidate],
+    offers_boards: bool,
+) -> Value {
+    let assignment = assignment_properties(delegate, candidates, offers_boards);
     let new_assignment = if candidates.is_empty() {
         json!({"required":["task"]})
     } else {
@@ -92,6 +131,7 @@ fn delegate_tool_definition(delegate: &ToolCopy, candidates: &[TierCandidate]) -
         "allowed_tools",
         "denied_tools",
         "candidate",
+        "board",
     ]
     .into_iter()
     .filter(|name| assignment.contains_key(*name))

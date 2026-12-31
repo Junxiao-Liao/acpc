@@ -1,4 +1,5 @@
 mod binding;
+pub(crate) mod boards;
 pub mod branch;
 mod bridge_token;
 mod config_store;

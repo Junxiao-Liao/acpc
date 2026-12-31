@@ -3,6 +3,7 @@ use crate::failure::refused;
 use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
 };
+use crate::orchestration::boards::BoardSeat;
 use crate::orchestration::control::{RuntimeOrchestration, SessionDelegation, SubagentControl};
 use crate::orchestration::delegated::open_connection_with_control;
 use crate::orchestration::open_elsewhere;
@@ -186,11 +187,15 @@ impl ChildSession {
 
 pub(crate) fn control_of_child(
     seat: Option<ResearchSeat>,
+    board: Option<BoardSeat>,
     tool_rights: ToolRights,
 ) -> SubagentControl {
     let control = SubagentControl::new();
     if let Some(seat) = seat {
         control.shared().take_research_seat(seat);
+    }
+    if let Some(board) = board {
+        control.shared().take_board_seat(board);
     }
     control.shared().limit_tools(tool_rights);
     control

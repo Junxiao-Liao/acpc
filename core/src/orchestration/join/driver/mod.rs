@@ -7,6 +7,7 @@ use rust_i18n::t;
 
 use crate::approvals::DecisionBroker;
 use crate::local_events::LocalEventStore;
+use crate::orchestration::boards::Boards;
 use crate::orchestration::concurrency::AgentSlots;
 use crate::orchestration::concurrency::SignsOfLife;
 use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
@@ -53,7 +54,7 @@ pub(crate) struct StoreTurnRequest<'a> {
     pub logical_session_id: uuid::Uuid,
     pub broker: DecisionBroker,
     pub cancellation: Cancellation,
-    pub added_text: Option<Arc<AddedText>>,
+    pub added_text: Arc<AddedText>,
     pub steering: Option<&'a mut PromptSteering>,
 }
 
@@ -86,6 +87,7 @@ pub struct OrchestrationSession {
     usage: Option<UsageRollup>,
     told_instructions: Option<String>,
     slots: Option<AgentSlots>,
+    boards: Option<Boards>,
 }
 
 pub async fn orchestrate_turn(

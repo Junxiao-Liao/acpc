@@ -1,5 +1,6 @@
 mod admission;
 mod apply_changes;
+mod boards;
 mod change_settings;
 mod driver;
 mod driver_turn;

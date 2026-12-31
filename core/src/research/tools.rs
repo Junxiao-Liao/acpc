@@ -8,7 +8,7 @@ use super::seat::{ResearchRole, ResearchSeat};
 use crate::orchestration::tool_copy::{
     ToolCopy, publish_report_copy, save_passage_copy, server_instructions, set_plan_copy,
 };
-use crate::orchestration::tool_definitions::param_description;
+use crate::orchestration::tool_definitions::{changing_nothing, param_description};
 
 pub(crate) fn research_server_instructions() -> anyhow::Result<String> {
     server_instructions(save_passage_copy()?)
@@ -26,13 +26,6 @@ pub(crate) fn research_tool_definitions(seat: &ResearchSeat) -> anyhow::Result<V
         ],
     };
     Ok(tools.into_iter().map(changing_nothing).collect())
-}
-
-fn changing_nothing(mut tool: Value) -> Value {
-    if let Some(fields) = tool.as_object_mut() {
-        fields.insert("annotations".to_owned(), json!({"readOnlyHint":true}));
-    }
-    tool
 }
 
 fn text(copy: &ToolCopy, name: &str, limit: usize) -> Value {

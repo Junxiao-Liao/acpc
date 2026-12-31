@@ -58,6 +58,7 @@ fn delegate_copy() -> anyhow::Result<ToolCopy> {
             "timeout_secs",
             "allowed_tools",
             "denied_tools",
+            "board",
         ],
         true,
     )
@@ -131,6 +132,30 @@ pub(crate) fn publish_report_copy() -> anyhow::Result<ToolCopy> {
         include_str!("../../../prompts/tools/publish_report.toml"),
         "publish_report",
         &["title", "body", "no_web_access"],
+        false,
+    )
+}
+
+pub(crate) fn post_copy() -> anyhow::Result<ToolCopy> {
+    static COPY: OnceLock<Result<ToolCopy, String>> = OnceLock::new();
+    load_copy(
+        &COPY,
+        "tools/post.toml",
+        include_str!("../../../prompts/tools/post.toml"),
+        "post",
+        &["text", "to"],
+        true,
+    )
+}
+
+pub(crate) fn read_board_copy() -> anyhow::Result<ToolCopy> {
+    static COPY: OnceLock<Result<ToolCopy, String>> = OnceLock::new();
+    load_copy(
+        &COPY,
+        "tools/read_board.toml",
+        include_str!("../../../prompts/tools/read_board.toml"),
+        "read_board",
+        &["after"],
         false,
     )
 }

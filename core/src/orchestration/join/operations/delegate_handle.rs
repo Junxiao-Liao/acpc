@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::board_membership::is_reserved_on_boards;
 use super::delegate::PreparedAssignment;
 use super::{ActiveContext, AssignmentEntry, ControlState, MAX_CHILDREN, normalize_worker};
 
@@ -90,7 +91,8 @@ pub(super) async fn assignment_handle(
             Some(slug) => format!("{slug}-{suffix}"),
             None => format!("worker-{suffix}"),
         };
-        let taken = known_handles.contains(&candidate)
+        let taken = (item.board.is_some() && is_reserved_on_boards(&candidate))
+            || known_handles.contains(&candidate)
             || reserved_handles.contains(&candidate)
             || active
                 .config

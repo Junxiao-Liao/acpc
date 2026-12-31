@@ -1,0 +1,1 @@
+Stored, but not pushed: at most {{limit}} pushed posts per run.

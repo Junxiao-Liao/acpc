@@ -22,6 +22,7 @@ use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
 use crate::live_session::waiting_changes::thought_level;
 use crate::local_events::LocalEventStore;
 use crate::model_effort::apply_thought_level_if_available;
+use crate::orchestration::boards::Boards;
 use crate::orchestration::{AgentsElsewhere, OrchestrationSession};
 use crate::registry::ActiveOrchestration;
 use crate::session::Session;
@@ -45,6 +46,7 @@ pub(super) struct DriverInput {
     pub model_configs: mpsc::Receiver<ModelConfigRequest>,
     pub orchestration_override: Arc<Mutex<OrchestrationOverride>>,
     pub elsewhere: Option<AgentsElsewhere>,
+    pub boards: Boards,
 }
 
 impl DriverInput {

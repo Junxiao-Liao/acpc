@@ -37,6 +37,7 @@ pub(crate) struct AssignmentSpec {
     pub resume_record: Option<SubagentAssignmentRecord>,
     pub timeout_secs: u64,
     pub tool_rights: ToolRights,
+    pub board: Option<String>,
 }
 
 pub(crate) struct StartupFailure {

@@ -19,6 +19,7 @@ impl LocalEventStore {
                     return Ok(false);
                 }
                 for statement in [
+                    "DELETE FROM boards WHERE session_id = ?1",
                     "DELETE FROM subagent_assignments WHERE session_id = ?1",
                     "DELETE FROM session_history_checkpoints WHERE logical_session_id = ?1",
                     "DELETE FROM session_events WHERE logical_session_id = ?1",

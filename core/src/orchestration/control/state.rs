@@ -6,11 +6,12 @@ use super::{
     SubagentDescriptor, SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
 use crate::orchestration::AgentsElsewhere;
+use crate::orchestration::boards::{BoardSeat, Boards};
 use crate::orchestration::permission::ToolLimits;
 use crate::orchestration::projection::ProjectionMeta;
 use crate::research::AddedText;
 use crate::turn_queue::Cancellation;
-use acpc_protocol::orchestration::ToolRights;
+use acpc_protocol::orchestration::{BoardOperation, ToolRights};
 use tokio::sync::mpsc;
 
 #[derive(Clone)]
@@ -25,6 +26,7 @@ pub(crate) struct RuntimeOrchestration {
     pub slots: AgentSlots,
     pub research: Option<ResearchHandle>,
     pub elsewhere: Option<AgentsElsewhere>,
+    pub boards: Option<Boards>,
 }
 
 #[derive(Clone)]
@@ -99,6 +101,7 @@ pub enum WorkerInvocation {
         handle: String,
     },
     Research(ResearchOperation),
+    Board(BoardOperation),
 }
 
 impl From<DelegationOperation> for WorkerInvocation {
@@ -111,6 +114,7 @@ impl From<DelegationOperation> for WorkerInvocation {
             }
             DelegationOperation::Cancel { handle } => Self::Cancel { handle },
             DelegationOperation::Research(operation) => Self::Research(operation),
+            DelegationOperation::Board(operation) => Self::Board(operation),
         }
     }
 }
@@ -199,6 +203,7 @@ pub(crate) struct ControlShared {
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,
     pub(crate) research: OnceLock<ResearchSeat>,
+    pub(crate) board: OnceLock<BoardSeat>,
     pub(crate) root_added_text: StdMutex<Option<Arc<AddedText>>>,
     pub(crate) tool_limits: OnceLock<Arc<ToolLimits>>,
     pub(crate) warned_harnesses: StdMutex<BTreeSet<String>>,

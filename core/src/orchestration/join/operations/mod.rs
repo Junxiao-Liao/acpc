@@ -29,6 +29,7 @@ fn output(value: impl Serialize) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|_| "failed to encode subagent result".to_owned())
 }
 
+mod board_membership;
 mod cancel;
 mod delegate;
 mod delegate_handle;
@@ -52,6 +53,7 @@ pub(crate) async fn invoke_batch(
             WorkerInvocation::Cancel { handle } => format!("cancel:{handle}"),
             WorkerInvocation::ResolveReview { ticket, .. } => format!("resolve_review:{ticket}"),
             WorkerInvocation::Research(operation) => operation.action().to_owned(),
+            WorkerInvocation::Board(operation) => operation.action().to_owned(),
         };
         match shared.invoke(action).await {
             Ok(text) => outcomes.push((label, text, true)),

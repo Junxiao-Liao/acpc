@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::board::{BoardOperation, parse_board_operation, validate_board_name};
 use super::research::{ResearchOperation, parse_research_operation};
 use super::tool_rights::ToolRights;
 use crate::elicitation::{ANSWER_LIMIT_BYTES, answer_bytes};
@@ -10,7 +11,7 @@ pub const DELEGATION_BATCH_LIMIT: usize = 64;
 pub const DELEGATION_ACTION_LIMIT: usize = 64;
 pub const DELEGATION_MAX_TIMEOUT_SECS: u64 = 86_400;
 const CANDIDATE_NAME_LIMIT_BYTES: usize = 512;
-const ASSIGNMENT_KEYS: [&str; 7] = [
+const ASSIGNMENT_KEYS: [&str; 8] = [
     "label",
     "task",
     "candidate",
@@ -18,8 +19,9 @@ const ASSIGNMENT_KEYS: [&str; 7] = [
     "timeout_secs",
     "allowed_tools",
     "denied_tools",
+    "board",
 ];
-const DELEGATE_KEYS: [&str; 8] = [
+const DELEGATE_KEYS: [&str; 9] = [
     "label",
     "task",
     "tasks",
@@ -28,6 +30,7 @@ const DELEGATE_KEYS: [&str; 8] = [
     "timeout_secs",
     "allowed_tools",
     "denied_tools",
+    "board",
 ];
 const KEY_OF_OLDER_LEADS: &str = "native_resume";
 const DELEGATION_SHAPE_ERROR: &str = "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch";
@@ -50,6 +53,8 @@ pub struct DelegatedTask {
     pub allowed_tools: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub denied_tools: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
 }
 
 impl DelegatedTask {
@@ -75,6 +80,7 @@ pub enum DelegationOperation {
         handle: String,
     },
     Research(ResearchOperation),
+    Board(BoardOperation),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -93,6 +99,9 @@ pub fn parse_delegation_operation(
 ) -> Result<DelegationOperation, String> {
     if let Some(research) = parse_research_operation(operation, arguments) {
         return research.map(DelegationOperation::Research);
+    }
+    if let Some(board) = parse_board_operation(operation, arguments) {
+        return board.map(DelegationOperation::Board);
     }
     match operation {
         "delegate" => parse_delegate(operation, arguments),
@@ -145,7 +154,14 @@ fn parse_fallback_operation(value: &Value) -> Result<DelegationOperation, String
     };
     if !matches!(
         action.as_str(),
-        "delegate" | "message" | "resolve_review" | "cancel" | "set_plan" | "save_passage"
+        "delegate"
+            | "message"
+            | "resolve_review"
+            | "cancel"
+            | "set_plan"
+            | "save_passage"
+            | "post"
+            | "read_board"
     ) {
         return Err(format!(
             "unknown action '{}'; use delegate, message, resolve_review, or cancel",
@@ -215,6 +231,7 @@ fn parse_assignment(object: &Map<String, Value>, operation: &str) -> Result<Dele
         timeout_secs: optional_u64(object, operation, "timeout_secs")?,
         allowed_tools: optional_strings(object, operation, "allowed_tools")?,
         denied_tools: optional_strings(object, operation, "denied_tools")?,
+        board: optional_string(object, operation, "board")?,
     };
     validate_delegated_task(&assignment)?;
     Ok(assignment)
@@ -299,6 +316,7 @@ fn parse_message(operation: &str, value: &Value) -> Result<DelegationOperation, 
 
 fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {
     validate_label(item.label.as_deref())?;
+    validate_board_name(item.board.as_deref())?;
     if let Some(task) = item.task.as_deref() {
         validate_task_text(task)?;
     }
@@ -398,7 +416,7 @@ fn optional_string(
     }
 }
 
-fn optional_u64(
+pub(super) fn optional_u64(
     object: &Map<String, Value>,
     operation: &str,
     key: &str,
@@ -415,7 +433,7 @@ fn optional_u64(
     }
 }
 
-fn optional_strings(
+pub(super) fn optional_strings(
     object: &Map<String, Value>,
     operation: &str,
     key: &str,

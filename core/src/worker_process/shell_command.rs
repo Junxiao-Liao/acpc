@@ -29,6 +29,9 @@ enum WorkerCommand {
     SetPlan(ResearchArgs),
     #[command(name = "save-passage", alias = "save_passage")]
     SavePassage(ResearchArgs),
+    Post(PostArgs),
+    #[command(name = "read-board", alias = "read_board")]
+    ReadBoard(ReadBoardArgs),
 }
 
 #[derive(Args)]
@@ -53,6 +56,8 @@ struct DelegateArgs {
     allowed_tools: Option<Vec<String>>,
     #[arg(long = "denied-tools", value_delimiter = ',')]
     denied_tools: Option<Vec<String>>,
+    #[arg(long)]
+    board: Option<String>,
     #[arg(long = "stdin")]
     use_stdin: bool,
     #[arg(num_args = 0..)]
@@ -83,6 +88,19 @@ struct ResearchArgs {
     json: String,
 }
 
+#[derive(Args)]
+struct PostArgs {
+    text: String,
+    #[arg(long, value_delimiter = ',')]
+    to: Option<Vec<String>>,
+}
+
+#[derive(Args)]
+struct ReadBoardArgs {
+    #[arg(long)]
+    after: Option<u64>,
+}
+
 pub(super) fn is_valid(arguments: &[String]) -> bool {
     let argv = std::iter::once("acpc-worker").chain(arguments.iter().map(String::as_str));
     match WorkerCli::try_parse_from(argv).map(|parsed| parsed.command) {
@@ -91,7 +109,9 @@ pub(super) fn is_valid(arguments: &[String]) -> bool {
             WorkerCommand::Message(_)
             | WorkerCommand::Cancel(_)
             | WorkerCommand::SetPlan(_)
-            | WorkerCommand::SavePassage(_),
+            | WorkerCommand::SavePassage(_)
+            | WorkerCommand::Post(_)
+            | WorkerCommand::ReadBoard(_),
         ) => true,
         Ok(WorkerCommand::ResolveReview(arguments)) => {
             arguments.use_stdin != arguments.response_json.is_some()
@@ -118,6 +138,8 @@ pub(super) async fn run_shell_command(arguments: &[String]) -> anyhow::Result<()
         WorkerCommand::ResolveReview(arguments) => resolve_review_invocation(arguments)?,
         WorkerCommand::SetPlan(arguments) => research_invocation("set_plan", &arguments)?,
         WorkerCommand::SavePassage(arguments) => research_invocation("save_passage", &arguments)?,
+        WorkerCommand::Post(arguments) => post_invocation(arguments)?,
+        WorkerCommand::ReadBoard(arguments) => read_board_invocation(&arguments)?,
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
         Ok(result) => {
@@ -154,7 +176,8 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
             || arguments.resume_handle.is_some()
             || arguments.timeout_secs.is_some()
             || arguments.allowed_tools.is_some()
-            || arguments.denied_tools.is_some())
+            || arguments.denied_tools.is_some()
+            || arguments.board.is_some())
     {
         bail!(t!(RESUME_FLAGS_REQUIRE_JSON).to_string());
     }
@@ -210,6 +233,9 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     if let Some(timeout) = arguments.timeout_secs {
         object.insert("timeout_secs".to_owned(), json!(timeout));
     }
+    if let Some(board) = arguments.board {
+        object.insert("board".to_owned(), Value::String(board));
+    }
     for (name, tools) in [
         ("allowed_tools", arguments.allowed_tools),
         ("denied_tools", arguments.denied_tools),
@@ -226,6 +252,23 @@ fn message_invocation(arguments: &MessageArgs) -> anyhow::Result<WorkerInvocatio
         "message",
         &json!({"handle": arguments.handle, "message": arguments.message}),
     )
+}
+
+fn post_invocation(arguments: PostArgs) -> anyhow::Result<WorkerInvocation> {
+    let mut object = serde_json::Map::from_iter([("text".to_owned(), json!(arguments.text))]);
+    if let Some(to) = arguments.to {
+        object.insert("to".to_owned(), json!(to));
+    }
+    parse_worker_operation("post", &Value::Object(object))
+}
+
+fn read_board_invocation(arguments: &ReadBoardArgs) -> anyhow::Result<WorkerInvocation> {
+    let object = arguments
+        .after
+        .map(|after| ("after".to_owned(), json!(after)))
+        .into_iter()
+        .collect();
+    parse_worker_operation("read_board", &Value::Object(object))
 }
 
 fn cancel_invocation(arguments: &CancelArgs) -> anyhow::Result<WorkerInvocation> {

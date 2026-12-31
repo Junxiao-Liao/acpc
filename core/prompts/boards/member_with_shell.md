@@ -1,0 +1,1 @@
+Commands: `{{command}} post <text> [--to <name>,<name>]`, `{{command}} read-board [--after <number>]`.

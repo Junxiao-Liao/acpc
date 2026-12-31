@@ -1,0 +1,12 @@
+[server]
+instructions = "`post` and `read_board` share findings with the other members of your board."
+
+[tool]
+name = "post"
+description = "Post to your board. Without `to` it waits until others read it."
+
+[params.text]
+description = "At most 2048 bytes; name files instead of pasting them."
+
+[params.to]
+description = "Members to push it to now."

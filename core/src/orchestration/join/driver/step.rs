@@ -1,7 +1,11 @@
+use std::sync::Arc;
+
 use super::{
     ActiveOrchestration, AgentSlots, DelegationChannel, OrchestrationConfig, OrchestrationSession,
     PreparedRoot, RuntimeOrchestration, Session, SubagentControl, Tier, first_prompt, role_prompt,
 };
+use crate::orchestration::boards::Boards;
+use crate::research::AddedText;
 
 pub(crate) async fn runtime_orchestration(
     config: OrchestrationConfig<'_>,
@@ -25,10 +29,18 @@ pub(crate) async fn runtime_orchestration(
         slots,
         research: None,
         elsewhere: None,
+        boards: None,
     }
 }
 
 impl OrchestrationSession {
+    pub(crate) fn with_boards(boards: Boards) -> Self {
+        Self {
+            boards: Some(boards),
+            ..Self::default()
+        }
+    }
+
     pub(super) async fn prepare_root(
         &mut self,
         lead: &mut Session,
@@ -42,7 +54,14 @@ impl OrchestrationSession {
             .slots
             .get_or_insert_with(|| AgentSlots::start(config.store.clone()))
             .clone();
-        let runtime = runtime_orchestration(config, root_scope, slots).await;
+        let boards = self
+            .boards
+            .get_or_insert_with(|| Boards::new(config.store.clone(), root_scope))
+            .clone();
+        let runtime = RuntimeOrchestration {
+            boards: Some(boards),
+            ..runtime_orchestration(config, root_scope, slots).await
+        };
         if let Some(delegation) = lead.delegation.as_mut() {
             delegation.delegation_policy = config.active.delegation_policy;
         }
@@ -61,7 +80,7 @@ impl OrchestrationSession {
             prompt,
             fallback_enabled,
             new_instructions,
-            added_text: None,
+            added_text: Arc::new(AddedText::new_orchestration()),
         })
     }
 

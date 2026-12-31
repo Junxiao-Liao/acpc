@@ -1,4 +1,6 @@
 mod assignments;
+mod board;
+mod board_updates;
 mod failures;
 mod requests;
 mod research;
@@ -8,6 +10,13 @@ mod updates;
 
 pub use assignments::{
     AssignmentLifecycle, AssignmentOutcomeStatus, SubagentDescriptor, SubagentOutcome, Tier,
+};
+pub use board::{
+    BOARD_NAME_LIMIT_BYTES, BOARD_POST_LIMIT_BYTES, BoardOperation, LEAD_ON_BOARD, USER_ON_BOARD,
+    validate_board_post,
+};
+pub use board_updates::{
+    BOARD_UPDATE, Board, BoardPart, BoardPost, BoardPosts, BoardUpdate, PostedToBoard,
 };
 pub use failures::{Affected, FailureKind};
 pub use requests::{

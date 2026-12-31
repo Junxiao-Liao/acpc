@@ -12,3 +12,7 @@ _version = 1
 "orchestration.worker_context_exhausted" = "the context of the agent is full, also after %{count} fresh starts"
 "orchestration.worker_context_rotated" = "Continues in a new session because its context is full"
 "orchestration.lead_context_nearly_full" = "The context is nearly full. Compact it with /compact, or continue with another harness."
+"orchestration.no_such_board" = "This session has no board '%{board}'."
+"orchestration.board_post_text_refused" = "A post needs text of at most %{limit} bytes."
+"orchestration.board_not_members" = "Not on this board: %{names}"
+"orchestration.board_post_failed" = "The post could not be saved."

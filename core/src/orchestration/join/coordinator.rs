@@ -127,7 +127,8 @@ async fn next_snapshot_prompt(
                 .delivered_reviews
                 .insert(review.ticket.clone(), review.revision);
         }
-        return wakeup_prompt(&snapshot).map(Some);
+        let posts = shared.new_board_posts_for_lead().await;
+        return wakeup_prompt(&snapshot, posts).map(Some);
     }
     context.progress.debounce_until = None;
     if state.reviews > 0 {
@@ -424,7 +425,7 @@ fn format_duration(elapsed_ms: u64) -> String {
     }
 }
 
-fn wakeup_prompt(snapshot: &JoinSnapshot) -> anyhow::Result<String> {
+fn wakeup_prompt(snapshot: &JoinSnapshot, new_posts: Option<String>) -> anyhow::Result<String> {
     let complete = snapshot.live.is_empty() && snapshot.reviews.is_empty();
     let (source, template) = if !snapshot.reviews.is_empty() {
         ("delegation/join_next_review.md", prompts::JOIN_NEXT_REVIEW)
@@ -440,7 +441,10 @@ fn wakeup_prompt(snapshot: &JoinSnapshot) -> anyhow::Result<String> {
         )
     };
     let next_step = prompts::render_static(source, template)?;
-    let sections = join_sections(snapshot)?;
+    let sections: Vec<String> = std::iter::once(join_sections(snapshot)?)
+        .chain(new_posts)
+        .collect();
+    let sections = sections.join("\n\n");
     prompts::render(
         "delegation/join_wakeup.md",
         prompts::JOIN_WAKEUP,

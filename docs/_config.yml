@@ -19,7 +19,7 @@ chapters:
   - title: Sessions
     pages: [sessions/session, sessions/tree, sessions/fork, sessions/export]
   - title: Teams
-    pages: [teams/tiers, teams/candidates, teams/delegation, teams/limits, teams/watch, teams/failures, teams/own-subagents]
+    pages: [teams/tiers, teams/candidates, teams/delegation, teams/boards, teams/limits, teams/watch, teams/failures, teams/own-subagents]
   - title: Approvals
     pages: [approvals/approval, approvals/modes, approvals/scripts]
   - title: Deep research

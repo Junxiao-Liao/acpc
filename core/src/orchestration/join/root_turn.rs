@@ -30,7 +30,7 @@ pub(crate) struct PreparedRoot {
     pub prompt: String,
     pub fallback_enabled: bool,
     pub new_instructions: Option<String>,
-    pub added_text: Option<Arc<AddedText>>,
+    pub added_text: Arc<AddedText>,
 }
 
 pub(crate) async fn run_root(
@@ -41,8 +41,12 @@ pub(crate) async fn run_root(
     steering: Option<&mut PromptSteering>,
 ) -> anyhow::Result<()> {
     let runtime = prepared.runtime.clone();
-    let added_text = prepared.added_text.clone();
-    prepared.control.shared().set_added_text(added_text.clone());
+    let added_text = Arc::clone(&prepared.added_text);
+    let shared = prepared.control.shared();
+    shared.set_added_text(Some(Arc::clone(&added_text)));
+    if let Some(boards) = &runtime.boards {
+        boards.lead_started(Arc::clone(&added_text));
+    }
     let generation = prepared
         .control
         .activate(
@@ -68,14 +72,15 @@ pub(crate) async fn run_root(
         control: &prepared.control,
         sender: &sender,
         fallback_enabled: prepared.fallback_enabled,
-        added_text: added_text.as_deref(),
+        added_text: &added_text,
         steering,
     }))
     .await;
-    if let Some(added_text) = added_text.as_deref() {
-        added_text.close();
+    added_text.close();
+    if let Some(boards) = &runtime.boards {
+        boards.lead_finished();
     }
-    prepared.control.shared().set_added_text(None);
+    shared.set_added_text(None);
     prepared.control.deactivate().await;
     if result.is_err() {
         prepared
@@ -239,7 +244,7 @@ struct RootTurnRequest<'a> {
     control: &'a SubagentControl,
     sender: &'a ProjectionSender,
     fallback_enabled: bool,
-    added_text: Option<&'a AddedText>,
+    added_text: &'a AddedText,
     steering: Option<&'a mut PromptSteering>,
 }
 
@@ -314,7 +319,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             relief.before_next_prompt(lead).await?;
             continue;
         }
-        if let Some(text) = added_text.and_then(AddedText::take_or_close) {
+        if let Some(text) = added_text.take_or_close() {
             prompt = text;
             relief.before_next_prompt(lead).await?;
             continue;

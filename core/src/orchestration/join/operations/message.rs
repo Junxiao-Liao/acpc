@@ -2,9 +2,10 @@ use std::collections::HashSet;
 
 use super::delegate::{prepare_assignment, start_assignments};
 use super::{
-    ActiveContext, Arc, AssignmentLifecycle, ControlShared, DelegatedTask, MessageSubagentOutput,
-    MessageSubagentStatus, output, sanitize_task,
+    ActiveContext, Arc, ControlShared, DelegatedTask, MessageSubagentOutput, MessageSubagentStatus,
+    output, sanitize_task,
 };
+use crate::orchestration::boards::{LiveInbox, board_of_handle};
 use crate::orchestration::projection::{publish, scoped_with_meta, session_message};
 
 pub(crate) async fn message_subagent(
@@ -15,6 +16,9 @@ pub(crate) async fn message_subagent(
 ) -> Result<String, String> {
     if active.sender.cancellation.is_cancelled() {
         return Err("orchestration turn cancelled".to_owned());
+    }
+    if let Some(board) = board_of_handle(&handle) {
+        return shared.post_as_lead(&active, board, &message).await;
     }
     let message = sanitize_task(&shared, &message);
     if message.trim().is_empty() {
@@ -31,6 +35,7 @@ pub(crate) async fn message_subagent(
         timeout_secs: None,
         allowed_tools: None,
         denied_tools: None,
+        board: None,
     };
     let mut resume_handles = HashSet::new();
     let prepared = prepare_assignment(&shared, &active, task, &mut resume_handles).await?;
@@ -54,37 +59,14 @@ async fn try_deliver_live(
             .assignments
             .get(handle)
             .filter(|entry| {
-                entry.parent_scope == active.scope
-                    && entry.generation == active.generation
-                    && entry.live()
+                entry.parent_scope == active.scope && entry.generation == active.generation
             })
-            .map(|entry| {
-                (
-                    entry.state,
-                    Arc::clone(&entry.follow_up),
-                    entry.steer_tx.clone(),
-                    entry.meta.clone(),
-                )
-            })
+            .and_then(|entry| Some((LiveInbox::of(entry)?, entry.meta.clone())))
     };
-    let Some((lifecycle, follow_up, steer_tx, meta)) = live else {
+    let Some((inbox, meta)) = live else {
         return Ok(None);
     };
-    let delivered = if lifecycle == AssignmentLifecycle::Queued {
-        follow_up
-            .add(message)
-            .then_some(MessageSubagentStatus::Queued)
-    } else if steer_tx
-        .as_ref()
-        .is_some_and(|tx| tx.send(message.to_owned()).is_ok())
-    {
-        Some(MessageSubagentStatus::Delivered)
-    } else {
-        follow_up
-            .add(message)
-            .then_some(MessageSubagentStatus::Delivered)
-    };
-    if let Some(status) = delivered {
+    if let Some(status) = inbox.deliver(message) {
         let _ = publish(
             &active.sender,
             scoped_with_meta(

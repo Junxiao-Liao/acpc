@@ -21,6 +21,7 @@ use crate::live_session::driver::{self, OrchestrationOverride};
 use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
 use crate::local_events::{LocalEventStore, SessionLease, WAIT_AT_THE_END};
 use crate::orchestration::AgentsElsewhere;
+use crate::orchestration::boards::Boards;
 use crate::registry::{ActiveOrchestration, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
@@ -36,6 +37,7 @@ pub(super) struct Inner {
     pub(super) model_config_requests: mpsc::Sender<ModelConfigRequest>,
     orchestration_override: Arc<Mutex<OrchestrationOverride>>,
     may_research: bool,
+    pub(super) boards: Boards,
 }
 
 impl Drop for Inner {
@@ -139,6 +141,8 @@ impl LiveSession {
         let driver_queue = queue.clone();
         let driver_broker = broker.clone();
         let driver_failure = driver_shared.failure.clone();
+        let boards = Boards::new(store.clone(), &id.to_string());
+        let driver_boards = boards.clone();
         let driver_override = Arc::clone(&orchestration_override);
         let local = lease.is_some();
         let (switch_requests, switches) = mpsc::channel(1);
@@ -162,6 +166,7 @@ impl LiveSession {
                     model_configs,
                     orchestration_override: driver_override,
                     elsewhere,
+                    boards: driver_boards,
                 },
             ))
             .await;
@@ -185,6 +190,7 @@ impl LiveSession {
                 model_config_requests,
                 orchestration_override,
                 may_research,
+                boards,
             }),
         }
     }

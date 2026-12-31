@@ -3,6 +3,7 @@ use super::{
     ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure, Tier, WorkingTurn, publish,
     refused, scoped_with_meta, session_message, subagent,
 };
+use crate::orchestration::boards::BoardSeat;
 use crate::orchestration::child::control_of_child;
 use crate::orchestration::usage_update::UsagePatch;
 use acpc_protocol::approval_mode::ApprovalPolicy;
@@ -198,6 +199,7 @@ async fn open_child_with_resume(
                 tier: opening.tier,
                 control: control_of_child(
                     active.research_seat_for(opening.tier),
+                    board_seat(active, spec, opening.tier),
                     spec.tool_rights.clone(),
                 ),
                 worker_name: opening.worker.clone(),
@@ -231,6 +233,15 @@ async fn open_child_with_resume(
             opened => return opened,
         }
     }
+}
+
+fn board_seat(active: &ActiveContext, spec: &AssignmentSpec, tier: Tier) -> Option<BoardSeat> {
+    Some(BoardSeat {
+        boards: active.config.boards.clone()?,
+        board: spec.board.clone()?,
+        member: spec.handle.clone(),
+        delegates: tier != Tier::Worker,
+    })
 }
 
 pub(super) async fn persist_native_session(

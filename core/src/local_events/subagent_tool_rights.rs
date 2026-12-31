@@ -2,9 +2,10 @@ use std::collections::BTreeSet;
 
 use acpc_protocol::orchestration::ToolRights;
 
+use super::boards::{BoardJoined, StartedAssignment, join_board};
 use super::database::{LocalEventStore, immediate_transaction};
 use super::orm::SubagentToolRightRow;
-use super::subagent_assignments::{SubagentAssignmentRecord, upsert_assignment_record};
+use super::subagent_assignments::upsert_assignment_record;
 
 const ALLOW: &str = "allow";
 const DENY: &str = "deny";
@@ -12,19 +13,29 @@ const DENY: &str = "deny";
 impl LocalEventStore {
     pub(crate) async fn start_subagent_assignments(
         &self,
-        assignments: Vec<(SubagentAssignmentRecord, ToolRights)>,
-    ) -> anyhow::Result<()> {
+        assignments: Vec<StartedAssignment>,
+    ) -> anyhow::Result<Vec<BoardJoined>> {
         if assignments.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         self.write_exclusively(async move |mut db| {
             let mut transaction = immediate_transaction(&mut db).await?;
-            for (record, rights) in assignments {
+            let mut joined = Vec::new();
+            for StartedAssignment {
+                record,
+                tool_rights,
+                board,
+            } in assignments
+            {
                 upsert_assignment_record(&mut transaction, &record).await?;
-                replace_tool_rights(&mut transaction, &record.handle, &rights).await?;
+                replace_tool_rights(&mut transaction, &record.handle, &tool_rights).await?;
+                if let Some(board) = board {
+                    let (session_id, handle) = (&record.session_id, &record.handle);
+                    joined.extend(join_board(&mut transaction, session_id, handle, &board).await?);
+                }
             }
             transaction.commit().await?;
-            Ok(())
+            Ok(joined)
         })
         .await
     }

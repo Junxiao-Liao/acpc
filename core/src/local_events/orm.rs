@@ -215,6 +215,47 @@ pub(crate) struct SubagentToolRightRow {
 }
 
 #[derive(Debug, Model)]
+#[table = "boards"]
+pub(crate) struct BoardRow {
+    #[key]
+    pub(crate) board_id: String,
+    pub(crate) session_id: String,
+    pub(crate) name: String,
+    pub(crate) lead_read_up_to: i64,
+    pub(crate) created_at_ms: i64,
+}
+
+#[derive(Debug, Model)]
+#[table = "board_members"]
+pub(crate) struct BoardMemberRow {
+    #[key]
+    pub(crate) handle: String,
+    pub(crate) board_id: String,
+    pub(crate) read_up_to: i64,
+}
+
+#[derive(Debug, Model)]
+#[table = "board_posts"]
+#[key(board_id, number)]
+pub(crate) struct BoardPostRow {
+    pub(crate) board_id: String,
+    pub(crate) number: i64,
+    pub(crate) author: String,
+    pub(crate) text: String,
+    pub(crate) posted_at_ms: i64,
+}
+
+#[derive(Debug, Model)]
+#[table = "board_post_recipients"]
+#[key(board_id, number, member)]
+pub(crate) struct BoardPostRecipientRow {
+    pub(crate) board_id: String,
+    pub(crate) number: i64,
+    pub(crate) member: String,
+    pub(crate) pushed: bool,
+}
+
+#[derive(Debug, Model)]
 #[table = "additional_directories"]
 pub(crate) struct AdditionalDirectoryRow {
     #[key]
@@ -325,6 +366,10 @@ pub(crate) fn register(set: &mut toasty::ModelSet) {
     LocalSettingsRow::register(set);
     SubagentAssignmentRow::register(set);
     SubagentToolRightRow::register(set);
+    BoardRow::register(set);
+    BoardMemberRow::register(set);
+    BoardPostRow::register(set);
+    BoardPostRecipientRow::register(set);
     AdditionalDirectoryRow::register(set);
     FusionProfileRow::register(set);
     FusionProfileCandidateRow::register(set);

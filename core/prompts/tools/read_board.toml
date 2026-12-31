@@ -1,0 +1,6 @@
+[tool]
+name = "read_board"
+description = "List the members and the posts since you last read."
+
+[params.after]
+description = "Only posts after this number, also those already read."

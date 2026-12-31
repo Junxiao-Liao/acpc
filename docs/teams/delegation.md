@@ -13,7 +13,7 @@ Set it in `/tiers` under `Delegation`, or with `--delegation-policy optional` or
 
 ## Tasks at the same time
 
-The lead can start several tasks at once and goes on working while they run. It receives each report when it is ready. A worker can also ask the lead a question.
+The lead can start several tasks at once and goes on working while they run. It receives each report when it is ready. A worker can also ask the lead a question. Workers on a [board](boards.md) can write to each other.
 
 ## Time limit
 

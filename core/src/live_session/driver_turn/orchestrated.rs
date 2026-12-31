@@ -23,7 +23,7 @@ pub(super) async fn execute_orchestrated_turn(
         old.shutdown().await;
     }
     if orch_session.is_none() {
-        *orch_session = Some(OrchestrationSession::default());
+        *orch_session = Some(OrchestrationSession::with_boards(input.boards.clone()));
     }
     *last_orch = Some(plan.active.clone());
     let Some(orchestration) = orch_session.as_mut() else {
@@ -56,7 +56,7 @@ pub(super) async fn execute_orchestrated_turn(
                 logical_session_id: input.logical_session_id,
                 broker: input.broker.clone(),
                 cancellation: prompt_cancellation.clone(),
-                added_text: Some(Arc::clone(&added_text)),
+                added_text: Arc::clone(&added_text),
                 steering: steering_supported.then_some(&mut steering_state),
             },
             async move |update| follow_lead_update(&shared, &broker, update).await,

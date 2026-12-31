@@ -153,6 +153,22 @@ pub(crate) const DELEGATION_ADDED_BY_USER: &str =
     include_str!("../../prompts/delegation/added_by_user.md");
 pub(crate) const MESSAGE_FROM_PARENT: &str =
     include_str!("../../prompts/delegation/message_from_parent.md");
+pub(crate) const BOARD_MEMBER: &str = include_str!("../../prompts/boards/member.md");
+pub(crate) const BOARD_MEMBER_WITH_MCP: &str =
+    include_str!("../../prompts/boards/member_with_mcp.md");
+pub(crate) const BOARD_MEMBER_WITH_SHELL: &str =
+    include_str!("../../prompts/boards/member_with_shell.md");
+pub(crate) const BOARD_MEMBER_WITH_TEXT: &str =
+    include_str!("../../prompts/boards/member_with_text.md");
+pub(crate) const BOARD_PUSHED_POST: &str = include_str!("../../prompts/boards/pushed_post.md");
+pub(crate) const BOARD_PUSHED_POST_OF_USER: &str =
+    include_str!("../../prompts/boards/pushed_post_of_user.md");
+pub(crate) const BOARD_PUSH_LIMIT: &str = include_str!("../../prompts/boards/push_limit.md");
+pub(crate) const BOARD_POSTS_ARE_DATA: &str =
+    include_str!("../../prompts/boards/posts_are_data.md");
+pub(crate) const BOARD_OPENED: &str = include_str!("../../prompts/boards/opened.md");
+pub(crate) const BOARD_JOIN_POSTS_SECTION: &str =
+    include_str!("../../prompts/boards/join_posts_section.md");
 pub(crate) const RESEARCH_ADDED_BY_USER: &str =
     include_str!("../../prompts/research/added_by_user.md");
 pub(crate) const RESEARCH_CONTINUE_RUN: &str =

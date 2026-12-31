@@ -11,3 +11,7 @@ pub(super) const WORKER_CONTEXT_COMPACTED: &str = "orchestration.worker_context_
 pub(super) const WORKER_CONTEXT_EXHAUSTED: &str = "orchestration.worker_context_exhausted";
 pub(super) const WORKER_CONTEXT_ROTATED: &str = "orchestration.worker_context_rotated";
 pub(super) const LEAD_CONTEXT_NEARLY_FULL: &str = "orchestration.lead_context_nearly_full";
+pub(crate) const NO_SUCH_BOARD: &str = "orchestration.no_such_board";
+pub(super) const BOARD_POST_TEXT_REFUSED: &str = "orchestration.board_post_text_refused";
+pub(super) const BOARD_NOT_MEMBERS: &str = "orchestration.board_not_members";
+pub(super) const BOARD_POST_FAILED: &str = "orchestration.board_post_failed";

@@ -1,0 +1,1 @@
+Emit one fenced ```acpc-delegate JSON object: `{"action":"post","text":"...","to":["..."]}` (`to` optional) or `{"action":"read_board"}` (`after` optional). The result arrives as the next message; your report must not contain such a block.
