@@ -5,9 +5,9 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use super::strings::{
-    DELEGATE_ACTION_INVALID, DELEGATE_JSON_SHAPE, LABEL_REQUIRES_TASK, MALFORMED_DELEGATE_JSON,
-    MALFORMED_RESEARCH_JSON, MALFORMED_REVIEW_JSON, RESUME_FLAGS_REQUIRE_JSON,
-    SOCKET_NOT_CONFIGURED, TOKEN_NOT_CONFIGURED, USAGE,
+    BOARD_GIVEN_TWICE, DELEGATE_ACTION_INVALID, DELEGATE_JSON_SHAPE, LABEL_REQUIRES_TASK,
+    MALFORMED_DELEGATE_JSON, MALFORMED_RESEARCH_JSON, MALFORMED_REVIEW_JSON,
+    RESUME_FLAGS_REQUIRE_JSON, SOCKET_NOT_CONFIGURED, TOKEN_NOT_CONFIGURED, USAGE,
 };
 use crate::orchestration::{WorkerInvocation, invoke_subagent_once};
 
@@ -176,8 +176,7 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
             || arguments.resume_handle.is_some()
             || arguments.timeout_secs.is_some()
             || arguments.allowed_tools.is_some()
-            || arguments.denied_tools.is_some()
-            || arguments.board.is_some())
+            || arguments.denied_tools.is_some())
     {
         bail!(t!(RESUME_FLAGS_REQUIRE_JSON).to_string());
     }
@@ -196,7 +195,7 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
 
 fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     if let Some(raw) = arguments.tasks_json {
-        return delegate_json_arguments(&raw);
+        return with_board(delegate_json_arguments(&raw)?, arguments.board);
     }
     if arguments.use_stdin {
         let mut value = delegate_json_arguments(&read_stdin()?)?;
@@ -208,7 +207,7 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
                 .entry("label".to_owned())
                 .or_insert_with(|| Value::String(label.clone()));
         }
-        return Ok(value);
+        return with_board(value, arguments.board);
     }
     let task = if let Some(task) = arguments.task {
         Some(task)
@@ -245,6 +244,15 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
         }
     }
     Ok(Value::Object(object))
+}
+
+fn with_board(mut value: Value, board: Option<String>) -> anyhow::Result<Value> {
+    if let (Some(board), Value::Object(object)) = (board, &mut value)
+        && object.insert("board".to_owned(), json!(board)).is_some()
+    {
+        bail!(t!(BOARD_GIVEN_TWICE).to_string());
+    }
+    Ok(value)
 }
 
 fn message_invocation(arguments: &MessageArgs) -> anyhow::Result<WorkerInvocation> {

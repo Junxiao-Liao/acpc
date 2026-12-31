@@ -1,9 +1,10 @@
 _version = 1
-"worker_process.resume_flags_require_json" = "candidate, resume, timeout, tool and board flags require direct delegate arguments; use JSON fields instead"
-"worker_process.usage" = "usage: acpc-worker delegate [--task <task>] [--label <slug>] [--candidate <name>] [--resume-handle <handle>] [--timeout-secs <seconds>] [--allowed-tools <a,b>] [--denied-tools <a,b>] [--board <name>]\n       acpc-worker delegate (--tasks-json <json> | --stdin)\n       acpc-worker resolve-review [--stdin] <ticket> [response-json]\n       acpc-worker cancel <handle>\n       acpc-worker post <text> [--to <a,b>]\n       acpc-worker read-board [--after <number>]"
+"worker_process.resume_flags_require_json" = "candidate, resume, timeout and tool flags require direct delegate arguments; use JSON fields instead"
+"worker_process.usage" = "usage: acpc-worker delegate [--task <task>] [--label <slug>] [--candidate <name>] [--resume-handle <handle>] [--timeout-secs <seconds>] [--allowed-tools <a,b>] [--denied-tools <a,b>] [--board <name>]\n       acpc-worker delegate (--tasks-json <json> | --stdin) [--board <name>]\n       acpc-worker resolve-review [--stdin] <ticket> [response-json]\n       acpc-worker cancel <handle>\n       acpc-worker post <text> [--to <a,b>]\n       acpc-worker read-board [--after <number>]"
 "worker_process.token_not_configured" = "ACPC_SUBAGENT_TOKEN is not configured"
 "worker_process.socket_not_configured" = "ACPC_SUBAGENT_SOCK is not configured"
 "worker_process.label_requires_task" = "label is only valid with 'task', not 'tasks'"
+"worker_process.board_given_twice" = "give the board as --board or in the JSON, not both"
 "worker_process.malformed_delegate_json" = "malformed delegate JSON; expected {\"task\":\"inspect the parser\"} or a tasks array"
 "worker_process.delegate_json_shape" = "delegate JSON must be an object or a tasks array"
 "worker_process.delegate_action_invalid" = "delegate stdin JSON action must be 'delegate'"

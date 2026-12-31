@@ -59,6 +59,7 @@ fn delegate_copy() -> anyhow::Result<ToolCopy> {
             "allowed_tools",
             "denied_tools",
             "board",
+            "board_of_task",
         ],
         true,
     )

@@ -32,8 +32,9 @@ const DELEGATE_KEYS: [&str; 9] = [
     "denied_tools",
     "board",
 ];
+const BATCH_KEYS: [&str; 2] = ["tasks", "board"];
 const KEY_OF_OLDER_LEADS: &str = "native_resume";
-const DELEGATION_SHAPE_ERROR: &str = "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch";
+const DELEGATION_SHAPE_ERROR: &str = "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), with no other key than 'board' beside it";
 const FALLBACK_EXAMPLE: &str = "{\"action\":\"delegate\",\"task\":\"inspect the parser\"}";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,12 +179,26 @@ fn parse_delegate(operation: &str, value: &Value) -> Result<DelegationOperation,
     reject_unknown_keys(object, &DELEGATE_KEYS, operation)?;
     let tasks = match object.get("tasks") {
         None => vec![parse_assignment(object, operation)?],
-        Some(_) if object.len() > 1 => {
-            return Err("single-assignment keys are only valid without 'tasks'".to_owned());
+        Some(_) if object.keys().any(|key| !BATCH_KEYS.contains(&key.as_str())) => {
+            return Err("only 'board' is valid beside 'tasks'".to_owned());
         }
-        Some(tasks) => parse_batch(tasks, operation)?,
+        Some(tasks) => {
+            let board = optional_string(object, operation, "board")?;
+            validate_board_name(board.as_deref())?;
+            on_board(parse_batch(tasks, operation)?, board.as_deref())
+        }
     };
     Ok(DelegationOperation::Delegate { tasks })
+}
+
+fn on_board(tasks: Vec<DelegatedTask>, board: Option<&str>) -> Vec<DelegatedTask> {
+    tasks
+        .into_iter()
+        .map(|task| DelegatedTask {
+            board: task.board.or_else(|| board.map(str::to_owned)),
+            ..task
+        })
+        .collect()
 }
 
 fn without_key_of_older_leads(object: &Map<String, Value>) -> Map<String, Value> {

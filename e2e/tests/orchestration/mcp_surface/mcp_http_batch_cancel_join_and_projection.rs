@@ -391,12 +391,12 @@ fn assert_validation_records(lead_rows: &[Value]) {
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_neither",
-        "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch",
+        "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), with no other key than 'board' beside it",
     );
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_both",
-        "single-assignment keys are only valid without 'tasks'",
+        "only 'board' is valid beside 'tasks'",
     );
     assert_rpc_validation(
         lead_rows,
@@ -416,7 +416,7 @@ fn assert_validation_records(lead_rows: &[Value]) {
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_label_with_tasks",
-        "single-assignment keys are only valid without 'tasks'",
+        "only 'board' is valid beside 'tasks'",
     );
     assert_rpc_validation(
         lead_rows,

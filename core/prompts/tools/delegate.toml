@@ -31,3 +31,5 @@ description = "Deny-list (same names or all; only if requested). Kept on resume.
 
 [params.board]
 description = "Short name; assignments that name the same board can post to each other. Use it if the user asks for it or workers need each other's findings."
+[params.board_of_task]
+description = "Another board for this one."

@@ -127,7 +127,7 @@
            "type": "string",
            "minLength": 1,
            "maxLength": 32,
-           "description": "Short name; assignments that name the same board can post to each other. Use it if the user asks for it or workers need each other's findings."
+           "description": "Another board for this one."
           }
          },
          "anyOf": [
@@ -199,12 +199,6 @@
         {
          "required": [
           "denied_tools",
-          "tasks"
-         ]
-        },
-        {
-         "required": [
-          "board",
           "tasks"
          ]
         }
@@ -481,7 +475,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 32,
-          "description": "Short name; assignments that name the same board can post to each other. Use it if the user asks for it or workers need each other's findings."
+          "description": "Another board for this one."
          }
         },
         "anyOf": [
@@ -561,12 +555,6 @@
        {
         "required": [
          "candidate",
-         "tasks"
-        ]
-       },
-       {
-        "required": [
-         "board",
          "tasks"
         ]
        }

@@ -111,6 +111,16 @@ fn assignment_properties(
     .collect()
 }
 
+fn in_a_batch(
+    mut assignment: Map<String, Value>,
+    description_of_board: &str,
+) -> Map<String, Value> {
+    if let Some(board) = assignment.get_mut("board") {
+        board["description"] = json!(description_of_board);
+    }
+    assignment
+}
+
 fn delegate_tool_definition(
     delegate: &ToolCopy,
     candidates: &[TierCandidate],
@@ -131,13 +141,13 @@ fn delegate_tool_definition(
         "allowed_tools",
         "denied_tools",
         "candidate",
-        "board",
     ]
     .into_iter()
     .filter(|name| assignment.contains_key(*name))
     .map(|name| json!({"required":[name,"tasks"]}))
     .collect();
     let mut properties = assignment.clone();
+    let assignment = in_a_batch(assignment, param_description(delegate, "board_of_task"));
     properties.insert(
         "tasks".to_owned(),
         json!({

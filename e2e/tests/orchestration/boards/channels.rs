@@ -29,6 +29,65 @@ async fn on_channel(http: bool, stdio: bool, prompts: Vec<PromptScript>) -> Vec<
     records(&world, "worker")
 }
 
+fn asked_for_a_swarm(tasks: &Value) -> Vec<Step> {
+    let command = |args: Vec<String>, refusal: Option<&str>| {
+        Step::WorkerCommand(WorkerCommandStep {
+            args,
+            expect_success: refusal.is_none(),
+            expect_stderr_contains: refusal.map(str::to_owned),
+            ..WorkerCommandStep::default()
+        })
+    };
+    let delegate = |json: &Value| {
+        [
+            "delegate",
+            "--board",
+            BOARD,
+            "--tasks-json",
+            &json.to_string(),
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    };
+    let named_twice = json!({"tasks":tasks,"board":"other"});
+    vec![
+        command(
+            delegate(&named_twice),
+            Some("give the board as --board or in the JSON, not both"),
+        ),
+        command(delegate(tasks), None),
+        finish(),
+    ]
+}
+
+#[tokio::test]
+async fn a_lead_without_mcp_names_one_board_for_all_tasks() {
+    let tasks = json!([
+        {"label":"alpha","task":"alpha task"},
+        {"label":"beta","task":"beta task"},
+    ]);
+    let block = json!({"action":"delegate","tasks":tasks,"board":BOARD});
+    let in_text = vec![text(format!("```acpc-delegate\n{block}\n```")), finish()];
+    for steps in [asked_for_a_swarm(&tasks), in_text] {
+        let world = AcpcWorld::new();
+        let mut lead = lead(&world, steps);
+        lead.capabilities.mcp_http = false;
+        lead.expect_delegation_env = None;
+        lead.expect_plain_mcp_boundary = true;
+        let done = || vec![script(vec![text("done"), finish()])];
+        let scripts = vec![("alpha", done()), ("beta", done())];
+        let worker = workers(&world, FakeVersion::V1, scripts);
+        run(&world, &lead, &worker, "find the port with a swarm").await;
+        let members = acpc_e2e::db_fixtures::scalar_count(
+            &world.data_dir,
+            "SELECT COUNT(*) FROM board_members JOIN boards USING (board_id) WHERE name = 'facts'",
+        )
+        .await
+        .expect("board members");
+        assert_eq!(members, 2);
+    }
+}
+
 fn offered(rows: &[Value]) -> Vec<&str> {
     rows.iter()
         .find(|row| row["kind"] == "tools")
