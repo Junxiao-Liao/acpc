@@ -4,6 +4,7 @@ pub(crate) mod commands;
 pub(crate) mod composer_commands;
 mod drawn_rows;
 pub(crate) mod editor;
+pub(crate) mod editor_keys;
 pub(crate) mod file_completion;
 mod paste_pills;
 pub(crate) mod submitted_prompt;

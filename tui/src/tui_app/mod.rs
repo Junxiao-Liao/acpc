@@ -24,6 +24,7 @@ pub(crate) use composer::command_line;
 pub(crate) use composer::commands;
 pub(crate) use composer::composer_commands;
 pub(crate) use composer::editor;
+pub(crate) use composer::editor_keys;
 pub(crate) use composer::file_completion;
 pub(crate) use composer::submitted_prompt;
 pub(crate) use composer::text_sanitize;

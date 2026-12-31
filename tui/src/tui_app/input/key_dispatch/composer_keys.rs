@@ -2,6 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::focused_pane_keys::toggle_transcript_focus;
 use crate::tui_app::composer_commands::{dispatch_composer_line, record_prompt_history};
+use crate::tui_app::editor_keys::{change_text, move_cursor};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::research_view::open_lowest_visible_research;
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -10,23 +11,7 @@ pub(super) fn handle_control_key(state: &mut TuiState, key: KeyEvent) -> UiActio
     match key.code {
         KeyCode::Char('o') => state.toggle_transcript_detail(),
         KeyCode::Char('f') => return UiAction::OpenFormOverlay,
-        KeyCode::Left => state.composer.editor.move_word_left(),
-        KeyCode::Right => state.composer.editor.move_word_right(),
-        KeyCode::Home => state.composer.editor.set_cursor(0),
-        KeyCode::End => state.composer.editor.move_document_end(),
-        KeyCode::Backspace | KeyCode::Char('w') => delete_word_back(state),
-        KeyCode::Char('h') => {
-            state.composer.editor.backspace();
-            reset_popup_selections(state);
-        }
-        KeyCode::Delete => delete_word_forward(state),
-        KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::SHIFT) => redo_edit(state),
-        KeyCode::Char('z') => {
-            state.composer.editor.undo();
-            state.composer.slash_selected = 0;
-        }
-        KeyCode::Char('Z' | 'y') => redo_edit(state),
-        _ => {}
+        _ => edit_message(state, key),
     }
     UiAction::None
 }
@@ -39,12 +24,7 @@ pub(super) fn handle_alt_key(
     match key.code {
         KeyCode::Char('t' | 'T') => toggle_transcript_focus(state, metrics),
         KeyCode::Char('w' | 'W') => state.toggle_workers_focus(),
-        KeyCode::Left => state.composer.editor.move_word_left(),
-        KeyCode::Right => state.composer.editor.move_word_right(),
-        KeyCode::Backspace => delete_word_back(state),
-        KeyCode::Delete | KeyCode::Char('d') => delete_word_forward(state),
-        KeyCode::Enter => state.composer.editor.insert_char('\n'),
-        _ => {}
+        _ => edit_message(state, key),
     }
     UiAction::None
 }
@@ -62,49 +42,22 @@ pub(super) fn handle_composer_key(
         KeyCode::PageDown => state.scroll_transcript_by(metrics, 8),
         KeyCode::Home => return move_to_start(state, metrics),
         KeyCode::End => return move_to_end(state),
-        KeyCode::Left => state.composer.editor.move_left(),
-        KeyCode::Right => state.composer.editor.move_right(),
         KeyCode::Up => move_up_or_recall_older_prompt(state, metrics),
         KeyCode::Down => move_down_or_recall_newer_prompt(state, metrics),
-        KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
-            state.composer.editor.insert_char('\n');
+        KeyCode::Enter if !key.modifiers.contains(KeyModifiers::SHIFT) => {
+            return submit_draft(state, metrics);
         }
-        KeyCode::Enter => return submit_draft(state, metrics),
-        KeyCode::Backspace => {
-            state.composer.editor.backspace();
-            reset_popup_selections(state);
-        }
-        KeyCode::Delete => {
-            state.composer.editor.delete();
-            reset_popup_selections(state);
-        }
-        KeyCode::Char(ch) => {
-            state.composer.editor.insert_char(ch);
-            reset_popup_selections(state);
-        }
-        _ => {}
+        _ => edit_message(state, key),
     }
     UiAction::None
 }
 
-fn delete_word_back(state: &mut TuiState) {
-    state.composer.editor.delete_word_back();
-    state.composer.slash_selected = 0;
-}
-
-fn delete_word_forward(state: &mut TuiState) {
-    state.composer.editor.delete_word_forward();
-    state.composer.slash_selected = 0;
-}
-
-fn redo_edit(state: &mut TuiState) {
-    state.composer.editor.redo();
-    state.composer.slash_selected = 0;
-}
-
-fn reset_popup_selections(state: &mut TuiState) {
-    state.composer.slash_selected = 0;
-    state.composer.file_popup_selected = 0;
+fn edit_message(state: &mut TuiState, key: KeyEvent) {
+    let editor = &mut state.composer.editor;
+    if !move_cursor(editor, key) && change_text(editor, key) {
+        state.composer.slash_selected = 0;
+        state.composer.file_popup_selected = 0;
+    }
 }
 
 fn cancel_running_work(state: &mut TuiState) -> UiAction {
