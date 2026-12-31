@@ -211,6 +211,14 @@ export function createUpdateHandlers(
     })
   }
 
+  const onBoard: UpdateHandler = (event, update) => {
+    const board = identifier(update.board)
+    const key = `swarm:${board ?? ''}`
+    if (board === null || list.find('swarm', key) !== undefined) return
+    beforeNewStep(event)
+    list.put(key, event.seq, { kind: 'swarm', board })
+  }
+
   return {
     session_message: onWorkerMessage,
     tool_call: onToolCall,
@@ -228,6 +236,7 @@ export function createUpdateHandlers(
     session_notice: onNotice,
     subagent_update: onWorker,
     research_update: onResearch,
+    board_update: onBoard,
     state_update: beforeNewStep,
   }
 }

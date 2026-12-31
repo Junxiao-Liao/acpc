@@ -6,6 +6,7 @@ type PanelContent =
   | { kind: 'details' }
   | { kind: 'artifact'; artifact: Artifact }
   | { kind: 'worker'; id: string }
+  | { kind: 'board'; name: string }
   | { kind: 'research'; turnId: string }
   | { kind: 'changes' }
 
@@ -22,6 +23,7 @@ export function useConversationPanel(conversationKey: string) {
     [show],
   )
   const openWorker = useCallback((id: string) => show({ kind: 'worker', id }), [show])
+  const openBoard = useCallback((name: string) => show({ kind: 'board', name }), [show])
   const openResearch = useCallback((turnId: string) => show({ kind: 'research', turnId }), [show])
   const openDetails = useCallback(() => show({ kind: 'details' }), [show])
   const toggle = useCallback(
@@ -40,6 +42,7 @@ export function useConversationPanel(conversationKey: string) {
     close,
     openArtifact,
     openWorker,
+    openBoard,
     openResearch,
     openDetails,
     toggleDetails,

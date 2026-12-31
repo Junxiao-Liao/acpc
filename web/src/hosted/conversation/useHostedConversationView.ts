@@ -5,8 +5,9 @@ import { pendingPermissions } from '../../features/decisions/approvals/permissio
 import { pendingForms } from '../../features/decisions/questions/questionFields'
 import { useHosted } from '../auth/store'
 import type { Conversation as Selection } from '../types'
-import { canResearch } from './canResearch'
+import { hostedBoards, postToHostedBoard } from './hostedBoards'
 import { hostedQuestions } from './hostedQuestions'
+import { canResearch, canSwarm } from './offeredTasks'
 import { useConversation } from './state/useConversation'
 import { useHostedControlView } from './useHostedControlView'
 
@@ -16,6 +17,16 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
   const identity = useHosted((state) => state.identity)
   const setIdentity = useHosted((state) => state.setIdentity)
   const conversationKey = draftKey(identity?.name ?? 'hosted', selection.kind, selection.id)
+  const sharesBoards = canSwarm(selection) && selection.offline !== true
+  const { id } = selection
+  const boardSource = useMemo(
+    () => (sharesBoards ? hostedBoards(id) : undefined),
+    [sharesBoards, id],
+  )
+  const postToBoard = useMemo(
+    () => (sharesBoards && !closed ? postToHostedBoard(id) : undefined),
+    [sharesBoards, closed, id],
+  )
   const parts = useConversationParts({
     conversationKey,
     id: selection.id,
@@ -23,6 +34,9 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
     liveEvents,
     everyEvent,
     rows,
+    floor: view.floor,
+    boardSource,
+    postToBoard,
   })
   const [modelControlSignal, setModelControlSignal] = useState(0)
 
@@ -56,6 +70,7 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
     forms,
     questions,
     canResearch: canResearch(selection),
+    canSwarm: canSwarm(selection),
     canSwitch: selection.kind === 'work' && selection.origin === 'local',
     ...parts,
     ...controls,

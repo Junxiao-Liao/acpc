@@ -1,6 +1,7 @@
 import { ADMINISTRATION_STRINGS } from './administration'
 import { AGENT_STRINGS } from './agents'
 import { AUTH_STRINGS } from './auth'
+import { BOARD_STRINGS } from './boards'
 import { CHAT_STRINGS } from './chat'
 import { COMMON_STRINGS } from './common'
 import { ERROR_STRINGS } from './errors'
@@ -20,6 +21,7 @@ export const STRINGS = {
   administration: ADMINISTRATION_STRINGS,
   agents: AGENT_STRINGS,
   auth: AUTH_STRINGS,
+  boards: BOARD_STRINGS,
   chat: CHAT_STRINGS,
   common: COMMON_STRINGS,
   errors: ERROR_STRINGS,

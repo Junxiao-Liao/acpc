@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
 
+import type { BoardSource, PostToBoard } from './boards/boardTypes'
+import { useBoardsOf } from './boards/useBoardsOf'
 import { createSessionChanges } from './changes/sessionChanges'
 import { useConversationPanel } from './panel/useConversationPanel'
 import type { TimelineSnapshot } from './timeline/timeline'
@@ -15,10 +17,15 @@ export function useConversationParts({
   liveEvents,
   everyEvent,
   rows,
-}: Pick<TimelineSnapshot, 'liveEvents' | 'everyEvent' | 'rows'> & {
+  floor,
+  boardSource,
+  postToBoard,
+}: Pick<TimelineSnapshot, 'liveEvents' | 'everyEvent' | 'rows' | 'floor'> & {
   conversationKey: string
   id: string
   ready: boolean
+  boardSource?: BoardSource
+  postToBoard?: PostToBoard
 }) {
   const [draft, setDraft] = useDraft(conversationKey)
   const panel = useConversationPanel(conversationKey)
@@ -28,6 +35,15 @@ export function useConversationParts({
   const [changesIn] = useState(createSessionChanges)
   const changes = useMemo(() => changesIn(everyEvent), [changesIn, everyEvent])
   const workerRows = useWorkerTreeRows(workers, id)
+
+  const boards = useBoardsOf({
+    conversationKey,
+    events: everyEvent,
+    everythingLoaded: ready && floor <= 1,
+    source: ready ? boardSource : undefined,
+    post: ready ? postToBoard : undefined,
+    leadWorks: turns.active !== null,
+  })
 
   const sendDraft = async (
     given: string | undefined,
@@ -42,5 +58,5 @@ export function useConversationParts({
     return accepted
   }
 
-  return { draft, setDraft, sendDraft, panel, scroll, turns, workers, workerRows, changes }
+  return { draft, setDraft, sendDraft, panel, scroll, turns, workers, workerRows, changes, boards }
 }

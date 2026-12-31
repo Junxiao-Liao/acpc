@@ -117,6 +117,7 @@ export default function Conversation({
     () => ({
       folder: selection.cwd,
       openWorker: panel.openWorker,
+      openBoard: panel.openBoard,
       openResearch: panel.openResearch,
       openReport,
       turn,
@@ -134,6 +135,7 @@ export default function Conversation({
       isCloud,
       working,
       panel.openWorker,
+      panel.openBoard,
       panel.openResearch,
       panel.openArtifact,
       turn,
@@ -182,6 +184,7 @@ export default function Conversation({
             everyEvent={view.everyEvent}
             rows={view.rows}
             changes={hosted.changes}
+            boards={hosted.boards}
             complete={!view.canLoadOlder}
             workers={hosted.workers}
             workerRows={hosted.workerRows}
@@ -210,6 +213,7 @@ export default function Conversation({
         rows={view.rows}
         turns={isCloud ? undefined : turns}
         workers={hosted.workers}
+        boards={hosted.boards}
         afterTranscript={isCloud && <PreviewedReply preview={view.preview} />}
       />
       {asking === 'switch' && (

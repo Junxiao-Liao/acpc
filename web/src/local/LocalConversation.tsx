@@ -68,6 +68,7 @@ export default function LocalConversation({
     () => ({
       folder,
       openWorker: panel.openWorker,
+      openBoard: panel.openBoard,
       openResearch: panel.openResearch,
       openReport,
       turn,
@@ -79,6 +80,7 @@ export default function LocalConversation({
     [
       folder,
       panel.openWorker,
+      panel.openBoard,
       panel.openResearch,
       panel.openArtifact,
       turn,
@@ -131,6 +133,7 @@ export default function LocalConversation({
             everyEvent={view.everyEvent}
             rows={view.rows}
             changes={view.changes}
+            boards={view.boards}
             complete={!view.canLoadOlder}
             workers={view.workers}
             workerRows={view.workerRows}
@@ -153,6 +156,7 @@ export default function LocalConversation({
         rows={view.rows}
         turns={view.turns}
         workers={view.workers}
+        boards={view.boards}
       />
       {view.remote.asking && active && <RemoteControlDialog remote={view.remote} />}
     </>

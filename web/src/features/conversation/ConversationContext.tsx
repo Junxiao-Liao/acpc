@@ -7,6 +7,7 @@ import type { StopTurn } from './useStopTurn'
 export type ConversationActionsValue = {
   folder?: string
   openWorker?: (workerId: string) => void
+  openBoard?: (name: string) => void
   preview?: (artifact: Artifact) => void
   openResearch?: (turnId: string) => void
   openReport?: (turnId: string) => void

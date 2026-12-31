@@ -39,6 +39,9 @@ export function PanelPage({
   menu,
   detail,
   actions,
+  footer,
+  scroll,
+  jump,
   onClose,
   children,
 }: {
@@ -46,10 +49,14 @@ export function PanelPage({
   menu?: ReactNode
   detail?: ReactNode
   actions?: ReactNode
+  footer?: ReactNode
+  scroll?: { areaRef: RefObject<HTMLDivElement | null>; onScroll: () => void }
+  jump?: ReactNode
   onClose: () => void
   children: ReactNode
 }) {
-  const body = useRef<HTMLDivElement>(null)
+  const ownBody = useRef<HTMLDivElement>(null)
+  const body = scroll?.areaRef ?? ownBody
   const covers = useMediaQuery(NO_ROOM_FOR_PANEL)
   return (
     <>
@@ -63,10 +70,22 @@ export function PanelPage({
         {actions}
         <IconButton icon={X} label={STRINGS.common.actions.close} onClick={onClose} />
       </header>
-      <div ref={body} className="relative min-h-0 flex-1 overflow-y-auto">
-        {children}
-        <ReplyToSelection area={body} onReply={covers ? onClose : undefined} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={body}
+          onScroll={scroll?.onScroll}
+          className="relative min-h-0 flex-1 overflow-y-auto"
+        >
+          {children}
+          <ReplyToSelection area={body} onReply={covers ? onClose : undefined} />
+        </div>
+        {jump}
       </div>
+      {footer !== undefined && (
+        <footer className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {footer}
+        </footer>
+      )}
     </>
   )
 }

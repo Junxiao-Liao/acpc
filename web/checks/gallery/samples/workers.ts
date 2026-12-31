@@ -7,7 +7,7 @@ import {
   type SampleStep,
 } from './eventLog'
 
-type Worker = {
+export type SampleWorker = {
   name: string
   harness: string
   model: string
@@ -16,7 +16,7 @@ type Worker = {
   runs?: { command: string; output: string }
 }
 
-const WORKERS: Worker[] = [
+const WORKERS: SampleWorker[] = [
   {
     name: 'parser',
     harness: 'claude',
@@ -69,12 +69,12 @@ const WORKERS: Worker[] = [
   },
 ]
 
-const runStatus = ({ state, runs }: Worker): string =>
+const runStatus = ({ state, runs }: SampleWorker): string =>
   state.state === 'running' ? 'in_progress' : runs === undefined ? 'completed' : 'failed'
 
 const text = (value: string) => [{ type: 'text', text: value }]
 
-function workerSteps(root: string, worker: Worker, index: number): SampleStep[] {
+export function workerSteps(root: string, worker: SampleWorker, index: number): SampleStep[] {
   const id = `worker-${worker.name}`
   const command = worker.runs?.command ?? 'cargo test --test import'
   const scoped = (session: string, update: Record<string, unknown>): SampleStep => ({

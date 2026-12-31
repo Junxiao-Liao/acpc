@@ -72,6 +72,17 @@ export const researchSession = session(
   true,
 )
 
+export const SWARM_SESSION = uuid(21)
+
+export const swarmSession = session(
+  SWARM_SESSION,
+  'Why the import drops rows',
+  'claude',
+  HOUR / 4,
+  true,
+  true,
+)
+
 const level = (value: string, name: string) => ({ value, name })
 const LEVELS = [level('low', 'Low'), level('medium', 'Medium'), level('high', 'High')]
 

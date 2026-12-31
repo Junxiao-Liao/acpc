@@ -3,6 +3,9 @@ import { STRINGS } from '../../../strings'
 import { ARTIFACT_PARTS, ArtifactPane } from '../../artifacts/ArtifactPane'
 import { SidePanel } from '../../frame/SidePanel'
 import { useLoadAhead } from '../../navigation/loadAhead'
+import { BoardPanel } from '../boards/BoardPanel'
+import type { BoardsState } from '../boards/BoardsContext'
+import { boardTitle } from '../boards/boardText'
 import { ChangesPanel } from '../changes/ChangesPanel'
 import type { SessionChanges } from '../changes/sessionChanges'
 import { ResearchPanel } from '../research/ResearchPanel'
@@ -23,6 +26,7 @@ type ConversationPanelProps = {
   everyEvent: readonly SessionEvent[]
   rows: readonly Row[]
   changes: SessionChanges
+  boards: BoardsState
   complete: boolean
   workers: readonly WorkerNode[]
   workerRows: readonly WorkerTreeRow[]
@@ -52,6 +56,23 @@ function shownPanel(props: ConversationPanelProps): { label: string; page: React
             label: STRINGS.research.name,
             page: <ResearchPanel key={content.turnId} research={research} onClose={close} />,
           }
+    }
+    case 'board': {
+      const board = props.boards.boards.find(({ name }) => name === content.name)
+      if (board === undefined) break
+      return {
+        label: boardTitle(board.name),
+        page: (
+          <BoardPanel
+            key={board.name}
+            board={board}
+            workerRows={props.workerRows}
+            onOpenWorker={panel.openWorker}
+            onOpenDetails={panel.openDetails}
+            onClose={close}
+          />
+        ),
+      }
     }
     case 'worker': {
       const worker = workers.find(({ id }) => id === content.id)

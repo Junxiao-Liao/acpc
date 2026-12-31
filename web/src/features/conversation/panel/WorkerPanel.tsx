@@ -3,51 +3,23 @@ import { useMemo } from 'react'
 
 import { Button } from '../../../interface/actions/Button'
 import { Icon } from '../../../interface/Icon'
-import { MenuItem, MenuSeparator } from '../../../interface/overlays/Menu'
 import { joinParts, STRINGS } from '../../../strings'
 import { PanelPage } from '../../frame/SidePanel'
 import { agentInHarness, effortName } from '../../models/agentNames'
+import { BoardRow } from '../boards/BoardRow'
+import { useBoardOfWorker } from '../boards/BoardsContext'
 import { useConversationContext } from '../ConversationContext'
 import { shortPath } from '../steps/callDetails'
 import { createWorkerConversation } from '../timeline/workerConversation'
 import { Transcript } from '../transcript/Transcript'
 import type { SessionEvent } from '../types'
 import type { WorkerNode, WorkerTreeRow } from '../workers'
-import { workerActive, workerAsks, workerStateLabel, workerUsageLabel } from '../workers'
-import { ElapsedState, WorkerMark } from '../workers/WorkerRow'
+import { workerActive, workerAsks, workerUsageLabel } from '../workers'
+import { ElapsedState } from '../workers/WorkerRow'
+import { PanelMenu } from './PanelMenu'
 import { WorkerEnd } from './WorkerEnd'
 
 const TEXT = STRINGS.chat.workerInspector
-
-function WorkerMenu({
-  worker,
-  rows,
-  onOpenWorker,
-  onOpenDetails,
-}: {
-  worker: WorkerNode
-  rows: readonly WorkerTreeRow[]
-  onOpenWorker: (workerId: string) => void
-  onOpenDetails: () => void
-}) {
-  return (
-    <>
-      {rows.map(({ id, worker: other }) => (
-        <MenuItem
-          key={id}
-          leading={<WorkerMark status={other.status} asks={workerAsks(other)} />}
-          current={id === worker.id}
-          detail={workerStateLabel(other)}
-          onSelect={() => onOpenWorker(id)}
-        >
-          {other.title}
-        </MenuItem>
-      ))}
-      <MenuSeparator />
-      <MenuItem onSelect={onOpenDetails}>{STRINGS.chat.details.title}</MenuItem>
-    </>
-  )
-}
 
 export function WorkerPanel({
   rootId,
@@ -72,14 +44,15 @@ export function WorkerPanel({
     [rootId, worker.id],
   )
   const rows = conversation(events)
+  const board = useBoardOfWorker(worker.id)
   const ownFolder =
     worker.cwd === undefined || worker.cwd === folder ? '' : shortPath(worker.cwd, folder)
   return (
     <PanelPage
       title={worker.title}
       menu={
-        <WorkerMenu
-          worker={worker}
+        <PanelMenu
+          current={worker.id}
           rows={workerRows}
           onOpenWorker={onOpenWorker}
           onOpenDetails={onOpenDetails}
@@ -95,6 +68,11 @@ export function WorkerPanel({
           <Button size="small" onClick={onClose}>
             {TEXT.showRequest}
           </Button>
+        </div>
+      )}
+      {board !== undefined && (
+        <div className="border-b border-border p-1.5">
+          <BoardRow board={board} />
         </div>
       )}
       <div className="flex flex-col gap-4 px-4 py-5">

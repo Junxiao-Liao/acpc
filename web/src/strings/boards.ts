@@ -1,0 +1,27 @@
+import { pluralize } from './common'
+
+export const BOARD_STRINGS = {
+  name: 'Swarm',
+  named: (name: string) => `Swarm ${name}`,
+  description: 'Give a task to workers that share a board',
+  placeholder: 'What should the workers do together?',
+  you: 'You',
+  lead: 'Lead',
+  workers: (count: number) => `${count} ${pluralize(count, 'worker')}`,
+  posts: (count: number) => `${count} ${pluralize(count, 'post')}`,
+  context: (tokens: string) => `${tokens} in context`,
+  noPosts: 'No posts yet',
+  postList: 'Posts',
+  latest: 'Jump to the latest post',
+  to: 'to',
+  write: 'Write to the board',
+  everyone: 'Everyone',
+  recipient: (name: string) => `To ${name}`,
+  toEveryone: 'To everyone',
+  whenRead: 'When they read the board',
+  atOnce: 'At once',
+  notWorking: 'Not working now',
+  staysOnBoard: (names: string) => `${names} not working now · the post stays on the board`,
+  tooLong: (kilobytes: string) => `${kilobytes} of 2 KB`,
+  notPosted: 'The post could not be sent.',
+} as const

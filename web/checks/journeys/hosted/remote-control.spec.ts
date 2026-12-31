@@ -100,7 +100,7 @@ test('the sessions page puts what needs an answer first and offline computers la
 }) => {
   await openHostedPage(page, {}, '/#/sessions')
   const rows = page.getByRole('main').getByRole('listitem')
-  await expect(rows).toHaveCount(6)
+  await expect(rows).toHaveCount(7)
   await expect(rows.first()).toContainText('Waiting for you')
   await expect(rows.nth(2)).toContainText('Working')
   await expect(rows.last()).toContainText('Offline')

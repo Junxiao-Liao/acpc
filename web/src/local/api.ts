@@ -1,3 +1,8 @@
+import type {
+  BoardPage,
+  PostedToBoard,
+  StoredBoard,
+} from '../features/conversation/boards/boardTypes'
 import type { ResearchRequest } from '../features/conversation/research/researchTypes'
 import type {
   PermissionDecision,
@@ -167,6 +172,14 @@ export type LocalApi = {
   create: (harness: string) => Promise<Reply<{ id: string }>>
   resume: (id: string) => Promise<Reply<{ id: string; unsent_messages?: string[] }>>
   release: (id: string) => Promise<Reply<null>>
+  boards?: (id: string) => Promise<Reply<StoredBoard[]>>
+  readBoard?: (id: string, board: string, after: number) => Promise<Reply<BoardPage>>
+  postToBoard?: (
+    id: string,
+    board: string,
+    text: string,
+    to: readonly string[],
+  ) => Promise<Reply<PostedToBoard>>
   history: (id: string, before?: number) => Promise<Reply<HistoryPage>>
   events: (id: string, afterSeq: number) => Promise<Reply<SessionEvent[]>>
   attention?: () => Promise<
@@ -222,6 +235,15 @@ export type LocalApi = {
   bridgeDisconnect: (sessionId: string) => Promise<boolean>
   bridgeStatus: (sessionId: string) => Promise<BridgeStatus | null>
   watchBridge: (sessionId: string, onChange: (status: BridgeStatus | null) => void) => () => void
+}
+
+export function hasWorkers(settings: LocalSettings | null): boolean {
+  if (settings === null || !settings.allow_automated_workers || settings.tier_mode === 'solo')
+    return false
+  const { tier_mode, middle_candidates = [], worker_candidates = [] } = settings
+  return (
+    worker_candidates.length > 0 && (tier_mode !== 'three_tier' || middle_candidates.length > 0)
+  )
 }
 
 declare global {

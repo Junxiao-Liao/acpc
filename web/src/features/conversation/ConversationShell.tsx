@@ -2,6 +2,7 @@ import { type ReactNode, useMemo } from 'react'
 
 import { usedKeyboard } from '../../interface/focus'
 import { STRINGS } from '../../strings'
+import { BoardsContext, type BoardsState } from './boards/BoardsContext'
 import { type ConversationActionsValue, ConversationContext } from './ConversationContext'
 import { ConversationFrame, type ConversationFrameProps } from './ConversationFrame'
 import { COMPOSER_AREA_ID } from './composer/Composer'
@@ -28,6 +29,7 @@ type ConversationShellProps = Omit<
   turns?: TurnState
   asking: boolean
   workers: readonly WorkerNode[]
+  boards: BoardsState
   context: ConversationActionsValue
   afterTranscript?: ReactNode
 }
@@ -46,6 +48,7 @@ export function ConversationShell({
   turns,
   asking,
   workers,
+  boards,
   context,
   afterTranscript,
   ...frame
@@ -61,26 +64,30 @@ export function ConversationShell({
   return (
     <ConversationContext value={context}>
       <WorkersContext value={workersById}>
-        <ConversationFrame
-          {...frame}
-          label={STRINGS.chat.conversation.conversation}
-          scroll={scroll}
-          jump={
-            scroll.away ? { label: STRINGS.chat.history.jumpToLatest, go: jumpToLatest } : undefined
-          }
-        >
-          <EarlierMessages history={history} area={scroll.areaRef} text={historyStart} />
-          {loading ? (
-            <LoadingConversation />
-          ) : (
-            <Transcript rows={rows} active={turns !== undefined && turns.active !== null} />
-          )}
-          {afterTranscript}
-          {turns !== undefined && (
-            <TurnStatus turns={turns} asking={asking} stepsRunning={stepsAreRunning(rows)} />
-          )}
-        </ConversationFrame>
-        <ReportOfRoute rows={rows} loading={loading} />
+        <BoardsContext value={boards}>
+          <ConversationFrame
+            {...frame}
+            label={STRINGS.chat.conversation.conversation}
+            scroll={scroll}
+            jump={
+              scroll.away
+                ? { label: STRINGS.chat.history.jumpToLatest, go: jumpToLatest }
+                : undefined
+            }
+          >
+            <EarlierMessages history={history} area={scroll.areaRef} text={historyStart} />
+            {loading ? (
+              <LoadingConversation />
+            ) : (
+              <Transcript rows={rows} active={turns !== undefined && turns.active !== null} />
+            )}
+            {afterTranscript}
+            {turns !== undefined && (
+              <TurnStatus turns={turns} asking={asking} stepsRunning={stepsAreRunning(rows)} />
+            )}
+          </ConversationFrame>
+          <ReportOfRoute rows={rows} loading={loading} />
+        </BoardsContext>
       </WorkersContext>
     </ConversationContext>
   )

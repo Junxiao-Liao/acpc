@@ -25,6 +25,7 @@ import {
 import { approvalConversation, questionConversation, questionForm } from './samples/decisions'
 import type { SampleEvent } from './samples/eventLog'
 import { DEVICE_SIGN_IN, MY_MODELS, SHARED_MODELS, WAITING_SIGN_IN } from './samples/serverModels'
+import { SWARM_POSTS, swarmBoard, swarmConversation } from './samples/swarm'
 import { workerConversation } from './samples/workers'
 
 export type HostedState = {
@@ -45,6 +46,7 @@ const CONVERSATIONS: Record<string, SampleEvent[]> = {
   [WORK_IDS.workers]: workerConversation(WORK_IDS.workers),
   [WORK_IDS.offline]: repairConversation(WORK_IDS.offline),
   [WORK_IDS.question]: questionConversation(WORK_IDS.question, QUESTION_ID),
+  [WORK_IDS.swarm]: swarmConversation(WORK_IDS.swarm),
   [WORK_IDS.changed]: repairConversation(WORK_IDS.changed),
 }
 
@@ -125,6 +127,7 @@ function conversationAnswer(url: URL, state: HostedState): Answer {
       state: [],
       events,
     }),
+    boards: json(url.pathname.endsWith('/posts') ? { posts: SWARM_POSTS } : [swarmBoard]),
     stream: QUIET_STREAM,
     preview: QUIET_STREAM,
     attempt: json(state.attempt),

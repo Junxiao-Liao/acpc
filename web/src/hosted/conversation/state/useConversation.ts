@@ -6,7 +6,7 @@ import type { PermissionDecision } from '../../../features/decisions/approvals/p
 import { STRINGS } from '../../../strings'
 import { useHosted } from '../../auth/store'
 import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls } from '../../types'
-import { canResearch } from '../canResearch'
+import { canResearch } from '../offeredTasks'
 import { useConversationActions } from './actions/useConversationActions'
 import { researchPreviewRows } from './researchPreview'
 import { useConversationStream } from './stream/useConversationStream'

@@ -24,10 +24,13 @@ import {
   SESSION_IDS,
   SESSIONS,
   SETTINGS,
+  SWARM_SESSION,
+  swarmSession,
   TIER_SETUP,
 } from './samples/desktop'
 import type { SampleEvent } from './samples/eventLog'
 import { type ResearchEnding, researchConversation } from './samples/research'
+import { SWARM_POSTS, swarmBoard, swarmConversation } from './samples/swarm'
 import { workerConversation } from './samples/workers'
 
 export const DESKTOP_PAGE = 'http://localhost:4174/desktop-local.html'
@@ -40,6 +43,8 @@ export type DesktopState = {
   noSessions?: boolean
   hostFails?: boolean
   research?: ResearchEnding
+  swarm?: boolean
+  solo?: boolean
   remote?: 'on' | 'reconnecting' | 'refused'
   newServer?: boolean
 }
@@ -65,6 +70,7 @@ const CONVERSATIONS = {
   [SESSION_IDS.failed]: failedConversation(SESSION_IDS.failed),
   [SESSION_IDS.several]: severalApprovals(SESSION_IDS.several),
   [SESSION_IDS.longCode]: longCodeConversation(SESSION_IDS.longCode),
+  [SWARM_SESSION]: swarmConversation(SWARM_SESSION),
   [SESSION_IDS.thinking]: thinkingConversation(SESSION_IDS.thinking),
 }
 
@@ -102,9 +108,14 @@ function shownHarnesses({ noHarness, moreHarnesses }: DesktopState) {
 function samples(state: DesktopState) {
   const research = researchEvents(state)
   const loaded = STILL_RUNNING.includes(state.research) ? BEFORE_RESEARCH : research.length
-  const shown = research.length === 0 ? SESSIONS : [researchSession, ...SESSIONS]
+  const shown = [
+    ...(research.length === 0 ? [] : [researchSession]),
+    ...(state.swarm === true ? [swarmSession] : []),
+    ...SESSIONS,
+  ]
   return {
     live: research.slice(loaded),
+    boards: { [SWARM_SESSION]: { list: [swarmBoard], posts: SWARM_POSTS } },
     hostFails: state.hostFails === true,
     conversations: { ...CONVERSATIONS, [RESEARCH_SESSION]: research.slice(0, loaded) },
     decisions: openDecisions({ ...CONVERSATIONS, [RESEARCH_SESSION]: research }),
@@ -118,7 +129,7 @@ function samples(state: DesktopState) {
     lists: {
       harnesses: shownHarnesses(state),
       registryCatalog: REGISTRY,
-      settings: SETTINGS,
+      settings: state.solo === true ? { ...SETTINGS, tier_mode: 'solo' } : SETTINGS,
       tierSetup: { setup: TIER_SETUP, revision: 'first' },
       sessions: state.noSessions === true ? [] : shown,
       attention: state.noSessions === true ? [] : ATTENTION,
@@ -149,6 +160,9 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
     const known: Record<string, unknown> = {
       history,
       events: () => reply([]),
+      boards: (id: string) => reply(sample.boards[id]?.list ?? []),
+      readBoard: (id: string, _board: string, after: number) =>
+        reply({ posts: (sample.boards[id]?.posts ?? []).filter(({ number }) => number > after) }),
       controls: (id: string) => reply(sample.controls[id] ?? null),
       searchModels: (id: string, query: string) => {
         const models = sample.controls[id]?.models ?? []

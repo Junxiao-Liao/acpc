@@ -2,6 +2,7 @@ import { memo } from 'react'
 
 import { STRINGS } from '../../../strings'
 import { harnessName } from '../../models/agentNames'
+import { SwarmLine } from '../boards/SwarmLine'
 import { ResearchView } from '../research/ResearchView'
 import { StepGroup } from '../steps/StepGroup'
 import type { RowOf } from '../timeline/rows'
@@ -46,6 +47,8 @@ function SingleRow({
       return <AgentMessage text={row.text} growing={growing} />
     case 'worker_message':
       return <WorkerMessage row={row} />
+    case 'swarm':
+      return <SwarmLine name={row.board} />
     case 'plan':
       return <PlanCard row={row} />
     case 'research':

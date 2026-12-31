@@ -95,6 +95,7 @@ export const WORK_IDS = {
   question: uuid('bbbbbbbb', 4),
   offline: uuid('bbbbbbbb', 5),
   changed: uuid('bbbbbbbb', 6),
+  swarm: uuid('bbbbbbbb', 7),
 } as const
 
 export const MODELS = [
@@ -250,6 +251,16 @@ export const WORKS = [
     true,
     5 * HOUR,
     DESK,
+  ),
+  work(
+    WORK_IDS.swarm,
+    'Why the import drops rows',
+    '/home/reader/import',
+    'claude',
+    'local',
+    true,
+    6 * HOUR,
+    { ...LAPTOP, bridge_capabilities: [...CAPABILITIES, 'swarm'] },
   ),
   work(WORK_IDS.question, 'Weekly report', '/srv/work/report', 'claude', 'hosted', true, 4 * HOUR),
   work(

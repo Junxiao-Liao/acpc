@@ -27,7 +27,7 @@ export function DetailsPanel({
         <Facts facts={facts} />
       </div>
       <SessionUsage events={events} logicalId={logicalId} />
-      {workerRows.length > 0 && <WorkerList rows={workerRows} onOpenWorker={onOpenWorker} />}
+      <WorkerList rows={workerRows} onOpenWorker={onOpenWorker} />
     </PanelPage>
   )
 }

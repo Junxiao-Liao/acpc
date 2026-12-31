@@ -20,6 +20,7 @@ export type RowBody =
       text: string
       status: WorkerStatus
     }
+  | { kind: 'swarm'; board: string }
   | { kind: 'research'; research: Research }
   | { kind: 'notice'; text: string }
   | { kind: 'harness'; harness: string }

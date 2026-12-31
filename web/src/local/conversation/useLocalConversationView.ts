@@ -3,6 +3,7 @@ import { useConversationParts } from '../../features/conversation/useConversatio
 import { draftKey } from '../../features/conversation/useDraft'
 import type { Continued } from '../api'
 import { useRemoteControl } from '../remoteControl/useRemoteControl'
+import { localBoards, useLocalBoardPosts } from './localBoards'
 import { localQuestions } from './localQuestions'
 import { useLocalConversationActions } from './useLocalConversationActions'
 import { useLocalConversationControlView } from './useLocalConversationControlView'
@@ -27,7 +28,15 @@ export function useLocalConversationView({
 }: LocalConversationViewOptions) {
   const events = useLocalEvents(id)
   const draftId = draftKey('local', 'session', id)
-  const parts = useConversationParts({ ...events, conversationKey: draftId, id })
+  const boardSource = useMemo(() => localBoards(id), [id])
+  const postToBoard = useLocalBoardPosts({ id, active, onResume })
+  const parts = useConversationParts({
+    ...events,
+    conversationKey: draftId,
+    id,
+    boardSource,
+    postToBoard,
+  })
   const [notice, setNotice] = useState('')
   const [modelControlSignal, setModelControlSignal] = useState(0)
   const decisions = useLocalConversationDecisions(active, id, events.liveEvents)

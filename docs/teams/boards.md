@@ -27,6 +27,12 @@ Above the posts stand the totals of its workers: the tokens in their contexts, n
 | `Page Up`, `Page Down` | Scroll |
 | `Esc` | Back to the workers; a post you have begun stays |
 
+## Read and write posts in the web and desktop app
+
+The line of the swarm in the conversation opens its board, and so does the row above the workers in **Details** or in the details of a member. Write at the bottom and choose there who gets the post at once. In an ended session of the desktop app, a post first continues the session.
+
+With an older `acpc` on the controlled computer, the web app shows only the posts it has received and takes none.
+
 ## What happens to a post
 
 | Post | Reaches |
