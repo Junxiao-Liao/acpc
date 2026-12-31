@@ -299,7 +299,7 @@ jobs:
         working-directory: desktop
         env:
           DEBUG: pw:browser
-        run: xvfb-run --auto-servernum npm run check:desktop
+        run: npm run check:desktop
       - name: Upload pictures and traces of failed checks
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v7
