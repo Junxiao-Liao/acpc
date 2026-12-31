@@ -89,6 +89,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     expect(isolation.acpcLauncher).toBe(true)
     expect(isolation.keys).toEqual([
       'attention',
+      'boards',
       'bridgeConnect',
       'bridgeDisconnect',
       'bridgeStatus',
@@ -108,8 +109,10 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'openOtherFolder',
       'openSessionFolder',
       'pollLogin',
+      'postToBoard',
       'probeHarness',
       'prompt',
+      'readBoard',
       'registryCatalog',
       'release',
       'remoteAccount',
