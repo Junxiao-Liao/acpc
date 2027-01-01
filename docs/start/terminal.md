@@ -2,6 +2,8 @@
 
 The terminal app is one program called `acpc`. It runs on Linux (x64 and ARM), macOS (Apple silicon) and Windows (x64).
 
+On Linux it needs no other libraries and runs on any distribution, old or new; each release is started on Alpine, Debian 11, Ubuntu 20.04 and Rocky Linux 8. Root certificates come from the system, and from the program itself if the system has none; remote control always uses those of the program. Host names are looked up in `/etc/hosts` and over DNS only. Names that need a plugin of the system, such as `.local` names, are not found.
+
 ## Linux and macOS
 
 ```sh

@@ -129,6 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/static-linux-build
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: test
@@ -138,6 +139,9 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo build --workspace --locked
+      - name: Start the programs on other Linux systems
+        if: runner.os == 'Linux' && startsWith(matrix.part, '1/')
+        run: scripts/check_any_linux.sh target/*-unknown-linux-musl/debug/{acpc,acpc-host}
       - run: cargo nextest run --locked --profile ci -p acpc-e2e --partition slice:${{ matrix.part }} --test-threads 8 --no-fail-fast
 
   released-harnesses:
@@ -146,6 +150,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/static-linux-build
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: test
@@ -198,7 +203,7 @@ jobs:
             ' _ "$(id -u)" "$(id -g)" env "PATH=$PATH" "HOME=$HOME" \
               "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
               "ACPC_CODEX_BIN=$vendor/codex-acp" "ACPC_LH_BIN=$RELEASED_LH" \
-              "ACPC_RESOURCE_ACPC=$GITHUB_WORKSPACE/target/release/acpc" \
+              "ACPC_RESOURCE_ACPC=$GITHUB_WORKSPACE/target/x86_64-unknown-linux-musl/release/acpc" \
               "ACPC_RESOURCE_OUTPUT=$RUNNER_TEMP/acpc-resource.json" "$(command -v cargo)" \
               nextest run --offline --locked -p acpc-e2e --test host --run-ignored only \
               -E 'test(sample_released_harness_process_trees)'
@@ -220,6 +225,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/static-linux-build
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: hosted
@@ -253,6 +259,7 @@ jobs:
             desktop/package-lock.json
             web/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/static-linux-build
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: desktop
@@ -264,6 +271,7 @@ jobs:
         run: |
           cargo build --locked -p acpc
           cargo build --locked -p acpc-e2e --bin fake_acp
+          install -D -t target/debug target/*-unknown-linux-musl/debug/{acpc,acpc-host,fake_acp}
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
@@ -412,8 +420,14 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/static-linux-build
       - name: Build release TUI
         run: cargo build --locked --release -p acpc
+      - name: Start the static program on other Linux systems
+        if: runner.os == 'Linux'
+        run: |
+          install -D -t target/release target/*-unknown-linux-musl/release/acpc
+          scripts/check_any_linux.sh target/release/acpc
       - name: Check TUI version
         shell: bash
         env:
@@ -501,9 +515,12 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/static-linux-build
       - name: Build and package host server
         run: |
           cargo build --locked --release -p acpc-host-server
+          install -D -t target/release target/*-unknown-linux-musl/release/acpc-host
+          scripts/check_any_linux.sh target/release/acpc-host
           mkdir -p dist
           tar -czf "dist/acpc-host-${{ matrix.target }}.tar.gz" -C target/release acpc-host
       - uses: actions/download-artifact@v8
@@ -578,8 +595,12 @@ jobs:
         with:
           node-version: '24'
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/static-linux-build
       - name: Build release host sidecar
         run: cargo build --locked --release -p acpc-host-server --no-default-features
+      - name: Take the static Linux sidecar
+        if: runner.os == 'Linux'
+        run: install -D -t target/release target/*-unknown-linux-musl/release/acpc-host
       - name: Build desktop local UI
         working-directory: web
         run: |

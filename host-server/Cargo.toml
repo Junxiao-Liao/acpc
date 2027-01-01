@@ -29,6 +29,9 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 aes-gcm = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }

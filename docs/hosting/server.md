@@ -15,6 +15,8 @@ your computer ── acpc ── remote control ── acpc-host
 
 On a machine with two processors and 2 GB, two chats with each harness were started at once: all six were answered within 45 seconds and more than 1 GB stayed free. The server itself needs about 65 MB. More memory lets more chats run at the same time instead of waiting in line.
 
+The systems named above are for the agents and their Podman. The program `acpc-host` itself needs no other libraries and runs on any Linux, for example for [your own computers only](#only-for-your-own-computers).
+
 ## Set up
 
 ```sh

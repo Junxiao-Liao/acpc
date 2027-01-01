@@ -58,6 +58,10 @@ use uuid::Uuid;
 use crate::strings::cli as cli_strings;
 use crate::termination::termination_requested;
 
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {

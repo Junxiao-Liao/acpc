@@ -1,0 +1,15 @@
+name: Static Linux build
+description: Let cargo build programs that run on any Linux; changes nothing on macOS and Windows
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        target="$(uname -m)-unknown-linux-musl"
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends musl-tools
+        rustup target add "$target"
+        printf '[build]\ntarget = "%s"\n\n[env]\nCC_%s = "musl-gcc"\n' "$target" "${target//-/_}" \
+          > "${CARGO_HOME:-$HOME/.cargo}/config.toml"

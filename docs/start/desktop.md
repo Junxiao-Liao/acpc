@@ -10,6 +10,8 @@ Get the installer for your system from the [latest release](https://github.com/J
 | Windows, x64 | `acpc-desktop-windows-x64-setup.exe` |
 | Linux, x64 | `acpc-desktop-linux-x86_64.AppImage` or `acpc-desktop-linux-amd64.deb` |
 
+The Linux app needs a desktop system with glibc and the libraries of a browser, because it is built with Electron. On other systems, such as Alpine, use the [terminal app](terminal.md).
+
 ## Start page
 
 The app first asks where to work.

@@ -13,7 +13,7 @@ Every release publishes `ghcr.io/junxiao-liao/acpc-host` for amd64 and arm64, wi
 
 ### Build it yourself
 
-The image packages a prebuilt Linux glibc binary and the built web app; no compilation happens inside the container build. Build on Linux for the target architecture, with glibc no newer than 2.41 (the `debian:trixie-slim` runtime):
+The image packages a prebuilt Linux binary and the built web app; no compilation happens inside the container build. The published image holds the static binary of the release. Your own build uses the glibc of your system, which must be no newer than 2.41 (the `debian:trixie-slim` runtime). Build on Linux for the target architecture:
 
 ```sh
 cargo build --release --locked -p acpc-host-server
