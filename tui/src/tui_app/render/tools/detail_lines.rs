@@ -1,3 +1,4 @@
+use acpc_protocol::approval_content::mentions_path_or_shortened;
 use ratatui::style::Style;
 use ratatui::text::Span;
 use rust_i18n::t;
@@ -41,7 +42,7 @@ pub(super) fn change_lines(diffs: &[ToolDiff], heading: &str) -> Vec<DetailLine>
     diffs
         .iter()
         .flat_map(|diff| {
-            let is_named = diffs.len() == 1 && heading.contains(&diff.path);
+            let is_named = diffs.len() == 1 && mentions_path_or_shortened(heading, &diff.path);
             let starts_with_file = diff
                 .lines
                 .first()

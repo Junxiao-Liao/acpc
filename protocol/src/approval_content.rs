@@ -151,6 +151,172 @@ pub fn mentions_path(text: &str, path: &str) -> bool {
         })
 }
 
+pub fn mentions_path_or_shortened(text: &str, path: &str) -> bool {
+    if mentions_path(text, path) {
+        return true;
+    }
+    let normalized = normalize_slashes(path);
+    if !normalized.contains('/') {
+        return false;
+    }
+    let mut candidates = text
+        .split_whitespace()
+        .chain(text.split_once(' ').map(|(_, rest)| rest.trim()));
+    candidates.any(|raw| token_matches_path(trim_wrapping_punctuation(raw), &normalized))
+}
+
+fn normalize_slashes(value: &str) -> String {
+    value.replace('\\', "/")
+}
+
+fn trim_wrapping_punctuation(token: &str) -> &str {
+    let trimmed = token.trim_matches(|ch: char| "`'\"()[],;:!?".contains(ch));
+    if let Some(without_dot) = trimmed.strip_suffix('.')
+        && !without_dot.ends_with(['.', '/'])
+    {
+        return without_dot;
+    }
+    trimmed
+}
+
+fn strip_relative_prefix(path: &str) -> &str {
+    let mut rest = path.strip_prefix("~/").unwrap_or(path);
+    loop {
+        if let Some(next) = rest.strip_prefix("./") {
+            rest = next;
+        } else if let Some(next) = rest.strip_prefix("../") {
+            rest = next;
+        } else {
+            return rest;
+        }
+    }
+}
+
+fn split_ellipsis(token: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = token;
+    loop {
+        let next_unicode = rest.find(CUT_MARK).map(|idx| (idx, CUT_MARK.len_utf8()));
+        let next_ascii = rest.find("...").map(|idx| (idx, 3));
+        let next = match (next_unicode, next_ascii) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (a, b) => a.or(b),
+        };
+        let Some((idx, len)) = next else {
+            parts.push(rest);
+            return parts;
+        };
+        parts.push(&rest[..idx]);
+        rest = &rest[idx + len..];
+    }
+}
+
+fn token_matches_path(token: &str, normalized_path: &str) -> bool {
+    let normalized = normalize_slashes(token);
+    if normalized.is_empty() {
+        return false;
+    }
+    if !normalized.contains(CUT_MARK) && !normalized.contains("...") {
+        let stripped = strip_relative_prefix(&normalized);
+        if stripped.is_empty() || matches!(stripped, "." | "..") {
+            return false;
+        }
+        return normalized_path == stripped || normalized_path.ends_with(&format!("/{stripped}"));
+    }
+    let pieces = split_ellipsis(&normalized);
+    let starts_with_ellipsis = pieces.first().is_some_and(|piece| piece.is_empty());
+    let ends_with_ellipsis = pieces.last().is_some_and(|piece| piece.is_empty());
+    let parts: Vec<&str> = pieces
+        .into_iter()
+        .filter(|piece| !piece.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return false;
+    }
+    let total_chars: usize = parts.iter().map(|part| part.chars().count()).sum();
+    let Some((&first_part, rest_parts)) = parts.split_first() else {
+        return false;
+    };
+    if rest_parts.is_empty() {
+        if starts_with_ellipsis && !ends_with_ellipsis {
+            let trimmed = first_part.strip_prefix('/').unwrap_or(first_part);
+            if first_part.starts_with('/') {
+                return normalized_path.ends_with(first_part);
+            }
+            return normalized_path == trimmed
+                || normalized_path.ends_with(&format!("/{trimmed}"))
+                || (trimmed.chars().count() >= 4 && normalized_path.ends_with(trimmed));
+        }
+        if !starts_with_ellipsis && ends_with_ellipsis {
+            let prefix = strip_relative_prefix(first_part);
+            return !prefix.is_empty()
+                && (prefix.chars().count() >= 4 || prefix.contains('/'))
+                && find_at_boundary(normalized_path, prefix, 0).is_some();
+        }
+        return false;
+    }
+    let first = if starts_with_ellipsis {
+        first_part
+    } else {
+        strip_relative_prefix(first_part)
+    };
+    if first.is_empty() || (total_chars < 4 && !normalized.contains('/')) {
+        return false;
+    }
+    let mut cursor = if starts_with_ellipsis {
+        let Some(pos) = normalized_path.find(first) else {
+            return false;
+        };
+        pos + first.len()
+    } else {
+        let Some(pos) = find_at_boundary(normalized_path, first, 0) else {
+            return false;
+        };
+        pos + first.len()
+    };
+    let mut prev_ended_slash = first.ends_with('/');
+    let (middle, last_part) = if ends_with_ellipsis {
+        (rest_parts, None)
+    } else {
+        let Some((&last, middle)) = rest_parts.split_last() else {
+            return false;
+        };
+        (middle, Some(last))
+    };
+    for &part in middle {
+        let search_from =
+            cursor.saturating_sub(usize::from(prev_ended_slash && part.starts_with('/')));
+        let Some(rel) = normalized_path
+            .get(search_from..)
+            .and_then(|tail| tail.find(part))
+        else {
+            return false;
+        };
+        cursor = search_from + rel + part.len();
+        prev_ended_slash = part.ends_with('/');
+    }
+    let Some(last) = last_part else {
+        return true;
+    };
+    let min_start = cursor.saturating_sub(usize::from(prev_ended_slash && last.starts_with('/')));
+    normalized_path
+        .len()
+        .checked_sub(last.len())
+        .is_some_and(|start| start >= min_start && normalized_path.ends_with(last))
+}
+
+fn find_at_boundary(haystack: &str, needle: &str, from: usize) -> Option<usize> {
+    let mut offset = from;
+    while let Some(rel) = haystack.get(offset..).and_then(|tail| tail.find(needle)) {
+        let pos = offset + rel;
+        if pos == 0 || haystack.get(..pos).is_some_and(|head| head.ends_with('/')) {
+            return Some(pos);
+        }
+        offset = pos + 1;
+    }
+    None
+}
+
 fn names_the_address(heading: &str, arguments: &ApprovalText) -> bool {
     arguments
         .text

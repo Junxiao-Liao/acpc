@@ -256,7 +256,7 @@ impl ComposerEditor {
                         Style::default().fg(text_faint_color()),
                     ),
                 ])],
-                cursor_col: GUTTER_WIDTH as u16,
+                cursor_col: GUTTER_WIDTH.min(width.saturating_sub(1)) as u16,
                 cursor_row: 0,
             };
         }

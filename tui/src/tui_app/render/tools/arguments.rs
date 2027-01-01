@@ -1,4 +1,4 @@
-use acpc_protocol::approval_content::mentions_path;
+use acpc_protocol::approval_content::mentions_path_or_shortened;
 use serde_json::Value;
 
 use super::fields::{COMMAND_KEYS, TARGET_KEYS};
@@ -42,7 +42,7 @@ fn is_shown_elsewhere(heading: &str, call: &ToolCall, name: &str, value: &Value)
         Value::String(text) => {
             let text = text.trim();
             text.is_empty()
-                || mentions_path(heading, text)
+                || mentions_path_or_shortened(heading, text)
                 || (TARGET_KEYS.contains(&name) && heading.contains(text))
         }
         Value::Array(items) => items.is_empty(),

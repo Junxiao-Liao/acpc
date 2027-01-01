@@ -51,7 +51,7 @@ impl DrawnRow {
 }
 
 pub(super) fn drawn_rows(text: &str, width: usize, pills: &PastePills) -> Vec<DrawnRow> {
-    let text_width = width.saturating_sub(GUTTER_WIDTH).max(1);
+    let text_width = width.saturating_sub(GUTTER_WIDTH + 1).max(1);
     let mut rows = Vec::new();
     let mut start = 0;
     for line in text.split('\n') {
@@ -87,13 +87,34 @@ fn wrap_typed_words(text: &str, max_width: usize, pills: &PastePills) -> Vec<Vec
     let mut width = 0usize;
     for ch in text.chars() {
         let cw = pills.width_of(ch);
-        if ch != ' ' && !current.is_empty() && cw > 0 && width + cw > max_width {
-            let word_start = current
-                .iter()
-                .rposition(|character| *character == ' ' || is_pill(*character))
-                .filter(|_| !is_pill(ch))
-                .map_or(current.len(), |boundary| boundary + 1);
-            let word = current.split_off(word_start);
+        let exceeds_non_space = ch != ' ' && width + cw > max_width;
+        let exceeds_trailing_space = ch == ' ' && width + cw > max_width + 1;
+        if !current.is_empty() && cw > 0 && (exceeds_non_space || exceeds_trailing_space) {
+            let break_at = if ch == ' ' || is_pill(ch) {
+                current.len()
+            } else {
+                let word_start = current
+                    .iter()
+                    .rposition(|character| *character == ' ' || is_pill(*character))
+                    .map_or(current.len(), |boundary| boundary + 1);
+                let word_width: usize = current
+                    .get(word_start..)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|character| pills.width_of(*character))
+                    .sum();
+                let only_spaces_before = current
+                    .get(..word_start)
+                    .unwrap_or_default()
+                    .iter()
+                    .all(|c| *c == ' ');
+                if word_width + cw > max_width || only_spaces_before {
+                    current.len()
+                } else {
+                    word_start
+                }
+            };
+            let word = current.split_off(break_at);
             width = word
                 .iter()
                 .map(|character| pills.width_of(*character))

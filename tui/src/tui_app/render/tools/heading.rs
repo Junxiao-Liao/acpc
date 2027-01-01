@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use acpc_protocol::approval_content::mentions_path;
+use acpc_protocol::approval_content::{mentions_path, mentions_path_or_shortened};
 use acpc_protocol::hidden_characters::spell_out_hidden_characters;
 use unicode_width::UnicodeWidthStr;
 
@@ -63,7 +63,8 @@ fn title_with_subject(call: &ToolCall) -> String {
 
 fn names_subject(title: &str, subject: &str) -> bool {
     let file_name = subject.rsplit(['/', '\\']).next().unwrap_or(subject);
-    mentions_path(title, subject) || (file_name != subject && mentions_path(title, file_name))
+    mentions_path_or_shortened(title, subject)
+        || (file_name != subject && mentions_path(title, file_name))
 }
 
 fn first_meaningful_line(script: &str) -> (&str, bool) {

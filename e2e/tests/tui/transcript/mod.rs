@@ -7,3 +7,4 @@ pub mod tables_and_code;
 pub mod tool_cards_and_copy;
 pub mod tool_images;
 pub mod tool_keyboard;
+pub mod tool_path_dedup;
