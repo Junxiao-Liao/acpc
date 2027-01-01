@@ -10,7 +10,6 @@ import type { ResearchRequest } from '../../features/conversation/research/resea
 import { type ActiveTurn, nothingAsked } from '../../features/conversation/timeline/turnState'
 import { useStopTurn } from '../../features/conversation/useStopTurn'
 import { useReportedActivity } from '../../features/frame/useReportedActivity'
-import { Greeting } from '../../features/home/Greeting'
 import { type Agent, harnessName, modelName } from '../../features/models/agentNames'
 import { Icon } from '../../interface/Icon'
 import { STRINGS } from '../../strings'
@@ -57,21 +56,13 @@ const emptyFactsOf = (
   },
 ]
 
-function HeaderDetail({ selection, starting }: { selection: Selection; starting: boolean }) {
-  if (selection.kind !== 'secret' || starting) return null
+function HeaderDetail({ selection }: { selection: Selection }) {
+  if (selection.kind !== 'secret') return null
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
       <Icon icon={GhostIcon} />
       {STRINGS.chat.conversation.notSaved}
     </span>
-  )
-}
-
-function StartGreeting({ temporary }: { temporary: boolean }) {
-  return temporary ? (
-    <Greeting title={STRINGS.home.temporaryGreeting} note={STRINGS.chat.conversation.notSaved} />
-  ) : (
-    <Greeting title={STRINGS.home.greeting} />
   )
 }
 
@@ -198,16 +189,18 @@ function ConversationScreen({
     model: hosted.currentModel?.id ?? s.emptyModel,
     givenName: hosted.currentModel?.name ?? s.emptyModelName,
   })
-  const empty = {
-    title: selection.title,
-    facts: emptyFactsOf(s.harness, s.emptyModel, s.emptyModelName),
-    onChooseModel: s.context.changeModel,
-  }
+  const empty = s.starting
+    ? {
+        title: selection.title,
+        facts: emptyFactsOf(s.harness, s.emptyModel, s.emptyModelName),
+        onChooseModel: view.closed ? undefined : s.context.changeModel,
+      }
+    : undefined
   return (
     <>
       <ConversationShell
         title={selection.title}
-        detail={<HeaderDetail selection={selection} starting={s.starting} />}
+        detail={<HeaderDetail selection={selection} />}
         place={placeOf(selection)}
         menu={
           <ConversationMenu
@@ -233,7 +226,6 @@ function ConversationScreen({
             changes={hosted.changes}
           />
         }
-        intro={s.starting ? <StartGreeting temporary={selection.kind === 'secret'} /> : undefined}
         empty={empty}
         context={s.context}
         scroll={hosted.scroll}
@@ -277,7 +269,9 @@ function ConversationScreen({
         turns={s.isCloud ? undefined : turns}
         workers={hosted.workers}
         boards={hosted.boards}
-        afterTranscript={s.isCloud ? <PreviewedReply preview={view.preview} /> : undefined}
+        afterTranscript={
+          s.isCloud && view.preview !== null ? <PreviewedReply preview={view.preview} /> : undefined
+        }
       />
       {s.asking === 'switch' && (
         <SwitchHarnessDialog onSwitch={view.switchHarness} onClose={() => s.setAsking(null)} />

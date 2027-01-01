@@ -9,7 +9,7 @@ import { COMPOSER_AREA_ID } from './composer/Composer'
 import { LoadingConversation } from './LoadingConversation'
 import { ReportOfRoute } from './research/report/ReportOfRoute'
 import type { Row } from './timeline/rows'
-import type { TurnState } from './timeline/turnState'
+import { nothingAsked, type TurnState } from './timeline/turnState'
 import { type ConversationHistory, EarlierMessages } from './transcript/EarlierMessages'
 import { EmptyConversation } from './transcript/EmptyConversation'
 import { Transcript } from './transcript/Transcript'
@@ -70,7 +70,14 @@ export function ConversationShell({
     scroll.follow()
     if (usedKeyboard()) document.getElementById(COMPOSER_AREA_ID)?.focus({ preventScroll: true })
   }
-  const showEmpty = !loading && rows.length === 0 && !history.canLoadOlder && empty !== undefined
+  const showEmpty =
+    !loading &&
+    rows.length === 0 &&
+    !history.canLoadOlder &&
+    historyStart === undefined &&
+    (turns === undefined || nothingAsked(turns)) &&
+    !afterTranscript &&
+    empty !== undefined
   return (
     <ConversationContext value={context}>
       <WorkersContext value={workersById}>

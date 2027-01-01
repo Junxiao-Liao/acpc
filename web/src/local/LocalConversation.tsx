@@ -9,7 +9,6 @@ import type { ResearchRequest } from '../features/conversation/research/research
 import { nothingAsked } from '../features/conversation/timeline/turnState'
 import { useStopTurn } from '../features/conversation/useStopTurn'
 import { useReportedActivity } from '../features/frame/useReportedActivity'
-import { Greeting } from '../features/home/Greeting'
 import { harnessName, modelName } from '../features/models/agentNames'
 import { routeAddress } from '../features/navigation/routes'
 import { STRINGS } from '../strings'
@@ -129,12 +128,15 @@ function LocalBody({ props, view }: { props: Props; view: View }) {
             />
           </>
         }
-        intro={starting ? <Greeting title={STRINGS.home.greeting} /> : undefined}
-        empty={{
-          title,
-          facts: localEmptyFacts(harness, model, givenName),
-          onChooseModel: active ? view.openModelControl : undefined,
-        }}
+        empty={
+          starting
+            ? {
+                title,
+                facts: localEmptyFacts(harness, model, givenName),
+                onChooseModel: active ? view.openModelControl : undefined,
+              }
+            : undefined
+        }
         context={context}
         scroll={view.scroll}
         history={view}
