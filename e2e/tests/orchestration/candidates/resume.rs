@@ -46,7 +46,7 @@ async fn failed_then_resumed(
     lead.prompts = vec![
         script(vec![
             delegate(
-                json!({"label":"helper","task":"hard work","candidate":LARGE}),
+                json!({"tasks":[{"label":"helper","task":"hard work","candidate":LARGE}]}),
                 "first",
             ),
             finish(),
@@ -60,7 +60,7 @@ async fn failed_then_resumed(
                 path: gate.clone(),
                 content: "open".into(),
             },
-            delegate(resume, "resumed"),
+            delegate(json!({"tasks":[resume]}), "resumed"),
             finish(),
         ]),
         join_and_finish(),
@@ -128,7 +128,10 @@ async fn a_resumed_middle_agent_learns_who_did_the_work_and_how_long_it_took() -
     let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"middle","task":"split the work"}), "first"),
+            delegate(
+                json!({"tasks":[{"label":"middle","task":"split the work"}]}),
+                "first",
+            ),
             finish(),
         ]),
         script(vec![
@@ -137,7 +140,7 @@ async fn a_resumed_middle_agent_learns_who_did_the_work_and_how_long_it_took() -
                 save_as: "handle".into(),
             }),
             delegate(
-                json!({"task":"go on","resume_handle":"{{var:handle}}"}),
+                json!({"tasks":[{"task":"go on","resume_handle":"{{var:handle}}"}]}),
                 "resumed",
             ),
             finish(),
@@ -206,7 +209,7 @@ fn resumable_lead(world: &AcpcWorld, prompts: Vec<PromptScript>) -> (PathBuf, Pa
 
 async fn failed_large_worker(world: &AcpcWorld, gate: &str) -> anyhow::Result<(String, String)> {
     let start = delegate(
-        json!({"label":"helper","task":"hard work","candidate":LARGE}),
+        json!({"tasks":[{"label":"helper","task":"hard work","candidate":LARGE}]}),
         "first",
     );
     let (_, lead_records) = resumable_lead(
@@ -258,8 +261,8 @@ async fn a_worker_never_silently_resumes_on_a_candidate_that_did_not_run_it() ->
         &world,
         &session,
         vec![
-            refused_delegate(resume, "refused"),
-            delegate(resume_on_other, "resumed"),
+            refused_delegate(json!({"tasks":[resume]}), "refused"),
+            delegate(json!({"tasks":[resume_on_other]}), "resumed"),
             finish(),
         ],
     )
@@ -291,7 +294,7 @@ async fn a_worker_stored_without_its_candidate_resumes_where_it_ran() -> anyhow:
         &world,
         &session,
         vec![
-            delegate(json!({"resume_handle":handle}), "resumed"),
+            delegate(json!({"tasks":[{"resume_handle":handle}]}), "resumed"),
             finish(),
         ],
     )

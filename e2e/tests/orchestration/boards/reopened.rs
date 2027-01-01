@@ -14,7 +14,10 @@ async fn a_reopened_session_keeps_its_board_and_deleting_it_removes_everything()
     let world = AcpcWorld::new();
     let mut lead = lead(
         &world,
-        vec![call("delegate", member("alpha"), "delegated"), finish()],
+        vec![
+            call("delegate", json!({"tasks":[member("alpha")]}), "delegated"),
+            finish(),
+        ],
     );
     lead.capabilities.load = true;
     lead.attach = Some(AttachScript {
@@ -46,12 +49,12 @@ async fn a_reopened_session_keeps_its_board_and_deleting_it_removes_everything()
         script(vec![
             refused(
                 "delegate",
-                json!({"task":"alpha again","resume_handle":"alpha","board":"other"}),
+                json!({"tasks":[{"task":"alpha again","resume_handle":"alpha","board":"other"}]}),
                 "other_board",
             ),
             call(
                 "delegate",
-                json!({"task":"alpha again","resume_handle":"alpha"}),
+                json!({"tasks":[{"task":"alpha again","resume_handle":"alpha"}]}),
                 "resumed",
             ),
             finish(),

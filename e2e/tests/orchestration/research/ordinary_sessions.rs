@@ -30,7 +30,7 @@ impl Channel {
         match self {
             Self::Http | Self::Stdio => Step::McpCall(McpCallStep {
                 tool: "delegate".into(),
-                arguments: json!({"task":task}),
+                arguments: json!({"tasks":[{"task":task}]}),
                 ..McpCallStep::default()
             }),
             Self::Shell => Step::WorkerCommand(WorkerCommandStep {
@@ -149,7 +149,10 @@ async fn required_delegation_to_several_candidates() -> anyhow::Result<Value> {
     let mut lead = delegating(&world, "lead", Channel::Http, "");
     let mut steps = Channel::Http.look();
     steps.extend([
-        delegate(json!({"task":"worker task","candidate":OTHER}), "delegate"),
+        delegate(
+            json!({"tasks":[{"task":"worker task","candidate":OTHER}]}),
+            "delegate",
+        ),
         finish(),
     ]);
     lead.prompts[0] = script(steps);

@@ -21,21 +21,13 @@ const ASSIGNMENT_KEYS: [&str; 8] = [
     "denied_tools",
     "board",
 ];
-const DELEGATE_KEYS: [&str; 9] = [
-    "label",
-    "task",
-    "tasks",
-    "candidate",
-    "resume_handle",
-    "timeout_secs",
-    "allowed_tools",
-    "denied_tools",
-    "board",
-];
-const BATCH_KEYS: [&str; 2] = ["tasks", "board"];
+const DELEGATE_KEYS: [&str; 2] = ["tasks", "board"];
 const KEY_OF_OLDER_LEADS: &str = "native_resume";
-const DELEGATION_SHAPE_ERROR: &str = "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), with no other key than 'board' beside it";
-const FALLBACK_EXAMPLE: &str = "{\"action\":\"delegate\",\"task\":\"inspect the parser\"}";
+const DELEGATION_SHAPE_ERROR: &str =
+    "provide 'tasks' (non-empty array of assignments), with no other key than 'board' beside it";
+const ASSIGNMENT_SHAPE_ERROR: &str = "each assignment requires 'task' and/or 'resume_handle'";
+const FALLBACK_EXAMPLE: &str =
+    "{\"action\":\"delegate\",\"tasks\":[{\"task\":\"inspect the parser\"}]}";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -176,18 +168,24 @@ fn parse_fallback_operation(value: &Value) -> Result<DelegationOperation, String
 
 fn parse_delegate(operation: &str, value: &Value) -> Result<DelegationOperation, String> {
     let object = &without_key_of_older_leads(operation_object(operation, value)?);
+    let legacy: Vec<&str> = object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !DELEGATE_KEYS.contains(key) && ASSIGNMENT_KEYS.contains(key))
+        .collect();
+    if !legacy.is_empty() {
+        return Err(format!(
+            "{operation} takes 'tasks' (array) and optional 'board'; move {} into 'tasks[]'",
+            legacy.join(", ")
+        ));
+    }
     reject_unknown_keys(object, &DELEGATE_KEYS, operation)?;
-    let tasks = match object.get("tasks") {
-        None => vec![parse_assignment(object, operation)?],
-        Some(_) if object.keys().any(|key| !BATCH_KEYS.contains(&key.as_str())) => {
-            return Err("only 'board' is valid beside 'tasks'".to_owned());
-        }
-        Some(tasks) => {
-            let board = optional_string(object, operation, "board")?;
-            validate_board_name(board.as_deref())?;
-            on_board(parse_batch(tasks, operation)?, board.as_deref())
-        }
+    let board = optional_string(object, operation, "board")?;
+    validate_board_name(board.as_deref())?;
+    let Some(tasks) = object.get("tasks") else {
+        return Err(format!("{operation} is missing required key 'tasks'"));
     };
+    let tasks = on_board(parse_batch(tasks, operation)?, board.as_deref());
     Ok(DelegationOperation::Delegate { tasks })
 }
 
@@ -343,7 +341,7 @@ fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {
         ));
     }
     if item.task.is_none() && item.resume_handle.is_none() {
-        return Err(DELEGATION_SHAPE_ERROR.to_owned());
+        return Err(ASSIGNMENT_SHAPE_ERROR.to_owned());
     }
     if let Some(handle) = item.resume_handle.as_deref()
         && !valid_identifier(handle)

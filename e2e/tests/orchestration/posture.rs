@@ -216,7 +216,7 @@ async fn worker_denials_trip_the_root_circuit_breaker() -> anyhow::Result<()> {
         vec![
             Step::McpCall(McpCallStep {
                 tool: "delegate".into(),
-                arguments: json!({"label":"helper","task":"request blocked fixture command"}),
+                arguments: json!({"tasks":[{"label":"helper","task":"request blocked fixture command"}]}),
                 ..McpCallStep::default()
             }),
             finish(),

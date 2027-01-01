@@ -59,7 +59,7 @@ async fn lead_and_worker_run_without_an_approval_mode_of_their_own() {
         script(vec![
             Step::McpCall(McpCallStep {
                 tool: "delegate".into(),
-                arguments: json!({"label":"helper","task":TASK}),
+                arguments: json!({"tasks":[{"label":"helper","task":TASK}]}),
                 ..McpCallStep::default()
             }),
             finish(),
@@ -145,7 +145,7 @@ async fn a_chat_mode_is_not_taken_for_a_mode_that_asks_for_approval() {
     let delegate = |label: &str| {
         Step::McpCall(McpCallStep {
             tool: "delegate".into(),
-            arguments: json!({"label": label, "task": TASK}),
+            arguments: json!({"tasks":[{"label": label, "task": TASK}]}),
             ..McpCallStep::default()
         })
     };

@@ -46,6 +46,12 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
     let tools = tools_row["response"]["result"]["tools"]
         .as_array()
         .expect("tools array");
+    assert_surface_tools(tools);
+    assert_review_response_schema(tools);
+    assert_delegate_schema(tools);
+}
+
+fn assert_surface_tools(tools: &[Value]) {
     assert_eq!(tools.len(), 4, "delegation surface tool count mismatch");
     let mut seen = Vec::new();
     for tool in tools {
@@ -56,6 +62,10 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
             tool["description"].as_str(),
             Some(description.as_str()),
             "tool description mismatch for {name}"
+        );
+        assert!(
+            !description.contains("finished"),
+            "tool {name} description should use 'ended' instead of 'finished': {description}"
         );
         let schema = &tool["inputSchema"];
         if let Err(error) = jsonschema::draft202012::meta::validate(schema) {
@@ -72,6 +82,9 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
             "resolve_subagent_review",
         ]
     );
+}
+
+fn assert_review_response_schema(tools: &[Value]) {
     let review_schema = tools
         .iter()
         .find(|tool| tool["name"].as_str() == Some("resolve_subagent_review"))
@@ -103,22 +116,74 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
             "invalid review response accepted: {invalid}"
         );
     }
-    let delegate_schema = tools
+}
+
+fn assert_delegate_schema(tools: &[Value]) {
+    let delegate_tool = tools
         .iter()
         .find(|tool| tool["name"].as_str() == Some("delegate"))
-        .map(|tool| &tool["inputSchema"])
-        .expect("delegate schema");
-    assert_eq!(
-        delegate_schema["anyOf"],
-        json!([{"required":["task"]},{"required":["resume_handle"]},{"required":["tasks"]}])
+        .expect("delegate tool");
+    let delegate_schema = &delegate_tool["inputSchema"];
+    let delegate_description = delegate_tool["description"]
+        .as_str()
+        .expect("delegate description");
+    assert!(
+        delegate_description.contains("immediately without waiting"),
+        "delegate description should mention async immediate return: {delegate_description}"
     );
+    assert_eq!(delegate_schema["required"], json!(["tasks"]));
+    assert!(delegate_schema.get("anyOf").is_none());
+    assert!(delegate_schema.get("not").is_none());
     assert_eq!(delegate_schema["additionalProperties"], json!(false));
-    let properties = &delegate_schema["properties"];
-    assert_eq!(properties["resume_handle"]["type"], json!("string"));
-    assert_eq!(properties["timeout_secs"]["type"], json!("integer"));
-    assert_eq!(properties["timeout_secs"]["minimum"], json!(0));
+    let properties = delegate_schema["properties"]
+        .as_object()
+        .expect("delegate properties object");
+    for legacy in [
+        "label",
+        "task",
+        "candidate",
+        "resume_handle",
+        "timeout_secs",
+        "allowed_tools",
+        "denied_tools",
+    ] {
+        assert!(
+            !properties.contains_key(legacy),
+            "legacy top-level field '{legacy}' must not remain on delegate schema: {delegate_schema}"
+        );
+    }
+    assert_eq!(properties["tasks"]["minItems"], json!(1));
     assert_eq!(properties["tasks"]["maxItems"], json!(64));
-    let item_properties = &properties["tasks"]["items"]["properties"];
+    let item_schema = &properties["tasks"]["items"];
+    assert_eq!(item_schema["additionalProperties"], json!(false));
+    assert_eq!(
+        item_schema["anyOf"],
+        json!([{"required":["task"]},{"required":["resume_handle"]}])
+    );
+    let item_properties = &item_schema["properties"];
     assert_eq!(item_properties["resume_handle"]["type"], json!("string"));
     assert_eq!(item_properties["timeout_secs"]["type"], json!("integer"));
+    assert_eq!(item_properties["timeout_secs"]["minimum"], json!(0));
+    let delegate_validator =
+        jsonschema::draft202012::new(delegate_schema).expect("delegate schema validator");
+    for valid in [
+        json!({"tasks":[{"task":"do work"}]}),
+        json!({"tasks":[{"resume_handle":"worker-1"}]}),
+    ] {
+        assert!(
+            delegate_validator.is_valid(&valid),
+            "valid delegate call rejected: {valid}"
+        );
+    }
+    for invalid in [
+        json!({}),
+        json!({"task":"do work"}),
+        json!({"tasks":[]}),
+        json!({"tasks":[{"task":"do work"}],"task":"dup"}),
+    ] {
+        assert!(
+            !delegate_validator.is_valid(&invalid),
+            "invalid delegate call accepted: {invalid}"
+        );
+    }
 }

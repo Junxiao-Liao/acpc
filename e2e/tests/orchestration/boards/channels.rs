@@ -14,7 +14,7 @@ async fn on_channel(
     let world = AcpcWorld::new();
     let [told] = signals(&world, ["told"]);
     let delegate_and_post = vec![
-        call("delegate", member("alpha"), "delegated"),
+        call("delegate", json!({"tasks":[member("alpha")]}), "delegated"),
         call(
             "message_subagent",
             json!({"handle":"board:facts","message":"use IPv6"}),

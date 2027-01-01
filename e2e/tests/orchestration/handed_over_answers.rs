@@ -15,7 +15,10 @@ async fn an_answer_is_handed_over_before_the_agent_has_stopped() -> anyhow::Resu
     let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"slow","task":"slow to stop"}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"slow","task":"slow to stop"}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         join_and_finish(),
@@ -76,7 +79,10 @@ async fn output_and_report(
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     let delegation = [
-        delegate(json!({"label":"busy","task":"long work"}), "delegated"),
+        delegate(
+            json!({"tasks":[{"label":"busy","task":"long work"}]}),
+            "delegated",
+        ),
         finish(),
     ];
     lead.prompts = vec![

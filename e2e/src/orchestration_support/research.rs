@@ -194,7 +194,7 @@ pub fn publish_in_vain(body: &str) -> Step {
 }
 
 pub fn delegate(task: &str) -> Step {
-    call("delegate", json!({"task":task}), "delegate")
+    call("delegate", json!({"tasks":[{"task":task}]}), "delegate")
 }
 
 pub fn research_lead(scenario: &mut Scenario, scripts: Vec<PromptScript>) {

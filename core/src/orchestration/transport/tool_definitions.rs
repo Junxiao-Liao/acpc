@@ -133,20 +133,10 @@ fn delegate_tool_definition(
         json!({"required":["task","candidate"]})
     };
     let resumed_assignment = json!({"required":["resume_handle"]});
-    let not_in_a_batch: Vec<Value> = [
-        "task",
-        "label",
-        "resume_handle",
-        "timeout_secs",
-        "allowed_tools",
-        "denied_tools",
-        "candidate",
-    ]
-    .into_iter()
-    .filter(|name| assignment.contains_key(*name))
-    .map(|name| json!({"required":[name,"tasks"]}))
-    .collect();
-    let mut properties = assignment.clone();
+    let mut properties = Map::new();
+    if let Some(board) = assignment.get("board") {
+        properties.insert("board".to_owned(), board.clone());
+    }
     let assignment = in_a_batch(assignment, param_description(delegate, "board_of_task"));
     properties.insert(
         "tasks".to_owned(),
@@ -169,8 +159,7 @@ fn delegate_tool_definition(
         "inputSchema":{
             "type":"object",
             "properties":properties,
-            "anyOf":[new_assignment,resumed_assignment,{"required":["tasks"]}],
-            "not":{"anyOf":not_in_a_batch},
+            "required":["tasks"],
             "additionalProperties":false
         }
     })

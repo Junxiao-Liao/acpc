@@ -20,7 +20,10 @@ async fn each_tier_chooses_only_among_the_agents_directly_below_it() -> anyhow::
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"middle","task":"split the work"}), "lead"),
+            delegate(
+                json!({"tasks":[{"label":"middle","task":"split the work"}]}),
+                "lead",
+            ),
             finish(),
         ]),
         join_and_finish(),
@@ -30,7 +33,7 @@ async fn each_tier_chooses_only_among_the_agents_directly_below_it() -> anyhow::
     middle.prompts = vec![
         script(vec![
             delegate(
-                json!({"label":"alpha","task":"alpha task","candidate":LARGE}),
+                json!({"tasks":[{"label":"alpha","task":"alpha task","candidate":LARGE}]}),
                 "middle",
             ),
             finish(),

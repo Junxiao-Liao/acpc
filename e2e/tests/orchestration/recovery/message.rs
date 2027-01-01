@@ -44,7 +44,7 @@ fn running_message_lead_prompts(
             steps: vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"label":"helper","task":"first part"}),
+                    arguments: json!({"tasks":[{"label":"helper","task":"first part"}]}),
                     record_as: Some("delegated".into()),
                     ..McpCallStep::default()
                 }),
@@ -100,7 +100,7 @@ fn continue_finished_lead_prompts() -> Vec<PromptScript> {
             steps: vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"label":"helper","task":"first pass"}),
+                    arguments: json!({"tasks":[{"label":"helper","task":"first pass"}]}),
                     record_as: Some("delegated".into()),
                     ..McpCallStep::default()
                 }),

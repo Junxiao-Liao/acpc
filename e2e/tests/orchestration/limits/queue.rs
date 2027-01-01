@@ -72,7 +72,7 @@ async fn agents_over_a_harness_or_model_limit_wait_for_a_free_slot() -> anyhow::
             ]),
             "batch",
         ),
-        refused_delegate(json!({"task":"which one?"}), "refused"),
+        refused_delegate(json!({"tasks":[{"task":"which one?"}]}), "refused"),
     ];
     steps.extend(release(
         &gate,

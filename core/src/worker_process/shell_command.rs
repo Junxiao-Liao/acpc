@@ -232,9 +232,6 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     if let Some(timeout) = arguments.timeout_secs {
         object.insert("timeout_secs".to_owned(), json!(timeout));
     }
-    if let Some(board) = arguments.board {
-        object.insert("board".to_owned(), Value::String(board));
-    }
     for (name, tools) in [
         ("allowed_tools", arguments.allowed_tools),
         ("denied_tools", arguments.denied_tools),
@@ -243,7 +240,15 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
             object.insert(name.to_owned(), json!(tools));
         }
     }
-    Ok(Value::Object(object))
+    let mut wrapper = serde_json::Map::new();
+    if let Some(board) = arguments.board {
+        wrapper.insert("board".to_owned(), Value::String(board));
+    }
+    wrapper.insert(
+        "tasks".to_owned(),
+        Value::Array(vec![Value::Object(object)]),
+    );
+    Ok(Value::Object(wrapper))
 }
 
 fn with_board(mut value: Value, board: Option<String>) -> anyhow::Result<Value> {

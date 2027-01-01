@@ -69,10 +69,13 @@ async fn a_single_candidate_needs_no_choice() -> anyhow::Result<()> {
         script(vec![
             surface_request("tools/list", "tools"),
             refused_delegate(
-                json!({"label":"alpha","task":"alpha task","candidate":SMALL}),
+                json!({"tasks":[{"label":"alpha","task":"alpha task","candidate":SMALL}]}),
                 "unknown",
             ),
-            delegate(json!({"label":"alpha","task":"alpha task"}), "alpha"),
+            delegate(
+                json!({"tasks":[{"label":"alpha","task":"alpha task"}]}),
+                "alpha",
+            ),
             finish(),
         ]),
         join_and_finish(),

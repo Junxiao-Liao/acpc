@@ -88,7 +88,7 @@ async fn a_board_beside_the_tasks_holds_for_all_that_name_no_other() -> anyhow::
         ),
         (
             json!({"tasks":both(),"board":BOARD,"timeout_secs":5}),
-            "only 'board' is valid beside 'tasks'",
+            "move timeout_secs into 'tasks[]'",
         ),
     ];
     let mut first: Vec<_> = wrong
@@ -152,7 +152,14 @@ async fn boards_of(
 #[tokio::test]
 async fn a_later_request_continues_the_swarm_on_its_board() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let first = vec![call("delegate", assignment("alpha"), "delegated"), finish()];
+    let first = vec![
+        call(
+            "delegate",
+            json!({"tasks":[assignment("alpha")]}),
+            "delegated",
+        ),
+        finish(),
+    ];
     let mut lead = lead(&world, first);
     let mut worker = workers(&world, FakeVersion::V1, vec![quick("alpha")]);
     for scenario in [&mut lead, &mut worker] {
@@ -225,7 +232,7 @@ async fn helpers_of_a_member_join_its_board_and_only_the_lead_names_one() -> any
     let first = vec![
         call(
             "delegate",
-            json!({"label":"middle","task":"middle task","board":BOARD}),
+            json!({"tasks":[{"label":"middle","task":"middle task","board":BOARD}]}),
             "delegated",
         ),
         finish(),
@@ -234,8 +241,16 @@ async fn helpers_of_a_member_join_its_board_and_only_the_lead_names_one() -> any
         orchestration_capability_scenario(&world, "middle", FakeVersion::V1, true, true, false);
     middle.prompts = vec![
         script(vec![
-            refused("delegate", member("alpha"), "names_a_board"),
-            call("delegate", assignment("alpha"), "delegated"),
+            refused(
+                "delegate",
+                json!({"tasks":[member("alpha")]}),
+                "names_a_board",
+            ),
+            call(
+                "delegate",
+                json!({"tasks":[assignment("alpha")]}),
+                "delegated",
+            ),
             finish(),
         ]),
         script(vec![text("middle is done"), finish()]),

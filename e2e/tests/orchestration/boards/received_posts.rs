@@ -61,7 +61,7 @@ async fn read_after_a_cancelled_run(steering: Steering) -> Vec<Value> {
         script(vec![
             call(
                 "delegate",
-                json!({"task":"go on","resume_handle":"beta"}),
+                json!({"tasks":[{"task":"go on","resume_handle":"beta"}]}),
                 "resumed",
             ),
             finish(),
@@ -230,7 +230,7 @@ async fn a_post_that_waited_when_acpc_was_killed_is_unread_afterwards() -> anyho
     lead.prompts[0] = script(vec![
         call(
             "delegate",
-            json!({"task":"go on","resume_handle":"beta"}),
+            json!({"tasks":[{"task":"go on","resume_handle":"beta"}]}),
             "resumed",
         ),
         finish(),

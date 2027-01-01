@@ -44,7 +44,10 @@ async fn wait_event(
 async fn the_host_reads_boards_and_takes_posts_of_the_user() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let [started, posted] = signals(&world, ["started", "posted"]);
-    let first = vec![call("delegate", member("alpha"), "delegated"), finish()];
+    let first = vec![
+        call("delegate", json!({"tasks":[member("alpha")]}), "delegated"),
+        finish(),
+    ];
     let alpha = script(vec![
         call("post", json!({"text":"port is 4000"}), "posted"),
         mark(&started),

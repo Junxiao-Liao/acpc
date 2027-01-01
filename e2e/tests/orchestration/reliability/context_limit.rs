@@ -64,7 +64,10 @@ async fn compact_nearly_full_worker(compaction: Vec<Step>) -> anyhow::Result<()>
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"group","task":"combine"}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"group","task":"combine"}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         join_and_finish(),
@@ -75,7 +78,10 @@ async fn compact_nearly_full_worker(compaction: Vec<Step>) -> anyhow::Result<()>
         vec![json!({"name":"compact","description":"Compact the context"})];
     middle.prompts = vec![
         script(vec![
-            delegate(json!({"label":"helper","task":"inspect"}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"helper","task":"inspect"}]}),
+                "delegated",
+            ),
             usage(90),
             finish(),
         ]),
@@ -123,7 +129,10 @@ async fn worker_stuck_at_full_context_continues_in_a_fresh_session() -> anyhow::
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"reader","task":STUCK_TASK}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"reader","task":STUCK_TASK}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         join_and_finish(),
@@ -164,7 +173,10 @@ async fn worker_that_keeps_filling_its_context_fails_and_resumes_by_handoff() ->
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"reader","task":STUCK_TASK}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"reader","task":STUCK_TASK}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         script(vec![
@@ -180,7 +192,10 @@ async fn worker_that_keeps_filling_its_context_fails_and_resumes_by_handoff() ->
                 kind: "failed".into(),
                 data: json!({"outcome":"{{var:failed}}"}),
             },
-            delegate(json!({"resume_handle":"{{var:handle}}"}), "resumed"),
+            delegate(
+                json!({"tasks":[{"resume_handle":"{{var:handle}}"}]}),
+                "resumed",
+            ),
             finish(),
         ]),
         join_and_finish(),

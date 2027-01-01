@@ -36,7 +36,7 @@ fn start(prompt: &str, usage_step: Step, label: &str, task: &str) -> PromptScrip
             usage_step,
             Step::McpCall(McpCallStep {
                 tool: "delegate".into(),
-                arguments: json!({"label":label,"task":task}),
+                arguments: json!({"tasks":[{"label":label,"task":task}]}),
                 record_as: Some("delegate".into()),
                 ..McpCallStep::default()
             }),

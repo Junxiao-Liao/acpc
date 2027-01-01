@@ -34,7 +34,7 @@ fn failing_worker_lead_prompts() -> Vec<PromptScript> {
             steps: vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"label":"helper","task":"check one fixture"}),
+                    arguments: json!({"tasks":[{"label":"helper","task":"check one fixture"}]}),
                     record_as: Some("delegation".into()),
                     ..McpCallStep::default()
                 }),

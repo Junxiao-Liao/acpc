@@ -113,7 +113,10 @@ async fn an_agent_waits_for_a_passed_up_review_only_until_the_user_answers() -> 
             "asking part".to_owned(),
             vec![
                 script(vec![
-                    delegate(json!({"label":"worker","task":"risky task"}), "delegated"),
+                    delegate(
+                        json!({"tasks":[{"label":"worker","task":"risky task"}]}),
+                        "delegated",
+                    ),
                     finish(),
                 ]),
                 pass_review_up(),

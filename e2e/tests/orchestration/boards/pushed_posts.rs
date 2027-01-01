@@ -41,7 +41,7 @@ fn sharing_workers(world: &AcpcWorld) -> Scripts {
             "not_a_member",
         ),
         refused("post", json!({"text":"hello","to":["alpha"]}), "to_itself"),
-        refused("delegate", json!({"task":"more"}), "delegates"),
+        refused("delegate", json!({"tasks":[{"task":"more"}]}), "delegates"),
         mark(&posted),
         wait(&beta_done),
         Step::Delay {

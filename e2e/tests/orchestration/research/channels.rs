@@ -147,7 +147,7 @@ async fn over_mcp(mcp_http: bool) {
             json!({"questions":[{"text":"x","state":"open"}]}),
             "refused",
         ),
-        refused_call("delegate", json!({"task":"more"}), "refused"),
+        refused_call("delegate", json!({"tasks":[{"task":"more"}]}), "refused"),
         text("Paris [p1]."),
         finish(),
     ]);
@@ -314,7 +314,7 @@ async fn a_harness_without_tools_uses_blocks_in_its_answers() {
             script(vec![
                 block(&json!({"actions":[
                     {"action":"set_plan","questions":[{"text":"Where is it?","state":"open"}]},
-                    {"action":"delegate","task":WORKER_QUESTION},
+                    {"action":"delegate","tasks":[{"task":WORKER_QUESTION}]},
                 ]})),
                 finish(),
             ]),

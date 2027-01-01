@@ -74,13 +74,7 @@ fn action_request(action: &str) -> Map<String, Value> {
 
 fn invocation_request(invocation: &WorkerInvocation) -> anyhow::Result<Map<String, Value>> {
     let (action, arguments) = match invocation {
-        WorkerInvocation::Delegate { tasks } => (
-            "delegate",
-            match tasks.as_slice() {
-                [task] => json!(task),
-                tasks => json!({ "tasks": tasks }),
-            },
-        ),
+        WorkerInvocation::Delegate { tasks } => ("delegate", json!({ "tasks": tasks })),
         WorkerInvocation::Message { handle, message } => {
             ("message", json!({"handle": handle, "message": message}))
         }

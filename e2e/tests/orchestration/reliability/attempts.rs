@@ -69,11 +69,14 @@ async fn run(
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     let mut first = vec![delegate(
-        json!({"label": "helper", "task": TASK, "candidate": seats[0]}),
+        json!({"tasks":[{"label": "helper", "task": TASK, "candidate": seats[0]}]}),
         "first",
     )];
     if seats.len() == 1 {
-        first = vec![delegate(json!({"label": "helper", "task": TASK}), "first")];
+        first = vec![delegate(
+            json!({"tasks":[{"label": "helper", "task": TASK}]}),
+            "first",
+        )];
     }
     first.extend(after_delegation);
     first.push(finish());

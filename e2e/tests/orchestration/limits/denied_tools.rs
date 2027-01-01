@@ -66,14 +66,14 @@ async fn a_denied_tool_is_refused_even_when_the_user_allowed_it() {
                 method: "tools/call".into(),
                 params: json!({
                     "name":"delegate",
-                    "arguments":{"task":"write notes","denied_tools":["editing"]}
+                    "arguments":{"tasks":[{"task":"write notes","denied_tools":["editing"]}]}
                 }),
                 record_as: Some("unknown".into()),
                 expect_error: true,
                 ..McpRequestStep::default()
             }),
             delegate(
-                json!({"label":"helper","task":"write notes","denied_tools":["edit"]}),
+                json!({"tasks":[{"label":"helper","task":"write notes","denied_tools":["edit"]}]}),
                 "delegated",
             ),
             finish(),
@@ -124,7 +124,7 @@ fn resume_after_failure() -> PromptScript {
             save_as: "handle".into(),
         }),
         delegate(
-            json!({"resume_handle":"{{var:handle}}","task":"go on","allowed_tools":["read","execute"]}),
+            json!({"tasks":[{"resume_handle":"{{var:handle}}","task":"go on","allowed_tools":["read","execute"]}]}),
             "resumed",
         ),
         finish(),
@@ -173,7 +173,7 @@ async fn run_limited_worker(
     let (mut lead, _, lead_records) = orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![script(vec![
         delegate(
-            json!({"label":"helper","task":"only look","allowed_tools":["read","search"]}),
+            json!({"tasks":[{"label":"helper","task":"only look","allowed_tools":["read","search"]}]}),
             "delegated",
         ),
         finish(),
@@ -245,7 +245,7 @@ async fn limits_hold_for_the_agents_that_a_limited_agent_starts() -> anyhow::Res
     lead.prompts = vec![
         script(vec![
             delegate(
-                json!({"label":"middle","task":"plan it","denied_tools":["execute"]}),
+                json!({"tasks":[{"label":"middle","task":"plan it","denied_tools":["execute"]}]}),
                 "delegated",
             ),
             finish(),
@@ -258,7 +258,7 @@ async fn limits_hold_for_the_agents_that_a_limited_agent_starts() -> anyhow::Res
         script(vec![
             sees("Not allowed: execute"),
             delegate(
-                json!({"label":"worker","task":"build it","allowed_tools":["read","execute"]}),
+                json!({"tasks":[{"label":"worker","task":"build it","allowed_tools":["read","execute"]}]}),
                 "delegated",
             ),
             finish(),

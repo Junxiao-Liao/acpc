@@ -53,7 +53,7 @@ async fn fallback_delegates_asynchronously_and_delivers_one_join() {
             ack: None,
             steps: vec![
                 text(
-                    "```acpc-delegate\n{\"action\":\"delegate\",\"label\":\"helper\",\"task\":\"describe the fixture\"}\n```",
+                    "```acpc-delegate\n{\"action\":\"delegate\",\"tasks\":[{\"label\":\"helper\",\"task\":\"describe the fixture\"}]}\n```",
                 ),
                 finish(),
             ],
@@ -153,7 +153,7 @@ fn fallback_cancel_lead_prompts(ready: &std::path::Path, final_text: &str) -> Ve
             ack: None,
             steps: vec![
                 text(
-                    "```acpc-delegate\n{\"action\":\"delegate\",\"label\":\"helper\",\"task\":\"hold fixture work\"}\n```",
+                    "```acpc-delegate\n{\"action\":\"delegate\",\"tasks\":[{\"label\":\"helper\",\"task\":\"hold fixture work\"}]}\n```",
                 ),
                 finish(),
             ],

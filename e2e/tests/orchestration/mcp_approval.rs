@@ -16,7 +16,7 @@ const FINAL: &str = "lead relayed middle reply";
 fn delegate(label: &str, task: &str) -> Step {
     Step::McpCall(McpCallStep {
         tool: "delegate".into(),
-        arguments: json!({"label":label,"task":task}),
+        arguments: json!({"tasks":[{"label":label,"task":task}]}),
         ..McpCallStep::default()
     })
 }
@@ -151,7 +151,7 @@ async fn middle_builtin_mcp_approval_shapes_do_not_open_user_decisions() -> anyh
     let message = malformed["message"]
         .as_str()
         .context("missing validation message")?;
-    assert!(message.contains("task"), "{malformed}");
+    assert!(message.contains("tasks"), "{malformed}");
     assert_eq!(
         read_jsonl(&worker_records)
             .iter()

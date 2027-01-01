@@ -188,7 +188,7 @@ async fn unclear_candidates_and_limits_are_refused() -> anyhow::Result<()> {
 fn lead_steps(gate: &Path) -> Vec<Step> {
     let mut steps = vec![
         delegate(
-            json!({"task":"beta task","label":"beta","candidate":"other"}),
+            json!({"tasks":[{"task":"beta task","label":"beta","candidate":"other"}]}),
             "delegated",
         ),
         Step::WriteFile {

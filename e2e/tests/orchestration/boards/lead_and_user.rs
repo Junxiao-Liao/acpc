@@ -23,7 +23,7 @@ async fn the_lead_reads_and_posts_with_a_message_to_the_board() {
     let to_board = |message: &str| json!({"handle":"board:facts","message":message});
     let first = vec![
         refused("message_subagent", to_board("too early"), "too_early"),
-        call("delegate", member("alpha"), "delegated"),
+        call("delegate", json!({"tasks":[member("alpha")]}), "delegated"),
         wait(&posted),
         call("message_subagent", to_board("use port 5000"), "messaged"),
         mark(&answered),
@@ -115,7 +115,10 @@ async fn finish_turn(live: &LiveSession) -> anyhow::Result<()> {
 async fn a_person_reads_the_board_and_a_post_to_a_member_is_pushed() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let [started, posted] = signals(&world, ["started", "posted"]);
-    let first = vec![call("delegate", member("alpha"), "delegated"), finish()];
+    let first = vec![
+        call("delegate", json!({"tasks":[member("alpha")]}), "delegated"),
+        finish(),
+    ];
     let alpha = vec![
         script(vec![
             call("post", json!({"text":"port is 4000"}), "posted"),

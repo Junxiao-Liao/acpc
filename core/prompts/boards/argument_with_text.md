@@ -1,1 +1,1 @@
-`board` next to `task` or `tasks`: {{rule}}
+`board` next to `tasks`: {{rule}}

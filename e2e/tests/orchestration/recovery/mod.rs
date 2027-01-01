@@ -56,9 +56,11 @@ fn recovery_lead(world: &AcpcWorld, gate: &std::path::Path) -> Scenario {
         Step::McpCall(McpCallStep {
             tool: "delegate".into(),
             arguments: json!({
-                "label":"helper",
-                "task":GUIDANCE,
-                "resume_handle":"{{var:resume_handle}}",
+                "tasks":[{
+                    "label":"helper",
+                    "task":GUIDANCE,
+                    "resume_handle":"{{var:resume_handle}}",
+                }],
             }),
             record_as: Some("resume_delegate".into()),
             ..McpCallStep::default()
@@ -74,7 +76,7 @@ fn recovery_lead(world: &AcpcWorld, gate: &std::path::Path) -> Scenario {
             steps: vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"label":"helper","task":TASK}),
+                    arguments: json!({"tasks":[{"label":"helper","task":TASK}]}),
                     record_as: Some("initial_delegate".into()),
                     ..McpCallStep::default()
                 }),
@@ -297,9 +299,11 @@ fn timeout_lead(world: &AcpcWorld) -> Scenario {
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
                     arguments: json!({
-                        "label":"wedged",
-                        "task":"wait too long",
-                        "timeout_secs":1,
+                        "tasks":[{
+                            "label":"wedged",
+                            "task":"wait too long",
+                            "timeout_secs":1,
+                        }],
                     }),
                     record_as: Some("timeout_delegate".into()),
                     ..McpCallStep::default()

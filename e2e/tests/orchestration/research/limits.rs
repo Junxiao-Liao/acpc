@@ -50,7 +50,11 @@ async fn a_run_has_three_workers_at_once_and_eight_in_total() {
         first.extend(after_all_finished(&world, round));
     }
     first.extend([
-        refused_call("delegate", json!({"task":"question 9"}), "refused"),
+        refused_call(
+            "delegate",
+            json!({"tasks":[{"task":"question 9"}]}),
+            "refused",
+        ),
         finish(),
     ]);
     research_lead(
@@ -135,7 +139,7 @@ async fn new_work_stops_before_the_run_ends() {
                 save(PAGE, FACT),
                 call(
                     "delegate",
-                    json!({"task":WORKER_QUESTION,"timeout_secs":600}),
+                    json!({"tasks":[{"task":WORKER_QUESTION,"timeout_secs":600}]}),
                     "delegate",
                 ),
                 finish(),
@@ -145,7 +149,11 @@ async fn new_work_stops_before_the_run_ends() {
                     text: "timed out after".into(),
                 },
                 Step::Delay { ms: 1_500 },
-                refused_call("delegate", json!({"task":"one more"}), "refused"),
+                refused_call(
+                    "delegate",
+                    json!({"tasks":[{"task":"one more"}]}),
+                    "refused",
+                ),
                 publish("It is 330 metres tall [p1]."),
                 finish(),
             ]),

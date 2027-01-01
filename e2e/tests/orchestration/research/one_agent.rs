@@ -12,7 +12,11 @@ fn searching_and_writing() -> Vec<PromptScript> {
         page_opened("open-1", PAGE, &format!("Facts\n\n{FACT} Built in 1889.")),
         Step::Delay { ms: 1_200 },
         save(PAGE, FACT),
-        refused_call("delegate", json!({"task":WORKER_QUESTION}), "refused"),
+        refused_call(
+            "delegate",
+            json!({"tasks":[{"task":WORKER_QUESTION}]}),
+            "refused",
+        ),
         set_plan("answered"),
         publish("It is 330 metres tall [p1]."),
         finish(),

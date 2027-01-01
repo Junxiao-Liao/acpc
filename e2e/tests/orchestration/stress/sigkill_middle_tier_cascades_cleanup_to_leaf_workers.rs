@@ -18,7 +18,7 @@ pub fn nested_lead(world: &AcpcWorld) -> Scenario {
             vec![
                 mcp(
                     "delegate",
-                    json!({"task":"coordinate the crash fixture","label":"coordinator"}),
+                    json!({"tasks":[{"task":"coordinate the crash fixture","label":"coordinator"}]}),
                     "delegated",
                 ),
                 finish(),
@@ -40,7 +40,7 @@ pub fn nested_middle(world: &AcpcWorld) -> Scenario {
             },
             mcp(
                 "delegate",
-                json!({"task":"leaf fixture work","label":"leaf"}),
+                json!({"tasks":[{"task":"leaf fixture work","label":"leaf"}]}),
                 "middle_delegated",
             ),
             Step::WaitCancel,

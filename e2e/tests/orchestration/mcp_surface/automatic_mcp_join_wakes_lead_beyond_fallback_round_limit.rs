@@ -9,7 +9,7 @@ const FINAL: &str = "all fixture waves complete";
 fn delegate(wave: usize) -> Step {
     Step::McpCall(McpCallStep {
         tool: "delegate".into(),
-        arguments: json!({"label":format!("wave-{wave}"),"task":TASK}),
+        arguments: json!({"tasks":[{"label":format!("wave-{wave}"),"task":TASK}]}),
         record_as: Some("wave_delegate".into()),
         ..McpCallStep::default()
     })

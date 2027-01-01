@@ -144,12 +144,12 @@ fn surface_validation_steps() -> Vec<Step> {
         ),
         validation_request(
             "delegate",
-            &json!({"task":"  "}),
+            &json!({"tasks":[{"task":"  "}]}),
             "validation_delegate_empty_task",
         ),
         validation_request(
             "delegate",
-            &json!({"task":"alpha task","label":"bad\nlabel"}),
+            &json!({"tasks":[{"task":"alpha task","label":"bad\nlabel"}]}),
             "validation_delegate_control_label",
         ),
         validation_request(
@@ -159,12 +159,12 @@ fn surface_validation_steps() -> Vec<Step> {
         ),
         validation_request(
             "delegate",
-            &json!({"task":"alpha task","unexpected":true}),
+            &json!({"tasks":[{"task":"alpha task"}],"unexpected":true}),
             "validation_delegate_unknown_key",
         ),
         validation_request(
             "delegate",
-            &json!({"task":"x".repeat(256 * 1024 + 1)}),
+            &json!({"tasks":[{"task":"x".repeat(256 * 1024 + 1)}]}),
             "validation_delegate_oversized_task",
         ),
         validation_request(
@@ -391,17 +391,17 @@ fn assert_validation_records(lead_rows: &[Value]) {
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_neither",
-        "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), with no other key than 'board' beside it",
+        "missing required key 'tasks'",
     );
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_both",
-        "only 'board' is valid beside 'tasks'",
+        "move task into 'tasks[]'",
     );
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_empty_tasks",
-        "provide 'task' and/or 'resume_handle'",
+        "provide 'tasks' (non-empty array of assignments)",
     );
     assert_rpc_validation(
         lead_rows,
@@ -416,7 +416,7 @@ fn assert_validation_records(lead_rows: &[Value]) {
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_label_with_tasks",
-        "only 'board' is valid beside 'tasks'",
+        "move label into 'tasks[]'",
     );
     assert_rpc_validation(
         lead_rows,

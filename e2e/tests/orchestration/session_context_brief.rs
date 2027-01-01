@@ -60,7 +60,7 @@ fn lead(world: &AcpcWorld) -> (Scenario, std::path::PathBuf, std::path::PathBuf)
             vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"label":"helper","task":WORKER_TASK}),
+                    arguments: json!({"tasks":[{"label":"helper","task":WORKER_TASK}]}),
                     ..McpCallStep::default()
                 }),
                 finish(),

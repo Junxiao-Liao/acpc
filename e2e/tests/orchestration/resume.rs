@@ -60,7 +60,7 @@ fn ipc_lead_prompts(version: FakeVersion) -> Vec<PromptScript> {
         FakeVersion::V2 => (
             "acpc-worker delegate --stdin".into(),
             vec!["delegate".into(), "--stdin".into()],
-            Some(json!({"label":"helper","task":TASK}).to_string()),
+            Some(json!({"tasks":[{"label":"helper","task":TASK}]}).to_string()),
         ),
     };
     vec![

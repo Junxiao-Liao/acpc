@@ -256,7 +256,7 @@ async fn auto_worker_permission_and_typed_question_resolve_at_the_parent() -> an
             vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"task":TASK,"label":"helper"}),
+                    arguments: json!({"tasks":[{"task":TASK,"label":"helper"}]}),
                     record_as: Some("delegated".into()),
                     ..McpCallStep::default()
                 }),
@@ -349,7 +349,7 @@ async fn plain_manual_worker_approval_keeps_origin_and_resolves_once() -> anyhow
             vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"task":TASK,"label":"helper"}),
+                    arguments: json!({"tasks":[{"task":TASK,"label":"helper"}]}),
                     ..McpCallStep::default()
                 }),
                 finish(),

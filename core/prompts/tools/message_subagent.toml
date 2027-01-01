@@ -1,9 +1,9 @@
 [tool]
 name = "message_subagent"
-description = "Send a follow-up to a running, queued, or finished assignment."
+description = "Follow up with a running, queued, or ended assignment (returns immediately, except a brief wait if closing). Queued waits; running steers in-flight or queues for next turn; ended resumes. Use delegate instead to batch, change timeout_secs/tool rights/candidate, or continue failed/cancelled/orphaned without new task text."
 
 [params.handle]
-description = "Assignment handle."
+description = "Assignment handle (or board:<name>)."
 
 [params.message]
 description = "Follow-up message or task."

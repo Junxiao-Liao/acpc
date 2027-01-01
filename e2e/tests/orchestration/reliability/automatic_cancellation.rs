@@ -26,7 +26,10 @@ fn seed(world: &AcpcWorld) -> (PathBuf, PathBuf, PathBuf) {
         orchestration_scenario(world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"helper","task":"long task"}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"helper","task":"long task"}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         script(vec![
@@ -60,7 +63,10 @@ fn seed_keep_alive(world: &AcpcWorld) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
         orchestration_scenario(world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"helper","task":"long task"}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"helper","task":"long task"}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         script(vec![
@@ -222,7 +228,10 @@ async fn silent_worker_is_ended(steps: Vec<Step>, report: &str) -> anyhow::Resul
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"helper","task":"long task"}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"helper","task":"long task"}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         join_and_finish(),

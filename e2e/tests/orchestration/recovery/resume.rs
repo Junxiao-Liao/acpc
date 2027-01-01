@@ -12,13 +12,14 @@ fn timeout_resume_lead_prompts(
     gate: &std::path::Path,
     native_resume: Option<bool>,
 ) -> Vec<PromptScript> {
-    let mut resume_args = json!({
+    let mut item = json!({
         "resume_handle":"{{var:handle}}",
         "task":"finish after timeout",
     });
     if let Some(value) = native_resume {
-        resume_args["native_resume"] = json!(value);
+        item["native_resume"] = json!(value);
     }
+    let resume_args = json!({ "tasks": [item] });
     let mut second = join_capture("timed_out", "/outcomes/0", "timed_out");
     second.insert(
         1,
@@ -50,9 +51,11 @@ fn timeout_resume_lead_prompts(
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
                     arguments: json!({
-                        "label":"Impl LH UI",
-                        "task":"slow then fast",
-                        "timeout_secs":1,
+                        "tasks":[{
+                            "label":"Impl LH UI",
+                            "task":"slow then fast",
+                            "timeout_secs":1,
+                        }],
                     }),
                     record_as: Some("initial_delegate".into()),
                     ..McpCallStep::default()
@@ -253,8 +256,10 @@ fn markdown_update_lead_prompts(gate: &std::path::Path) -> Vec<PromptScript> {
         Step::McpCall(McpCallStep {
             tool: "delegate".into(),
             arguments: json!({
-                "resume_handle":"{{var:handle}}",
-                "timeout_secs":1,
+                "tasks":[{
+                    "resume_handle":"{{var:handle}}",
+                    "timeout_secs":1,
+                }],
             }),
             record_as: Some("resumed_delegate".into()),
             ..McpCallStep::default()
@@ -271,9 +276,11 @@ fn markdown_update_lead_prompts(gate: &std::path::Path) -> Vec<PromptScript> {
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
                     arguments: json!({
-                        "label":"helper",
-                        "task":"long work",
-                        "timeout_secs":1,
+                        "tasks":[{
+                            "label":"helper",
+                            "task":"long work",
+                            "timeout_secs":1,
+                        }],
                     }),
                     record_as: Some("initial_delegate".into()),
                     ..McpCallStep::default()

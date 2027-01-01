@@ -42,23 +42,24 @@ fn release_and_wait(gate: &Path) -> Vec<Step> {
 fn assert_schema_offers_the_candidates(tools: &Value) {
     let schema = &tools["response"]["result"]["tools"][0]["inputSchema"];
     let names = json!([SMALL, OTHER, LARGE]);
-    assert_eq!(schema["properties"]["candidate"]["enum"], names);
+    assert!(schema["properties"].get("candidate").is_none());
+    assert!(schema.get("not").is_none());
     assert_eq!(
         schema["properties"]["tasks"]["items"]["properties"]["candidate"]["enum"],
         names
     );
     let validator = jsonschema::draft202012::new(schema).expect("delegate schema");
     for accepted in [
-        json!({"task":"look","candidate":SMALL}),
-        json!({"resume_handle":"abc"}),
+        json!({"tasks":[{"task":"look","candidate":SMALL}]}),
+        json!({"tasks":[{"resume_handle":"abc"}]}),
         json!({"tasks":batch()}),
     ] {
         assert!(validator.is_valid(&accepted), "{accepted}");
     }
     for refused in [
-        json!({"task":"look"}),
-        json!({"task":"look","candidate":"worker"}),
+        json!({"task":"look","candidate":SMALL}),
         json!({"tasks":[{"task":"look"}]}),
+        json!({"tasks":[{"task":"look","candidate":"worker"}]}),
         json!({"tasks":batch(),"candidate":SMALL}),
     ] {
         assert!(!validator.is_valid(&refused), "{refused}");
@@ -134,9 +135,12 @@ async fn over_mcp(mcp_stdio: bool) -> anyhow::Result<()> {
     let rows = Box::pin(candidates_run_what_they_were_given(channel, |gate| {
         let mut steps = vec![
             surface_request("tools/list", "tools"),
-            refused_delegate(json!({"label":"alpha","task":"alpha task"}), "refused"),
+            refused_delegate(
+                json!({"tasks":[{"label":"alpha","task":"alpha task"}]}),
+                "refused",
+            ),
             delegate(
-                json!({"label":"alpha","task":"alpha task","candidate":SMALL}),
+                json!({"tasks":[{"label":"alpha","task":"alpha task","candidate":SMALL}]}),
                 "alpha",
             ),
             delegate(json!({"tasks":batch()}), "batch"),
@@ -224,7 +228,7 @@ async fn text_blocks_run_the_named_candidates() -> anyhow::Result<()> {
         last.push(finish());
         vec![
             script(vec![
-                block(&json!({"action":"delegate","label":"alpha","task":"alpha task"})),
+                block(&json!({"action":"delegate","tasks":[{"label":"alpha","task":"alpha task"}]})),
                 finish(),
             ]),
             script(vec![
@@ -232,7 +236,7 @@ async fn text_blocks_run_the_named_candidates() -> anyhow::Result<()> {
                     text: "Nothing was started".into(),
                 },
                 block(&json!({"actions":[
-                    {"action":"delegate","label":"alpha","task":"alpha task","candidate":SMALL},
+                    {"action":"delegate","tasks":[{"label":"alpha","task":"alpha task","candidate":SMALL}]},
                     {"action":"delegate","tasks":batch()},
                 ]})),
                 finish(),
@@ -319,7 +323,7 @@ async fn every_channel_understands_names_with_special_characters() -> anyhow::Re
             true,
             vec![
                 delegate(
-                    json!({"label":"alpha","task":"alpha task","candidate":names[0]}),
+                    json!({"tasks":[{"label":"alpha","task":"alpha task","candidate":names[0]}]}),
                     "alpha",
                 ),
                 delegate(json!({"tasks":as_json}), "beta"),
@@ -338,7 +342,7 @@ async fn every_channel_understands_names_with_special_characters() -> anyhow::Re
         (
             false,
             vec![block(&json!({"actions":[
-                {"action":"delegate","label":"alpha","task":"alpha task","candidate":names[0]},
+                {"action":"delegate","tasks":[{"label":"alpha","task":"alpha task","candidate":names[0]}]},
                 {"action":"delegate","tasks":as_json},
             ]}))],
         ),

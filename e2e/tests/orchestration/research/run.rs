@@ -105,10 +105,10 @@ async fn a_session_with_tiers_researches_with_its_worker_candidates_only() -> an
     let mut lead = second_protocol("lead");
     let mut scripts = reporting_lead("It is 330 metres tall [p1].");
     scripts[0].steps = vec![
-        refused_delegate(json!({"task":WORKER_QUESTION}), "refused"),
+        refused_delegate(json!({"tasks":[{"task":WORKER_QUESTION}]}), "refused"),
         call(
             "delegate",
-            json!({"task":WORKER_QUESTION,"candidate":"other"}),
+            json!({"tasks":[{"task":WORKER_QUESTION,"candidate":"other"}]}),
             "delegate",
         ),
         finish(),

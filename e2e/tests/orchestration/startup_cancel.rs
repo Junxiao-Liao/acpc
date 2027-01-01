@@ -34,7 +34,7 @@ fn cancel_lead_prompts(
             steps: vec![
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"label":"helper","task":"must never be sent"}),
+                    arguments: json!({"tasks":[{"label":"helper","task":"must never be sent"}]}),
                     record_as: Some("delegate".into()),
                     extract: vec![VarExtraction {
                         pointer: "/delegated/0/handle".into(),

@@ -53,7 +53,10 @@ fn after_update(steps: Vec<Step>) -> PromptScript {
 }
 
 fn first_delegation(chosen: Option<&str>) -> PromptScript {
-    script(vec![delegate(task("first", chosen), "first"), finish()])
+    script(vec![
+        delegate(json!({"tasks":[task("first", chosen)]}), "first"),
+        finish(),
+    ])
 }
 
 fn task(name: &str, chosen: Option<&str>) -> Value {
@@ -110,12 +113,12 @@ async fn rate_limited_candidate_is_passed_over_until_its_limit_ends() -> anyhow:
         vec![
             first_delegation(Some(SMALL)),
             after_update(vec![
-                refused_delegate(task("second", None), "offered"),
-                delegate(task("second", Some(SMALL)), "second"),
+                refused_delegate(json!({"tasks":[task("second", None)]}), "offered"),
+                delegate(json!({"tasks":[task("second", Some(SMALL))]}), "second"),
             ]),
             after_update(vec![
                 Step::Delay { ms: 8_500 },
-                delegate(task("third", Some(SMALL)), "third"),
+                delegate(json!({"tasks":[task("third", Some(SMALL))]}), "third"),
             ]),
             join_and_finish(),
         ],
@@ -152,7 +155,7 @@ async fn usage_limit_with_a_stated_time_rests_the_candidate_until_then() -> anyh
         vec![
             first_delegation(Some(SMALL)),
             after_update(vec![
-                refused_delegate(task("second", None), "offered"),
+                refused_delegate(json!({"tasks":[task("second", None)]}), "offered"),
                 text(FINAL),
             ]),
         ],
@@ -174,7 +177,10 @@ async fn harness_that_needs_a_login_is_passed_over_with_all_its_models() -> anyh
         refusing(login()),
         vec![
             first_delegation(Some(SMALL)),
-            after_update(vec![delegate(task("second", Some(LARGE)), "second")]),
+            after_update(vec![delegate(
+                json!({"tasks":[task("second", Some(LARGE))]}),
+                "second",
+            )]),
             join_and_finish(),
         ],
     ))
@@ -197,7 +203,10 @@ async fn only_candidate_waits_until_its_rate_limit_ends() -> anyhow::Result<()> 
         refusing(rate_limit(5_000)),
         vec![
             first_delegation(None),
-            after_update(vec![delegate(task("second", None), "second")]),
+            after_update(vec![delegate(
+                json!({"tasks":[task("second", None)]}),
+                "second",
+            )]),
             join_and_finish(),
         ],
     ))
@@ -230,7 +239,10 @@ async fn trouble_that_a_worker_got_over_does_not_explain_a_later_failure() -> an
         ]),
         vec![
             first_delegation(Some(SMALL)),
-            after_update(vec![delegate(task("second", Some(SMALL)), "second")]),
+            after_update(vec![delegate(
+                json!({"tasks":[task("second", Some(SMALL))]}),
+                "second",
+            )]),
             join_and_finish(),
         ],
     ))

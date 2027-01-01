@@ -1,6 +1,6 @@
 [tool]
 name = "cancel_subagent"
-description = "Cancel one assignment."
+description = "Cancel a live assignment and wait until ended. No-op returning state if already ended."
 
 [params.handle]
 description = "Assignment handle."

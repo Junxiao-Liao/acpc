@@ -73,7 +73,10 @@ async fn one_slot_shared_by_two_tiers_still_finishes_a_pending_review() -> anyho
     offer_native_auto_mode(&mut lead);
     lead.prompts = vec![
         script(vec![
-            delegate(json!({"label":"middle","task":MIDDLE_TASK}), "delegated"),
+            delegate(
+                json!({"tasks":[{"label":"middle","task":MIDDLE_TASK}]}),
+                "delegated",
+            ),
             finish(),
         ]),
         join_and_finish(),
@@ -88,7 +91,10 @@ async fn one_slot_shared_by_two_tiers_still_finishes_a_pending_review() -> anyho
             MIDDLE_TASK.to_owned(),
             vec![
                 script(vec![
-                    delegate(json!({"label":"alpha","task":"alpha task"}), "delegated"),
+                    delegate(
+                        json!({"tasks":[{"label":"alpha","task":"alpha task"}]}),
+                        "delegated",
+                    ),
                     finish(),
                 ]),
                 script(review),

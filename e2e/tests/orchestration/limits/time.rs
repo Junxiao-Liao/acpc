@@ -118,7 +118,10 @@ async fn a_middle_agent_is_not_timed_while_all_its_workers_are_queued() -> anyho
         vec![
             script(vec![
                 Step::Delay { ms: delay_ms },
-                delegate(json!({"label":"worker","task":task}), "delegated"),
+                delegate(
+                    json!({"tasks":[{"label":"worker","task":task}]}),
+                    "delegated",
+                ),
                 finish(),
             ]),
             answer_after(0, reported_file(&world, label)),
