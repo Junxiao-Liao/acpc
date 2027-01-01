@@ -14,6 +14,7 @@ use crate::strings::acp_registry::{
 };
 
 use crate::local_events::LocalEventStore;
+use crate::transport::build_https_client;
 
 mod registry_file;
 
@@ -181,11 +182,12 @@ fn shared_http_client() -> anyhow::Result<&'static reqwest::Client> {
     if let Some(client) = CLIENT.get() {
         return Ok(client);
     }
-    let built = reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(SILENCE_TIMEOUT)
-        .user_agent(format!("acpc/{}", env!("CARGO_PKG_VERSION")))
-        .build()?;
+    let built = build_https_client(|| {
+        reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(SILENCE_TIMEOUT)
+            .user_agent(format!("acpc/{}", env!("CARGO_PKG_VERSION")))
+    })?;
     Ok(CLIENT.get_or_init(|| built))
 }
 

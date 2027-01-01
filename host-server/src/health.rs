@@ -1,6 +1,7 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
+use acpc_core::transport::build_https_client;
 use anyhow::{Context, ensure};
 use axum::Router;
 use axum::http::{StatusCode, header::CACHE_CONTROL};
@@ -21,10 +22,8 @@ pub(crate) fn router() -> Router {
 
 pub async fn check(port: u16) -> anyhow::Result<()> {
     let address = format!("http://{}:{port}{HEALTH_PATH}", Ipv4Addr::LOCALHOST);
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(ANSWER_LIMIT)
-        .build()?;
+    let client =
+        build_https_client(|| reqwest::Client::builder().no_proxy().timeout(ANSWER_LIMIT))?;
     let answer = client
         .get(&address)
         .send()

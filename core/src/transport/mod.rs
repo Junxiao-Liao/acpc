@@ -4,11 +4,13 @@ use tokio::task::JoinHandle;
 use crate::diagnostics::StderrCapture;
 use crate::native_delegation::NativeDelegation;
 
+pub use https_client::build_https_client;
 pub use incoming_lines::IncomingLine;
 pub(crate) use incoming_lines::{LargeMessage, start_of};
 pub use stdio::connect_process;
 pub(crate) use stdio::connect_stdio;
 
+mod https_client;
 mod incoming_lines;
 mod process_tree;
 mod stdio;

@@ -84,6 +84,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uuid",
+ "webpki-root-certs",
  "which",
  "windows 0.62.2",
 ]

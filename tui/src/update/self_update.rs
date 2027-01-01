@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use acpc_core::transport::build_https_client;
 use anyhow::{Context, anyhow, bail, ensure};
 use rust_i18n::t;
 
@@ -80,11 +81,12 @@ pub(crate) async fn run(
 ) -> anyhow::Result<()> {
     let asset = PlatformAsset::current()?;
     let current_version = env!("CARGO_PKG_VERSION");
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
-        .user_agent(format!("acpc/{current_version}"))
-        .build()?;
+    let client = build_https_client(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(60))
+            .user_agent(format!("acpc/{current_version}"))
+    })?;
     let endpoints = ReleaseEndpoints::from_environment();
     let stage_total = if check_only { 1 } else { 4 };
     let resolved_tag = resolve_tag(&client, &endpoints, requested_version, stage_total).await?;

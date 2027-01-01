@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use acpc_core::transport::build_https_client;
 use anyhow::ensure;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Json, State};
@@ -80,10 +81,11 @@ impl WebPushService {
         let private_raw = std::env::var(&config.private_key_env)
             .map_err(|_| anyhow::anyhow!(t!(MISSING_VAPID_PRIVATE_KEY_ENV).to_string()))?;
         let keys = VapidKeys::load(&config.public_key, &private_raw, config.subject.clone())?;
-        let client = Client::builder()
-            .timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+        let client = build_https_client(|| {
+            Client::builder()
+                .timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+        })?;
         Ok(Self {
             keys: Arc::new(keys),
             allow_loopback_endpoints: config.allow_loopback_endpoints,

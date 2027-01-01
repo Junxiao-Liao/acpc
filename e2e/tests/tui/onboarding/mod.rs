@@ -9,3 +9,4 @@ pub mod registry_sync_consent_and_probe;
 pub mod self_update;
 pub mod support;
 pub mod uninstall;
+pub mod update_without_certificates;

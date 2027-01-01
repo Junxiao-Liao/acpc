@@ -1,6 +1,7 @@
 use std::convert::Infallible;
 use std::error::Error;
 
+use acpc_core::transport::build_https_client;
 use axum::http::header::{
     ACCEPT_ENCODING, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, PROXY_AUTHENTICATE,
     PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
@@ -53,12 +54,13 @@ impl Clients {
                 .no_proxy()
         };
         Ok(Self {
-            public: client()
-                .dns_resolver(std::sync::Arc::new(super::public_names::PublicNames))
-                .build()?,
-            trusted: client()
-                .resolve_to_addrs(this_server::NAME_IN_CONTAINERS, &this_server::addresses())
-                .build()?,
+            public: build_https_client(|| {
+                client().dns_resolver(std::sync::Arc::new(super::public_names::PublicNames))
+            })?,
+            trusted: build_https_client(|| {
+                client()
+                    .resolve_to_addrs(this_server::NAME_IN_CONTAINERS, &this_server::addresses())
+            })?,
             rate_limits: RateLimits::default(),
         })
     }
