@@ -16,6 +16,7 @@ use super::turn::{
     apply_state_update, has_non_empty_message, is_prompt_evidence, prompt_response_effect,
     record_failure_notice,
 };
+use crate::diagnostics::{Operation, Timed, Timing};
 use crate::session_delegation::follow_limited_tools;
 
 pub(crate) struct SteeringChannels<'a> {
@@ -144,6 +145,27 @@ impl Session {
     }
 
     async fn prompt_controlled_inner(
+        &mut self,
+        text: &str,
+        permission: PromptPermission<'_>,
+        cancellation: CancellationToken,
+        on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+        steering: Option<SteeringChannels<'_>>,
+    ) -> anyhow::Result<TurnOutcome> {
+        let timing = Timing::start(Operation::HarnessPrompt);
+        let outcome = self
+            .send_prompt(text, permission, cancellation, on_update, steering)
+            .await;
+        let harness = &self.peer.log_fields;
+        timing.end(Timed {
+            failed: outcome.is_err(),
+            subject: harness.harness_id.as_deref(),
+            session_id: harness.session_id.as_deref(),
+        });
+        outcome
+    }
+
+    async fn send_prompt(
         &mut self,
         text: &str,
         permission: PromptPermission<'_>,
@@ -367,7 +389,9 @@ impl Session {
         if let Some(tool_call) = runtime.announced_tools.described(&update) {
             follow_limited_tools(self.delegation.as_ref(), &tool_call);
         }
-        runtime.announced_tools.follow(&update);
+        runtime
+            .announced_tools
+            .follow(&update, self.peer.log_fields.session_id.as_deref());
         self.follow_update(&update);
         record_failure_notice(runtime, &update);
         if context.version != Version::V2 {

@@ -18,6 +18,7 @@ use super::history::writer;
 use super::orm;
 use super::session_lease::{self, SessionLease};
 use crate::db::{connect_memory, ensure_schema_version, open_file, prepare_database_path};
+use crate::diagnostics::{Operation, Timed, Timing};
 use crate::failure::Failure;
 
 const HISTORY_CHECKPOINT_GRACE: Duration = Duration::from_secs(2);
@@ -188,10 +189,6 @@ impl LocalEventStore {
         }
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "SQLite takes one writer, and waiting here is cheaper than being refused"
-    )]
     pub(super) async fn write_exclusively<Output, Operation, Running>(
         &self,
         operation: Operation,
@@ -203,12 +200,9 @@ impl LocalEventStore {
     {
         let writer = Arc::clone(&self.writer);
         let db = self.db();
-        tokio::spawn(async move {
-            let _guard = writer.lock_owned().await;
-            operation(db).await
-        })
-        .await
-        .map_err(|error| anyhow!("local store write stopped: {error}"))?
+        tokio::spawn(async move { write_alone(&writer, operation(db)).await })
+            .await
+            .map_err(|error| anyhow!("local store write stopped: {error}"))?
     }
 
     pub(crate) fn mark_ephemeral_owner(&self, logical_session_id: Uuid) {
@@ -231,6 +225,21 @@ impl LocalEventStore {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains(&logical_session_id)
     }
+}
+
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "SQLite takes one writer, and waiting here is cheaper than being refused"
+)]
+pub(super) async fn write_alone<Output>(
+    writer: &Mutex<()>,
+    writing: impl Future<Output = anyhow::Result<Output>>,
+) -> anyhow::Result<Output> {
+    let _guard = writer.lock().await;
+    let timing = Timing::start(Operation::SessionWrite);
+    let written = writing.await;
+    timing.end(Timed::ended(&written));
+    written
 }
 
 pub(crate) fn now_ms() -> anyhow::Result<i64> {

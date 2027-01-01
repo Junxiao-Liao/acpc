@@ -29,6 +29,7 @@ mod local_routes;
 mod mutation;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod remote_works;
+mod request_timing;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod secret_chats;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
@@ -179,6 +180,7 @@ pub fn router(state: HostState) -> Router {
         .merge(catalog_api())
         .merge(login_api())
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
+        .route_layer(middleware::from_fn(request_timing::time_request))
         .layer(axum::extract::DefaultBodyLimit::max(MESSAGE_BODY_BYTES))
         .with_state(state)
 }

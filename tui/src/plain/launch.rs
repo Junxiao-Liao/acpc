@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use acpc_core::approvals::HeadlessPosture;
+use acpc_core::diagnostics::program_is_ready;
 use acpc_core::orchestration::consumer_subscription_warning;
 use acpc_core::{ActiveOrchestration, LocalEventStore, LocalSettings, Registry, Session};
 use anyhow::anyhow;
@@ -71,6 +72,7 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
         detail_full: Default::default(),
         headless_posture: launch.headless_posture,
     };
+    program_is_ready();
     let result = Box::pin(terminal::run_plain_or_oneshot(
         &mut session,
         store,

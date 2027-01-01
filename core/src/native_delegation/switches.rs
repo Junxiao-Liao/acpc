@@ -105,7 +105,7 @@ fn names_package(word: &str, package: &str) -> bool {
             .contains(&format!("node_modules/{package}/"))
 }
 
-fn executable_name(command: &str) -> String {
+pub(super) fn executable_name(command: &str) -> String {
     let file = command.rsplit(['/', '\\']).next().unwrap_or(command);
     [".exe", ".cmd", ".bat", ".ps1"]
         .iter()

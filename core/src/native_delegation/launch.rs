@@ -4,8 +4,9 @@ use acpc_protocol::negotiation;
 use rust_i18n::t;
 use serde_json::Value;
 
+use super::switches::executable_name;
 use super::{LaunchPlace, PreparedLaunch, prepare_launch};
-use crate::diagnostics::{LogFields, log_error};
+use crate::diagnostics::{LogFields, Operation, Timed, Timing, log_error};
 use crate::failure::harness_was_lost;
 use crate::peer::Peer;
 use crate::registry::Harness;
@@ -13,6 +14,20 @@ use crate::strings::native_delegation::SWITCH_REFUSED;
 use crate::transport::{WireTransport, connect_stdio};
 
 pub(crate) async fn start_harness(
+    harness: &Harness,
+    local_cwd: &Path,
+    forms: bool,
+) -> anyhow::Result<(Peer, Value)> {
+    let timing = Timing::start(Operation::HarnessStart);
+    let started = connect_harness(harness, local_cwd, forms).await;
+    timing.end(Timed {
+        subject: Some(&executable_name(&harness.command)),
+        ..Timed::ended(&started)
+    });
+    started
+}
+
+async fn connect_harness(
     harness: &Harness,
     local_cwd: &Path,
     forms: bool,

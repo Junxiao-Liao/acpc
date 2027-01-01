@@ -8,6 +8,7 @@ use super::compile::{compile_handoff, format_handoff};
 use super::earlier_conversation::{
     conversation_beside, room_beside_prompt, with_earlier_conversation,
 };
+use crate::diagnostics::{Operation, Timed, Timing};
 use crate::local_events::LocalEventStore;
 use crate::orchestration::boards::is_swarm_command;
 use crate::research::prompt_with_reports;
@@ -22,6 +23,20 @@ pub struct MessageToSend<'a> {
 }
 
 pub async fn prompt_with_owed_context(
+    session: &mut Session,
+    message: MessageToSend<'_>,
+) -> anyhow::Result<String> {
+    let timing = Timing::start(Operation::ContextAssembly);
+    let session_id = message.logical_session_id.to_string();
+    let prompt = assemble_prompt(session, message).await;
+    timing.end(Timed {
+        session_id: Some(&session_id),
+        ..Timed::ended(&prompt)
+    });
+    prompt
+}
+
+async fn assemble_prompt(
     session: &mut Session,
     message: MessageToSend<'_>,
 ) -> anyhow::Result<String> {

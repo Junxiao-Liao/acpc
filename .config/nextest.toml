@@ -30,3 +30,7 @@ failure-output = "immediate-final"
 [[profile.default.overrides]]
 filter = 'test(/^stress_/)'
 slow-timeout = { period = "45s", terminate-after = 3, grace-period = "10s" }
+
+[[profile.default.overrides]]
+filter = 'test(an_idle_host_writes_nothing_after_its_last_record)'
+slow-timeout = { period = "60s", terminate-after = 3, grace-period = "5s" }

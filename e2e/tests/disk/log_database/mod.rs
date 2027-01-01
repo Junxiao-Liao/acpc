@@ -8,8 +8,10 @@ use acpc_e2e::host_client::HostClient;
 use acpc_e2e::sqlite::Connection;
 use serde_json::{Value, json};
 
+mod contents;
 mod limits;
 mod trouble;
+mod when_written;
 
 const BROKEN: &str = "broken";
 const WORKING: &str = "working";

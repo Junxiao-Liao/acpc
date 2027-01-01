@@ -7,10 +7,11 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use super::turn_timing::TurnTiming;
 use super::write_queue::{Batch, WriteQueue, Written};
 use super::write_status::WriteStatus;
 use crate::db::{retry_delay, storage_error, storage_error_cause};
-use crate::local_events::database::{EncodedEvent, append_batch_tx, numbered_events};
+use crate::local_events::database::{EncodedEvent, append_batch_tx, numbered_events, write_alone};
 
 const CHANNEL_CAPACITY: usize = 64;
 const QUIET_TIME: Duration = Duration::from_secs(1);
@@ -56,6 +57,7 @@ pub(crate) fn spawn_writer(
         queue: WriteQueue::default(),
         stall: None,
         flushes: Vec::new(),
+        turn_timing: TurnTiming::default(),
     };
     tokio::spawn(writer.run(receiver));
     sender
@@ -77,6 +79,7 @@ struct Writer {
     queue: WriteQueue,
     stall: Option<Stall>,
     flushes: Vec<oneshot::Sender<()>>,
+    turn_timing: TurnTiming,
 }
 
 enum NextWrite {
@@ -213,10 +216,6 @@ impl Writer {
         }
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "SQLite takes one writer, and waiting here is cheaper than being refused"
-    )]
     async fn write(&mut self, logical_session_id: Uuid, mut batch: Batch) -> bool {
         let started = Instant::now();
         if let Err(error) = batch.encode() {
@@ -224,10 +223,8 @@ impl Writer {
             batch.answer(Err(error));
             return true;
         }
-        let written = {
-            let _guard = self.writer_lock.lock().await;
-            append_batch_tx(&mut self.db, logical_session_id, &batch.events).await
-        };
+        let appending = append_batch_tx(&mut self.db, logical_session_id, &batch.events);
+        let written = write_alone(&self.writer_lock, appending).await;
         match written {
             Ok(first_seq) => {
                 self.storage_works();
@@ -285,9 +282,10 @@ impl Writer {
         });
     }
 
-    fn publish(&self, logical_session_id: Uuid, first_seq: i64, mut batch: Batch) {
+    fn publish(&mut self, logical_session_id: Uuid, first_seq: i64, mut batch: Batch) {
         let events = std::mem::take(&mut batch.events);
         let committed = numbered_events(logical_session_id, first_seq, events);
+        self.turn_timing.follow(&committed);
         if !committed.is_empty() {
             let _ = self
                 .status

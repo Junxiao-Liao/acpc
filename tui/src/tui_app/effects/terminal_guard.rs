@@ -3,6 +3,7 @@ use std::panic;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use acpc_core::diagnostics::{Operation, Timed, Timing};
 use crossterm::cursor::Show;
 use crossterm::event::{
     DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
@@ -80,6 +81,7 @@ pub(crate) fn draw_synchronized(
     if size.width == 0 || size.height == 0 {
         return Ok(());
     }
+    let timing = Timing::start(Operation::DrawScreen);
     let _ = queue!(terminal.backend_mut(), BeginSynchronizedUpdate);
     if force_full_redraw {
         terminal.resize(Rect::from(size))?;
@@ -94,8 +96,9 @@ pub(crate) fn draw_synchronized(
         .map(|_| ());
     let _ = queue!(terminal.backend_mut(), EndSynchronizedUpdate);
     let flush_result = terminal.backend_mut().flush();
-    draw_result?;
-    flush_result
+    let drawn = draw_result.and(flush_result);
+    timing.end(Timed::ended(&drawn));
+    drawn
 }
 
 fn keep_only_text_attributes(buffer: &mut Buffer) {

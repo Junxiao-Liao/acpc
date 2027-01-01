@@ -23,7 +23,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 toml = "1.2"
 jsonc-parser = { version = "0.34", features = ["serde"] }
 dirs = "6"
-axum = { version = "0.8", features = ["json", "tokio", "http1", "ws"] }
+axum = { version = "0.8", features = ["json", "matched-path", "tokio", "http1", "ws"] }
 subtle = "2"
 url = "2"
 http-body-util = "0.1"

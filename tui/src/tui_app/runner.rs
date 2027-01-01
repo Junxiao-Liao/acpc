@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use acpc_core::diagnostics::program_is_ready;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
@@ -254,6 +255,7 @@ impl AppEventLoop {
             draw_synchronized(terminal, self.force_full_redraw, |frame| {
                 render::draw(frame, &self.state, &mut self.metrics);
             })?;
+            program_is_ready();
             self.dirty = false;
             self.history_changed = false;
             self.last_drawn = Instant::now();
