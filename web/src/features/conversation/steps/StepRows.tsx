@@ -1,5 +1,5 @@
 import { Lightbulb, ShieldCheck, ShieldX } from 'lucide-react'
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 
 import { classNames } from '../../../interface/classNames'
 import { joinParts, STRINGS } from '../../../strings'
@@ -64,11 +64,14 @@ export function StepLabel({ call }: { call: ToolCall }) {
 export const ToolStepRow = memo(function ToolStepRow({
   row,
   working,
+  open,
+  onToggle,
 }: {
   row: RowOf<'tool'>
   working: boolean
+  open: boolean
+  onToggle: (key: string) => void
 }) {
-  const [open, setOpen] = useState(false)
   const { call } = row
   const { folder } = useConversationContext()
   const detailed = hasStepDetail(call, folder)
@@ -77,7 +80,7 @@ export const ToolStepRow = memo(function ToolStepRow({
       <RowButton
         icon={STEP_ICONS[stepText(call, folder).kind]}
         open={open}
-        onToggle={() => setOpen(!open)}
+        onToggle={() => onToggle(row.key)}
         hasDetail={detailed}
         wraps={headingIsWhole(call)}
         failed={callFailed(call)}
@@ -103,17 +106,20 @@ export const ToolStepRow = memo(function ToolStepRow({
 export const ThoughtStepRow = memo(function ThoughtStepRow({
   row,
   working,
+  open,
+  onToggle,
 }: {
   row: RowOf<'thought'>
   working: boolean
+  open: boolean
+  onToggle: (key: string) => void
 }) {
-  const [open, setOpen] = useState(false)
   const seconds = secondsBetween(row.startedAt, row.endedAt)
   const done =
     seconds < 1 ? STRINGS.steps.thought : STRINGS.steps.thoughtFor(STRINGS.steps.duration(seconds))
   return (
     <li className="min-w-0">
-      <RowButton icon={Lightbulb} open={open} onToggle={() => setOpen(!open)} working={working}>
+      <RowButton icon={Lightbulb} open={open} onToggle={() => onToggle(row.key)} working={working}>
         {working ? STRINGS.steps.thinking : done}
       </RowButton>
       {open && (
@@ -125,8 +131,15 @@ export const ThoughtStepRow = memo(function ThoughtStepRow({
   )
 })
 
-export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: RowOf<'decision'> }) {
-  const [open, setOpen] = useState(false)
+export const DecisionStepRow = memo(function DecisionStepRow({
+  row,
+  open,
+  onToggle,
+}: {
+  row: RowOf<'decision'>
+  open: boolean
+  onToggle: (key: string) => void
+}) {
   const { folder } = useConversationContext()
   const allowed = !['deny', 'cancel'].includes(row.decision)
   return (
@@ -134,7 +147,7 @@ export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: Row
       <RowButton
         icon={allowed ? ShieldCheck : ShieldX}
         open={open}
-        onToggle={() => setOpen(!open)}
+        onToggle={() => onToggle(row.key)}
         hasDetail={false}
         wraps
         result={row.origin === undefined ? undefined : askerName(row.origin)}

@@ -3,7 +3,11 @@ import { expect, type Page, test } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { WORK_IDS } from '../../gallery/samples/catalog'
-import { longCodeConversation, runningConversation } from '../../gallery/samples/conversations'
+import {
+  longCodeConversation,
+  runningConversation,
+  thinkingConversation,
+} from '../../gallery/samples/conversations'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import {
   answered,
@@ -14,6 +18,7 @@ import {
   permissionRequested,
   type SampleEvent,
   type SampleStep,
+  tool,
   worksAgain,
 } from '../../gallery/samples/eventLog'
 import { watchLocalHost } from '../../support/localHost'
@@ -204,6 +209,49 @@ test('steps, changes and long code open in place', async ({ page }) => {
     .first()
     .click()
   await expect.poll(async () => (await code.boundingBox())?.height ?? 0).toBeGreaterThan(folded)
+})
+
+test('an open step stays open when a second step forms a group', async ({ page }) => {
+  const id = SESSION_IDS.thinking
+  const host = await openSession(page, id)
+  const thought = transcript(page).getByRole('button', { name: 'Thinking' })
+  await thought.click()
+  const body = transcript(page).getByText('The count drops only on days with a renamed station.')
+  await expect(thought).toHaveAttribute('aria-expanded', 'true')
+  await expect(thought).toBeFocused()
+  await expect(body).toBeVisible()
+
+  await host.send(
+    after(thinkingConversation(id), id, [
+      tool({
+        id: 'read-live',
+        title: 'Read import/stations.rs',
+        kind: 'read',
+        path: 'import/stations.rs',
+        status: 'in_progress',
+        input: { path: 'import/stations.rs' },
+      }),
+    ]),
+  )
+  const group = transcript(page).getByRole('button', { name: 'Reading import/stations.rs' })
+  await expect(group).toHaveAttribute('aria-expanded', 'false')
+  const finishedThought = transcript(page).getByRole('button', { name: /^Thought/ })
+  await expect(finishedThought).toHaveAttribute('aria-expanded', 'true')
+  await expect(finishedThought).toBeFocused()
+  await expect(body).toBeVisible()
+
+  await finishedThought.click()
+  await expect(finishedThought).toHaveCount(0)
+  await expect(body).toHaveCount(0)
+
+  await group.click()
+  await expect(group).toHaveAttribute('aria-expanded', 'true')
+  await finishedThought.click()
+  await expect(body).toBeVisible()
+  await group.click()
+  await expect(group).toHaveAttribute('aria-expanded', 'false')
+  await expect(finishedThought).toHaveCount(0)
+  await expect(body).toHaveCount(0)
 })
 
 test('a failed reply says why and can be asked for again', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { ListChecks } from 'lucide-react'
-import { memo, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 
 import { STRINGS } from '../../../strings'
 import { sameRows } from '../timeline/sameRows'
@@ -17,14 +17,31 @@ const isWorking = (row: StepRow): boolean =>
 const standsOut = (row: StepRow): boolean =>
   row.kind === 'decision' || (row.kind === 'tool' && callFailed(row.call))
 
-function StepOfGroup({ row, active }: { row: StepRow; active: boolean }) {
-  if (row.kind === 'decision') return <DecisionStepRow row={row} />
+function StepOfGroup({
+  row,
+  active,
+  open,
+  onToggle,
+}: {
+  row: StepRow
+  active: boolean
+  open: boolean
+  onToggle: (key: string) => void
+}) {
+  if (row.kind === 'decision') return <DecisionStepRow row={row} open={open} onToggle={onToggle} />
   const working = active && isWorking(row)
   return row.kind === 'tool' ? (
-    <ToolStepRow row={row} working={working} />
+    <ToolStepRow row={row} working={working} open={open} onToggle={onToggle} />
   ) : (
-    <ThoughtStepRow row={row} working={working} />
+    <ThoughtStepRow row={row} working={working} open={open} onToggle={onToggle} />
   )
+}
+
+function toggledKey(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  const next = new Set(keys)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  return next
 }
 
 function groupSeconds(rows: readonly StepRow[]): number {
@@ -52,30 +69,48 @@ function GroupLabel({ rows, current }: { rows: readonly StepRow[]; current?: Ste
 export const StepGroup = memo(
   function StepGroup({ rows, active }: { rows: readonly StepRow[]; active: boolean }) {
     const [open, setOpen] = useState(false)
-    if (rows.length === 1)
-      return (
-        <ol>
-          <StepOfGroup row={rows[0]} active={active} />
-        </ol>
-      )
-    const current = active ? rows.findLast(isWorking) : undefined
-    const standing = rows.filter(standsOut).slice(-MAX_STANDING_ROWS)
-    const shown = open ? rows : standing
+    const [openRows, setOpenRows] = useState<ReadonlySet<string>>(() => new Set())
+    const toggleRow = useCallback(
+      (key: string) => setOpenRows((current) => toggledKey(current, key)),
+      [],
+    )
+    const toggleGroup = () => {
+      if (open) setOpenRows(new Set())
+      setOpen(!open)
+    }
+    const grouped = rows.length > 1
+    const current = grouped && active ? rows.findLast(isWorking) : undefined
+    const standing = new Set(
+      rows
+        .filter(standsOut)
+        .slice(-MAX_STANDING_ROWS)
+        .map((row) => row.key),
+    )
+    const shown =
+      !grouped || open ? rows : rows.filter((row) => standing.has(row.key) || openRows.has(row.key))
     return (
       <div>
-        <RowButton
-          icon={ListChecks}
-          open={open}
-          onToggle={() => setOpen(!open)}
-          working={active}
-          result={active ? waitingText(current) : durationText(groupSeconds(rows))}
-        >
-          <GroupLabel rows={rows} current={current} />
-        </RowButton>
+        {grouped && (
+          <RowButton
+            icon={ListChecks}
+            open={open}
+            onToggle={toggleGroup}
+            working={active}
+            result={active ? waitingText(current) : durationText(groupSeconds(rows))}
+          >
+            <GroupLabel rows={rows} current={current} />
+          </RowButton>
+        )}
         {shown.length > 0 && (
-          <ol className="ml-2 border-l border-border pl-4.5">
+          <ol className={grouped ? 'ml-2 border-l border-border pl-4.5' : undefined}>
             {shown.map((row) => (
-              <StepOfGroup key={row.key} row={row} active={active} />
+              <StepOfGroup
+                key={row.key}
+                row={row}
+                active={active}
+                open={openRows.has(row.key)}
+                onToggle={toggleRow}
+              />
             ))}
           </ol>
         )}
