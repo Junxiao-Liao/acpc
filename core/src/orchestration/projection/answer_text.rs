@@ -167,27 +167,8 @@ impl AnswerCollector {
         if self.notices.len() >= MAX_FAILURE_NOTICES {
             return;
         }
-        let severity = update.get("severity").and_then(Value::as_str).unwrap_or("");
-        if severity == "info" {
+        let Some(mut line) = crate::session::failure_notice(update) else {
             return;
-        }
-        let title = update
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        if title.is_empty() {
-            return;
-        }
-        let description = update
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        let mut line = if description.is_empty() {
-            title.to_owned()
-        } else {
-            format!("{title} — {description}")
         };
         line.truncate(line.floor_char_boundary(NOTICE_LIMIT_BYTES));
         if !self.notices.iter().any(|existing| existing == &line) {

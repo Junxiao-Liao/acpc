@@ -1,3 +1,4 @@
+pub(crate) const CURRENT_DATE: &str = include_str!("../../prompts/current_date.md");
 pub(crate) const COMMON_DELEGATION_RULES: &str =
     include_str!("../../prompts/delegation/common_rules.md");
 pub(crate) const LEAD_COORDINATOR: &str =
@@ -225,4 +226,13 @@ pub fn render(
 
 pub fn render_static(source: &'static str, template: &str) -> anyhow::Result<String> {
     render(source, template, &[])
+}
+
+pub(crate) fn current_date() -> String {
+    jiff::ZonedDateTime::now().date().to_string()
+}
+
+pub(crate) fn current_date_line() -> anyhow::Result<String> {
+    let date = current_date();
+    render("current_date.md", CURRENT_DATE, &[("date", &date)])
 }

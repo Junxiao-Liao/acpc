@@ -22,12 +22,22 @@ pub struct SavedLeadChoices<'a> {
 
 impl SavedLeadChoices<'_> {
     pub async fn apply(&self, session: &mut Session) -> anyhow::Result<Option<String>> {
+        self.apply_with_mode(session, None).await
+    }
+
+    pub async fn apply_with_mode(
+        &self,
+        session: &mut Session,
+        mode_override: Option<&str>,
+    ) -> anyhow::Result<Option<String>> {
         self.remember_offered_controls(session).await;
         let settings = self.store.load_settings().await.ok();
         let model_in_use = self
             .apply_model_and_effort(session, settings.as_ref())
             .await?;
-        let approval_mode = settings.map(|settings| settings.approval_mode);
+        let approval_mode = mode_override
+            .map(str::to_owned)
+            .or_else(|| settings.map(|settings| settings.approval_mode));
         if let Some(mode) = approval_mode.filter(|mode| !mode.trim().is_empty()) {
             session.set_mode_or_manual_fallback(&mode).await?;
         }

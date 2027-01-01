@@ -19,6 +19,7 @@ hex.workspace = true
 http-body-util.workspace = true
 ignore.workspace = true
 interprocess.workspace = true
+jiff.workspace = true
 jsonc-parser.workspace = true
 process-wrap.workspace = true
 pulldown-cmark.workspace = true

@@ -10,6 +10,10 @@ pub(super) struct AnnouncedTools {
 }
 
 impl AnnouncedTools {
+    pub(super) fn has_open_calls(&self) -> bool {
+        !self.open_calls.is_empty()
+    }
+
     pub(super) fn follow(&mut self, update: &Value) {
         let kind = update.get("sessionUpdate").and_then(Value::as_str);
         if !matches!(kind, Some("tool_call" | "tool_call_update")) {

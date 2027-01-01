@@ -21,7 +21,7 @@ pub(crate) enum WebRequest {
     NotPublic,
 }
 
-pub(super) fn web_request(tool_call: Option<&Map<String, Value>>) -> Option<WebRequest> {
+pub(crate) fn web_request(tool_call: Option<&Map<String, Value>>) -> Option<WebRequest> {
     let tool_call = tool_call?;
     let kind = tool_call.get("kind").and_then(Value::as_str)?;
     let input = tool_call.get("rawInput").unwrap_or(&Value::Null);

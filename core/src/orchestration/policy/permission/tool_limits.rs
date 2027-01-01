@@ -178,7 +178,7 @@ fn requested_call_id(params: &Value) -> Option<&str> {
     .find_map(|place| params.pointer(place).and_then(Value::as_str))
 }
 
-fn requested_tool(params: &Value) -> ToolUse {
+pub(crate) fn requested_tool(params: &Value) -> ToolUse {
     let subject = params.get("subject").unwrap_or(&Value::Null);
     if subject.get("type").and_then(Value::as_str) == Some("command") {
         return built_in("execute");

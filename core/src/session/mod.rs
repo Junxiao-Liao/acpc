@@ -25,7 +25,9 @@ use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{SessionDelegation, SubagentControl};
 use crate::orchestration::usage_update::{ContextUsage, UsagePatch};
 use crate::peer::{Peer, Received, reject_agent_request};
-use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
+use crate::session_delegation::{
+    delegation_permission_reply, redacted_delegation_params, unattended_permission_reply,
+};
 use crate::session_notice::session_notice;
 use crate::turn_queue::TurnOutcome;
 use strings::{
@@ -54,6 +56,12 @@ mod updates;
 use updates::own_session_update;
 
 const STEER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnattendedPermission {
+    AllowReadOnly,
+    RejectAll,
+}
 
 #[derive(Debug)]
 pub(crate) enum SteerOutcome {

@@ -314,6 +314,14 @@ fn is_workspace_edit(tool_call: Option<&serde_json::Map<String, Value>>) -> bool
     )
 }
 
+pub(crate) fn allow_once_option(params: &Value) -> Option<String> {
+    parse_options(params)?.allow_once
+}
+
+pub(crate) fn reject_option(params: &Value) -> Option<String> {
+    parse_options(params)?.reject_once
+}
+
 pub(crate) fn reply(rpc_id: &Value, option: Option<&str>) -> Value {
     let outcome = match option {
         Some(option) => json!({"outcome":{"outcome":"selected","optionId":option}}),

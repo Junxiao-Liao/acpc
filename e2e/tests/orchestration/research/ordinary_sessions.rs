@@ -80,14 +80,25 @@ fn delegating(world: &AcpcWorld, role: &str, channel: Channel, task: &str) -> Sc
 }
 
 fn without_random_path(prompt: &str) -> String {
-    prompt
+    let prompt = prompt
         .split('`')
         .map(|part| match part.split_once("acpc-worker ") {
             Some((directory, rest)) if directory.starts_with('/') => format!("acpc-worker {rest}"),
             _ => part.to_owned(),
         })
         .collect::<Vec<_>>()
-        .join("`")
+        .join("`");
+    if prompt.is_empty() {
+        return prompt;
+    }
+    let pattern = regex::Regex::new(r"Current date: \d{4}-\d{2}-\d{2}").expect("date pattern");
+    assert!(
+        pattern.is_match(&prompt),
+        "session prompt missing Current date line: {prompt:?}"
+    );
+    pattern
+        .replace_all(&prompt, "Current date: <date>")
+        .into_owned()
 }
 
 fn told(records: &Path) -> Value {

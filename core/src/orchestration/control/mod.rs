@@ -151,7 +151,16 @@ fn session_delegation(
     (channel, mcp_servers): (DelegationChannel, Vec<Value>),
 ) -> anyhow::Result<SessionDelegation> {
     let instructions = delegation_instructions(&control, tier, active, channel)?;
-    let prompt = capabilities.system_prompt.then(|| instructions.clone());
+    let prompt = if capabilities.system_prompt {
+        if control.owner.shared.checks_citations() {
+            Some(instructions.clone())
+        } else {
+            let date_line = crate::prompts::current_date_line()?;
+            Some(format!("{}\n{date_line}", instructions.trim_end()))
+        }
+    } else {
+        None
+    };
     let bootstrap_pending = prompt.is_none();
     Ok(SessionDelegation {
         control,

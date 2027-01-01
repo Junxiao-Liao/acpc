@@ -4,6 +4,7 @@ use super::{
     ApprovalOpening, Session, UNSUPPORTED_CLIENT_RPC, Value, cancel_reply,
     delegation_permission_reply, invalid_params, parse_form, permission_reply,
     redacted_delegation_params, reject_agent_request, session_notice, t,
+    unattended_permission_reply,
 };
 use crate::orchestration::assignment::WorkingTurn;
 
@@ -51,6 +52,13 @@ impl Session {
                     )
                     .await?;
                 return self.follow_opening(opening, runtime, io).await;
+            }
+            if let Some(unattended) = context.unattended_permission {
+                runtime.prompt_evidence = true;
+                let reply =
+                    unattended_permission_reply(unattended, self.negotiated.version, &id, &params);
+                self.peer.send(reply).await?;
+                return Ok(());
             }
         }
         if method != "session/request_permission" {

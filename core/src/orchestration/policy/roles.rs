@@ -98,10 +98,11 @@ pub(crate) fn channel_instructions(
 }
 
 pub(crate) fn first_prompt(role: &str, task: &str) -> anyhow::Result<String> {
+    let date = prompts::current_date();
     prompts::render(
         "delegation/first_prompt.md",
         prompts::FIRST_PROMPT,
-        &[("role", role), ("task", task)],
+        &[("role", role.trim_end()), ("date", &date), ("task", task)],
     )
 }
 

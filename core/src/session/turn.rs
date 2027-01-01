@@ -9,6 +9,7 @@ use super::{
     SteerOutcome, StreamExt, TurnOutcome, Value, Version, mpsc, rpc, sleep_until, t,
 };
 use crate::failure::{failure_in_answer, failure_in_notice};
+use crate::orchestration::projection::message_content::{chunk_text, full_text};
 
 pub(super) type PendingDecision =
     std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Option<Value>>> + Send>>;
@@ -18,6 +19,7 @@ pub(super) struct TurnRuntime {
     pub(super) acknowledged: bool,
     pub(super) completion: Option<TurnOutcome>,
     pub(super) prompt_evidence: bool,
+    pub(super) has_agent_message: bool,
     pub(super) failure_notices: Vec<String>,
     pub(super) went_on_after_notice: bool,
     pub(super) refusals_told: HashSet<String>,
@@ -29,6 +31,7 @@ pub(super) struct TurnRuntime {
 
 pub(super) struct TurnContext<'a> {
     pub(super) broker: Option<&'a DecisionBroker>,
+    pub(super) unattended_permission: Option<super::UnattendedPermission>,
     pub(super) cancellation: &'a CancellationToken,
     pub(super) steer_tx: Option<&'a mpsc::UnboundedSender<SteerOutcome>>,
     pub(super) version: Version,
@@ -176,6 +179,7 @@ pub(super) fn apply_state_update(runtime: &mut TurnRuntime, update: &Value) -> a
     match update.get("state").and_then(Value::as_str) {
         Some("running" | "requires_action") => {
             runtime.prompt_evidence = true;
+            runtime.completion = None;
         }
         Some("idle")
             if matches!(
@@ -199,14 +203,30 @@ pub(super) fn apply_state_update(runtime: &mut TurnRuntime, update: &Value) -> a
                 Some("cancelled") => {
                     runtime.completion = Some(TurnOutcome::Cancelled);
                 }
-                Some(_) | None => {
+                Some(_) => {
                     runtime.completion = Some(TurnOutcome::Finished);
                 }
+                None if runtime.has_agent_message && !runtime.announced_tools.has_open_calls() => {
+                    runtime.completion = Some(TurnOutcome::Finished);
+                }
+                None => {}
             }
         }
         _ => {}
     }
     Ok(())
+}
+
+pub(super) fn has_non_empty_message(update: &Value) -> bool {
+    match update.get("sessionUpdate").and_then(Value::as_str) {
+        Some("agent_message_chunk") => {
+            chunk_text(update).is_some_and(|text| !text.trim().is_empty())
+        }
+        Some("agent_message") => update
+            .get("content")
+            .is_some_and(|content| !full_text(content).trim().is_empty()),
+        _ => false,
+    }
 }
 
 pub(crate) fn failure_notice(update: &Value) -> Option<String> {
@@ -216,23 +236,23 @@ pub(crate) fn failure_notice(update: &Value) -> Option<String> {
     if update.get("severity").and_then(Value::as_str) == Some("info") {
         return None;
     }
-    let title = update
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    if title.is_empty() {
-        return None;
-    }
-    let description = update
-        .get("description")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    if description.is_empty() {
-        Some(title.to_owned())
-    } else {
-        Some(format!("{title} — {description}"))
+    let field = |key| {
+        update
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    };
+    let title = field("title");
+    let message = field("message");
+    let description = field("description");
+    let head = title.or(message)?;
+    let detail = description
+        .or_else(|| title.and(message))
+        .filter(|text| *text != head);
+    match detail {
+        Some(detail) => Some(format!("{head} — {detail}")),
+        None => Some(head.to_owned()),
     }
 }
 

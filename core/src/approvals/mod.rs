@@ -10,7 +10,7 @@ pub mod public_addresses;
 mod question_parts;
 pub(crate) mod review_routing;
 mod strings;
-mod web_request;
+pub(crate) mod web_request;
 
 pub use broker::DecisionBroker;
 pub use broker_state::BrokerCard;

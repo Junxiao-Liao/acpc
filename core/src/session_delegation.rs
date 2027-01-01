@@ -4,15 +4,65 @@ use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::approvals::elicitation_request::decision_reply;
+use crate::approvals::permission_request::{
+    allow_once_option, reject_option, reply as permission_reply,
+};
+use crate::approvals::web_request::web_request;
 use crate::orchestration::control::SessionDelegation;
 use crate::orchestration::permission::{
     COORDINATOR_REASON, LeadPermissionPolicy, PermissionPolicyAction, as_request,
-    mcp_server_extraction, permission_policy_action, steering_reply,
+    mcp_server_extraction, permission_policy_action, requested_tool, steering_reply,
+    tool_command_text,
 };
 use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
 use crate::research::{no_edits, no_tools};
+use crate::session::UnattendedPermission;
 use crate::strings::session_delegation::DELEGATED_OPERATION_FAILED;
+
+pub(crate) fn unattended_permission_reply(
+    policy: UnattendedPermission,
+    version: Version,
+    rpc_id: &Value,
+    params: &Value,
+) -> Value {
+    if policy == UnattendedPermission::AllowReadOnly
+        && is_read_only_permission(params, version)
+        && let Some(option) = allow_once_option(params)
+    {
+        return permission_reply(rpc_id, Some(&option));
+    }
+    permission_reply(rpc_id, reject_option(params).as_deref())
+}
+
+fn is_read_only_permission(params: &Value, version: Version) -> bool {
+    let tool = requested_tool(params);
+    if tool.mcp_tool.is_some() || !matches!(tool.kind.as_str(), "read" | "search") {
+        return false;
+    }
+    let Some(tool_call) = permission_tool_call(params, version) else {
+        return false;
+    };
+    tool_command_text(tool_call).is_none() && web_request(tool_call.as_object()).is_none()
+}
+
+fn permission_tool_call(params: &Value, version: Version) -> Option<&Value> {
+    if version == Version::V1 {
+        return params.get("toolCall");
+    }
+    let Some(subject) = params.get("subject") else {
+        return params.get("toolCall");
+    };
+    if subject.get("type").and_then(Value::as_str) == Some("command") {
+        return None;
+    }
+    subject.get("toolCall").or_else(|| {
+        (subject.get("rawInput").is_some()
+            || subject.get("name").is_some()
+            || subject.get("kind").is_some())
+        .then_some(subject)
+    })
+}
 
 pub(crate) fn delegation_permission_reply(
     delegation: Option<&SessionDelegation>,

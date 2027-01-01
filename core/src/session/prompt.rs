@@ -13,13 +13,40 @@ use super::{
 
 use super::turn::{
     AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime,
-    apply_state_update, is_prompt_evidence, prompt_response_effect, record_failure_notice,
+    apply_state_update, has_non_empty_message, is_prompt_evidence, prompt_response_effect,
+    record_failure_notice,
 };
 use crate::session_delegation::follow_limited_tools;
 
 pub(crate) struct SteeringChannels<'a> {
     pub rx: &'a mut mpsc::UnboundedReceiver<String>,
     pub tx: mpsc::UnboundedSender<SteerOutcome>,
+}
+
+enum PromptPermission<'a> {
+    None,
+    Broker(&'a DecisionBroker),
+    Unattended(super::UnattendedPermission),
+}
+
+impl<'a> PromptPermission<'a> {
+    fn from_broker(broker: Option<&'a DecisionBroker>) -> Self {
+        broker.map_or(Self::None, Self::Broker)
+    }
+
+    fn broker(&self) -> Option<&'a DecisionBroker> {
+        match self {
+            Self::Broker(broker) => Some(broker),
+            Self::None | Self::Unattended(_) => None,
+        }
+    }
+
+    fn unattended(&self) -> Option<super::UnattendedPermission> {
+        match self {
+            Self::Unattended(policy) => Some(*policy),
+            Self::None | Self::Broker(_) => None,
+        }
+    }
 }
 
 impl Session {
@@ -29,6 +56,34 @@ impl Session {
         on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         self.prompt_with_decisions(text, None, on_update).await
+    }
+
+    pub(crate) async fn prompt_with_unattended_permission(
+        &mut self,
+        text: &str,
+        permission: super::UnattendedPermission,
+        on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let outcome = self
+            .prompt_controlled_inner(
+                text,
+                PromptPermission::Unattended(permission),
+                CancellationToken::new(),
+                on_update,
+                None,
+            )
+            .await?;
+        match outcome {
+            TurnOutcome::Finished => Ok(()),
+            TurnOutcome::Cancelled => Err(Failure::error(
+                FailureKind::Cancelled,
+                t!(PROMPT_CANCELLED).to_string(),
+            )),
+            TurnOutcome::Failed => Err(Failure::error(
+                FailureKind::Failed,
+                t!(PROMPT_FAILED).to_string(),
+            )),
+        }
     }
 
     pub async fn prompt_with_decisions(
@@ -60,8 +115,14 @@ impl Session {
         cancellation: CancellationToken,
         on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<TurnOutcome> {
-        self.prompt_controlled_inner(text, broker, cancellation, on_update, None)
-            .await
+        self.prompt_controlled_inner(
+            text,
+            PromptPermission::from_broker(broker),
+            cancellation,
+            on_update,
+            None,
+        )
+        .await
     }
 
     pub(crate) async fn prompt_controlled_with_steering(
@@ -72,18 +133,26 @@ impl Session {
         on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
         steering: Option<SteeringChannels<'_>>,
     ) -> anyhow::Result<TurnOutcome> {
-        self.prompt_controlled_inner(text, broker, cancellation, on_update, steering)
-            .await
+        self.prompt_controlled_inner(
+            text,
+            PromptPermission::from_broker(broker),
+            cancellation,
+            on_update,
+            steering,
+        )
+        .await
     }
 
     async fn prompt_controlled_inner(
         &mut self,
         text: &str,
-        broker: Option<&DecisionBroker>,
+        permission: PromptPermission<'_>,
         cancellation: CancellationToken,
         mut on_update: impl AsyncFnMut(Value) -> anyhow::Result<()>,
         steering: Option<SteeringChannels<'_>>,
     ) -> anyhow::Result<TurnOutcome> {
+        let broker = permission.broker();
+        let unattended_permission = permission.unattended();
         let (mut steer_rx, steer_tx) = match steering {
             Some(channels) => (Some(channels.rx), Some(channels.tx)),
             None => (None, None),
@@ -120,6 +189,7 @@ impl Session {
             };
             let context = TurnContext {
                 broker,
+                unattended_permission,
                 cancellation: &cancellation,
                 steer_tx: steer_tx.as_ref(),
                 version: self.negotiated.version,
@@ -129,6 +199,7 @@ impl Session {
                 acknowledged: false,
                 completion: None,
                 prompt_evidence: false,
+                has_agent_message: false,
                 failure_notices: Vec::new(),
                 went_on_after_notice: false,
                 refusals_told: HashSet::new(),
@@ -308,8 +379,15 @@ impl Session {
             .unwrap_or("");
         if kind == "state_update" {
             apply_state_update(runtime, &update)?;
-        } else if is_prompt_evidence(kind) {
-            runtime.prompt_evidence = true;
+        } else {
+            if has_non_empty_message(&update) {
+                runtime.has_agent_message = true;
+            } else if kind == "tool_call" {
+                runtime.has_agent_message = false;
+            }
+            if is_prompt_evidence(kind) {
+                runtime.prompt_evidence = true;
+            }
         }
         Ok(())
     }

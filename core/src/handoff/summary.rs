@@ -4,25 +4,27 @@ use std::time::Duration;
 
 use acpc_protocol::events::Event;
 use acpc_protocol::handoff::HandoffArtifact;
-use anyhow::{anyhow, ensure};
+use anyhow::anyhow;
 use rust_i18n::t;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use super::strings::{
-    ANSWER_EMPTY, ANSWER_TIMED_OUT, SUMMARY_HANDED_OVER, SUMMARY_MISSING, SUMMARY_NOT_READY,
+    ANSWER_EMPTY, ANSWER_EMPTY_WITH_CONTEXT, ANSWER_TIMED_OUT, SUMMARY_HANDED_OVER,
+    SUMMARY_MISSING, SUMMARY_NOT_READY,
 };
-use crate::diagnostics::LogFields;
+use crate::diagnostics::{LogFields, log_error};
+use crate::failure::{Failure, failure_in_notice};
 use crate::handoff::compile::SUMMARIZE_PREFIX;
 use crate::handoff::shorten_characters;
 use crate::local_events::LocalEventStore;
 use crate::native_connection::{NativeConnection, NewSession};
 use crate::orchestration::AnswerCollector;
 use crate::registry::Registry;
-use crate::session::Session;
+use crate::session::{Session, UnattendedPermission};
 use crate::session_notice::session_notice;
 
 const LONGEST_SILENCE: Duration = Duration::from_secs(60);
@@ -93,7 +95,14 @@ async fn summarize(
         .logged_as(LogFields::new().harness(id))
         .new_session(NewSession::in_directory(wire_cwd))
         .await?;
-    let summary = collect_answer(&mut session, &prompt, LONGEST_SILENCE, |_| {}).await;
+    let summary = collect_answer(
+        &mut session,
+        &prompt,
+        LONGEST_SILENCE,
+        UnattendedPermission::RejectAll,
+        |_| {},
+    )
+    .await;
     session.shutdown().await;
     summary.map(|text| printable_and_short(&text))
 }
@@ -111,18 +120,23 @@ pub(super) async fn collect_answer(
     session: &mut Session,
     prompt: &str,
     longest_silence: Duration,
+    permission: UnattendedPermission,
     mut on_text: impl FnMut(String),
 ) -> anyhow::Result<String> {
     let (updates, mut received) = mpsc::unbounded_channel::<Value>();
-    let mut turn = Box::pin(session.prompt(prompt, async move |update| {
-        updates.send(update).map_err(anyhow::Error::from)
-    }));
+    let mut turn = Box::pin(session.prompt_with_unattended_permission(
+        prompt,
+        permission,
+        async move |update| updates.send(update).map_err(anyhow::Error::from),
+    ));
     let mut answer = AnswerCollector::default();
+    let mut update_count: usize = 0;
     loop {
         tokio::select! {
             biased;
             update = received.recv() => match update {
                 Some(update) => {
+                    update_count += 1;
                     answer.push(&update);
                     on_text(answer.with_text(str::to_owned));
                 }
@@ -140,9 +154,44 @@ pub(super) async fn collect_answer(
     }
     drop(turn);
     while let Ok(update) = received.try_recv() {
+        update_count += 1;
         answer.push(&update);
     }
+    let failure_context = answer.failure_context();
     let text = answer.into_text();
-    ensure!(!text.trim().is_empty(), t!(ANSWER_EMPTY).to_string());
+    if text.trim().is_empty() {
+        return Err(empty_answer_error(
+            &session.peer.log_fields,
+            update_count,
+            failure_context,
+        ));
+    }
     Ok(text)
+}
+
+fn empty_answer_error(
+    log_fields: &LogFields,
+    update_count: usize,
+    failure_context: Option<String>,
+) -> anyhow::Error {
+    let fields = LogFields::clone(log_fields).details(json!({
+        "update_count": update_count,
+        "failure_context": failure_context,
+    }));
+    log_error(
+        "handoff",
+        "empty_answer",
+        failure_context
+            .clone()
+            .unwrap_or_else(|| t!(ANSWER_EMPTY).to_string()),
+        &fields,
+    );
+    match failure_context {
+        Some(context) => Failure {
+            detail: t!(ANSWER_EMPTY_WITH_CONTEXT, context = context).to_string(),
+            ..failure_in_notice(None, &context)
+        }
+        .into(),
+        None => anyhow!(t!(ANSWER_EMPTY).to_string()),
+    }
 }

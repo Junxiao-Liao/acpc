@@ -10,7 +10,7 @@ use crate::local_events::LocalEventStore;
 use crate::local_events::branch::BranchPoint;
 use crate::native_connection::{NativeConnection, NewSession};
 use crate::prompts;
-use crate::session::{SavedLeadChoices, Session};
+use crate::session::{SavedLeadChoices, Session, UnattendedPermission};
 
 const LONGEST_SILENCE: Duration = Duration::from_mins(10);
 
@@ -30,10 +30,11 @@ pub async fn answer_side_question(
     let registry = side.store.load_registry().await?;
     let harness = registry.harness(side.harness_id)?;
     let wire_cwd = harness.wire_cwd(side.local_cwd)?;
+    let date = prompts::current_date();
     let question = prompts::render(
         "handoff/side_question.md",
         prompts::SIDE_QUESTION,
-        &[("question", side.question)],
+        &[("date", &date), ("question", side.question)],
     )?;
     let conversation = match side.conversation {
         Some(BranchPoint { session, up_to_seq }) => {
@@ -65,9 +66,15 @@ async fn answer_with_choices(
     prompt: &str,
     on_text: impl FnMut(String),
 ) -> anyhow::Result<String> {
-    choices.apply(session).await?;
-    session
-        .set_mode_or_manual_fallback(ApprovalPolicy::Manual.as_str())
+    choices
+        .apply_with_mode(session, Some(ApprovalPolicy::Manual.as_str()))
         .await?;
-    collect_answer(session, prompt, LONGEST_SILENCE, on_text).await
+    collect_answer(
+        session,
+        prompt,
+        LONGEST_SILENCE,
+        UnattendedPermission::AllowReadOnly,
+        on_text,
+    )
+    .await
 }

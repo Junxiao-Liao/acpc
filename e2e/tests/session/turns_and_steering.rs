@@ -327,3 +327,122 @@ async fn a_waiting_prompt_goes_to_the_restarted_harness() {
         "{events:?}"
     );
 }
+
+#[tokio::test]
+async fn v2_transient_idle_before_message_does_not_end_turn_early() {
+    let world = AcpcWorld::new();
+    let mut scenario = standard_scenario(&world, FakeVersion::V2);
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: Some(true),
+        steps: vec![
+            Step::Update {
+                update: serde_json::json!({
+                    "sessionUpdate": "user_message_chunk",
+                    "content": {"type": "text", "text": "hello"},
+                }),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            Step::Update {
+                update: serde_json::json!({
+                    "sessionUpdate": "agent_thought_chunk",
+                    "content": {"type": "text", "text": "thinking"},
+                }),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            Step::Update {
+                update: serde_json::json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "tool-1",
+                    "kind": "read",
+                    "title": "Read file",
+                    "status": "in_progress",
+                }),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            Step::Update {
+                update: serde_json::json!({
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": "tool-1",
+                    "status": "completed",
+                }),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            Step::Text {
+                text: "delayed final answer".into(),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+        ],
+    }];
+    world.seed_fake_harness("turns", &scenario);
+    let completed = world.prompt("turns", "hello").await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stdout, "delayed final answer");
+    world.assert_clean_fixture();
+}
+
+#[tokio::test]
+async fn v2_transient_idle_during_tool_after_preamble_waits_for_final_message() {
+    let world = AcpcWorld::new();
+    let mut scenario = standard_scenario(&world, FakeVersion::V2);
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: Some(true),
+        steps: vec![
+            Step::Text {
+                text: "checking".into(),
+            },
+            Step::Update {
+                update: serde_json::json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "tool-2",
+                    "kind": "read",
+                    "title": "Read file",
+                    "status": "in_progress",
+                }),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            Step::Update {
+                update: serde_json::json!({
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": "tool-2",
+                    "status": "completed",
+                }),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            Step::Text {
+                text: "done".into(),
+            },
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+        ],
+    }];
+    world.seed_fake_harness("turns", &scenario);
+    let completed = world.prompt("turns", "hello").await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stdout, "checking\ndone");
+    world.assert_clean_fixture();
+}
