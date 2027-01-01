@@ -171,24 +171,20 @@ fn resolve_response_schema(resolve: &ToolCopy) -> Value {
     let content = param_description(resolve, "content");
     json!({
         "type":"object",
-        "description":response,
-        "oneOf":[
-            {
-                "properties":{
-                    "decision":{"const":"answer","description":decision},
-                    "content":{"type":"object","description":content}
-                },
-                "required":["decision","content"],
-                "additionalProperties":false
+        "properties":{
+            "decision":{
+                "type":"string",
+                "enum":["answer","allow_once","deny","escalate","cancel"],
+                "description":decision
             },
-            {
-                "properties":{
-                    "decision":{"type":"string","enum":["allow_once","deny","escalate","cancel"],"description":decision}
-                },
-                "required":["decision"],
-                "additionalProperties":false
+            "content":{
+                "type":"object",
+                "description":content
             }
-        ]
+        },
+        "required":["decision"],
+        "additionalProperties":false,
+        "description":response
     })
 }
 
@@ -234,7 +230,7 @@ fn cancel_tool_definition(cancel: &ToolCopy) -> Value {
         "description":cancel.tool.description,
         "inputSchema":{
             "type":"object",
-            "properties":{"handle":{"type":"string","minLength":1,"description":handle}},
+            "properties":{"handle":{"type":"string","minLength":1,"maxLength":128,"description":handle}},
             "required":["handle"],
             "additionalProperties":false
         }

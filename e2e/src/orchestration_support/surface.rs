@@ -48,6 +48,7 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
         .expect("tools array");
     assert_surface_tools(tools);
     assert_review_response_schema(tools);
+    assert_cancel_schema(tools);
     assert_delegate_schema(tools);
 }
 
@@ -84,6 +85,30 @@ fn assert_surface_tools(tools: &[Value]) {
     );
 }
 
+fn assert_no_one_of_or_const(value: &Value, path: &str) {
+    match value {
+        Value::Object(map) => {
+            assert!(
+                !map.contains_key("oneOf"),
+                "schema at {path} must not use oneOf: {value}"
+            );
+            assert!(
+                !map.contains_key("const"),
+                "schema at {path} must not use const: {value}"
+            );
+            for (key, child) in map {
+                assert_no_one_of_or_const(child, &format!("{path}.{key}"));
+            }
+        }
+        Value::Array(items) => {
+            for (index, child) in items.iter().enumerate() {
+                assert_no_one_of_or_const(child, &format!("{path}[{index}]"));
+            }
+        }
+        _ => {}
+    }
+}
+
 fn assert_review_response_schema(tools: &[Value]) {
     let review_schema = tools
         .iter()
@@ -91,6 +116,19 @@ fn assert_review_response_schema(tools: &[Value]) {
         .and_then(|tool| tool["inputSchema"]["properties"]["response"].as_object())
         .expect("review response schema");
     let review_schema = Value::Object(review_schema.clone());
+    assert_no_one_of_or_const(&review_schema, "resolve_subagent_review.response");
+    assert_eq!(review_schema["required"], json!(["decision"]));
+    assert_eq!(review_schema["additionalProperties"], json!(false));
+    assert_eq!(
+        review_schema["properties"]["decision"]["enum"],
+        json!(["answer", "allow_once", "deny", "escalate", "cancel"])
+    );
+    assert_eq!(
+        review_schema["properties"]["content"]["description"].as_str(),
+        Some(
+            "Object matching ticket schema. Required when decision is \"answer\"; omit otherwise."
+        )
+    );
     let validator = jsonschema::draft202012::new(&review_schema).expect("review schema validator");
     for valid in [
         json!({"decision":"allow_once"}),
@@ -105,10 +143,9 @@ fn assert_review_response_schema(tools: &[Value]) {
         );
     }
     for invalid in [
+        json!({}),
         json!({"decision":"allow_once","extra":true}),
-        json!({"decision":"allow_once","content":null}),
         json!({"decision":"answer","content":"not-an-object"}),
-        json!({"decision":"answer"}),
         json!({"decision":"bogus"}),
     ] {
         assert!(
@@ -116,6 +153,22 @@ fn assert_review_response_schema(tools: &[Value]) {
             "invalid review response accepted: {invalid}"
         );
     }
+}
+
+fn assert_cancel_schema(tools: &[Value]) {
+    let cancel_schema = tools
+        .iter()
+        .find(|tool| tool["name"].as_str() == Some("cancel_subagent"))
+        .map(|tool| &tool["inputSchema"])
+        .expect("cancel_subagent schema");
+    assert_eq!(
+        cancel_schema["properties"]["handle"]["maxLength"],
+        json!(128),
+        "cancel_subagent handle must cap maxLength at 128: {cancel_schema}"
+    );
+    let validator = jsonschema::draft202012::new(cancel_schema).expect("cancel schema validator");
+    assert!(validator.is_valid(&json!({"handle": "a".repeat(128)})));
+    assert!(!validator.is_valid(&json!({"handle": "a".repeat(129)})));
 }
 
 fn assert_delegate_schema(tools: &[Value]) {
