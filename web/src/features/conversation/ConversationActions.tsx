@@ -4,6 +4,7 @@ import { Button } from '../../interface/actions/Button'
 import { IconButton } from '../../interface/actions/IconButton'
 import { StatusDot } from '../../interface/feedback/StatusDot'
 import { joinParts, STRINGS } from '../../strings'
+import { harnessName, modelName } from '../models/agentNames'
 import type { SessionChanges } from './changes/sessionChanges'
 import type { ConversationPanelState } from './panel/useConversationPanel'
 import { LineCounts } from './steps/LineCounts'
@@ -84,5 +85,44 @@ export function ConversationActions({
         onClick={panel.toggleDetails}
       />
     </>
+  )
+}
+
+export function TierBadge({
+  harness,
+  model,
+  modelNameGiven,
+  workerRows,
+}: {
+  harness?: string
+  model?: string
+  modelNameGiven?: string
+  workerRows: readonly WorkerTreeRow[]
+}) {
+  const total = workerRows.length
+  if (total === 0) return null
+  const running = workerRows.filter(({ worker }) => worker.status === 'running').length
+  const waiting = workerRows.filter(({ worker }) => workerAsks(worker)).length
+  const failed = workerRows.filter(({ worker }) => worker.status === 'failed').length
+  const state = waiting > 0 ? 'waiting' : failed > 0 ? 'failed' : running > 0 ? 'working' : 'idle'
+  const label =
+    running > 0
+      ? STRINGS.chat.crew.leadWorkersRunning(total, running)
+      : STRINGS.chat.crew.leadWorkers(total)
+  const agent = [
+    harness ? harnessName(harness) : undefined,
+    model ? modelName(model, modelNameGiven) : undefined,
+  ]
+    .filter((part): part is string => typeof part === 'string' && part !== '')
+    .join(' · ')
+  const title = agent === '' ? label : `${agent} · ${label}`
+  return (
+    <span
+      className="hidden max-w-[18rem] items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-meta text-text-secondary sm:inline-flex"
+      title={title}
+    >
+      <StatusDot state={state === 'idle' ? 'working' : state} />
+      <span className="truncate">{label}</span>
+    </span>
   )
 }

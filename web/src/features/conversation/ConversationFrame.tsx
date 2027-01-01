@@ -13,6 +13,7 @@ export type ConversationFrameProps = {
   place?: ReactNode
   menu?: ReactNode
   actions?: ReactNode
+  status?: ReactNode
   intro?: ReactNode
   scroll?: ConversationScroll
   jump?: { label: string; go: () => void }
@@ -31,6 +32,7 @@ export function ConversationFrame({
   place,
   menu,
   actions,
+  status,
   intro,
   scroll,
   jump,
@@ -52,6 +54,7 @@ export function ConversationFrame({
           lined={scrolled && !starting}
           titleShown={!starting || menu !== undefined}
         >
+          {status}
           {actions}
         </PageHeader>
         <div className={classNames('relative min-h-0', starting ? 'flex-[2] shrink-0' : 'flex-1')}>

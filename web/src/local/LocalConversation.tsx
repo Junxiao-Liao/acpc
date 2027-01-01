@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 
-import { ConversationActions } from '../features/conversation/ConversationActions'
+import { ConversationActions, TierBadge } from '../features/conversation/ConversationActions'
 import { ConversationShell } from '../features/conversation/ConversationShell'
 import { FolderPlace } from '../features/conversation/FolderPlace'
 import { ConversationPanel } from '../features/conversation/panel/ConversationPanel'
@@ -23,6 +23,15 @@ import { RemoteControlDialog } from './remoteControl/RemoteControlDialog'
 
 const SIGN_IN_ADDRESS = routeAddress({ page: 'settings', section: 'harnesses' })
 
+const localEmptyFacts = (
+  harness: string | undefined,
+  model: string | undefined,
+  givenName: string | undefined,
+) => [
+  { label: STRINGS.chat.emptyConversation.harness, value: harness ? harnessName(harness) : '' },
+  { label: STRINGS.chat.emptyConversation.model, value: model ? modelName(model, givenName) : '' },
+]
+
 type Props = {
   id: string
   session: Summary | undefined
@@ -36,33 +45,27 @@ type Props = {
   onDecisionFocusConsumed?: () => void
 }
 
-export default function LocalConversation({
-  id,
-  session,
-  active,
-  busy,
-  canSwarm,
-  harnesses,
-  onResume,
-  onRelease,
-  focusDecisionId = null,
-  onDecisionFocusConsumed,
-}: Props) {
-  const view = useLocalConversationView({
+type View = ReturnType<typeof useLocalConversationView>
+
+function LocalBody({ props, view }: { props: Props; view: View }) {
+  const {
     id,
+    session,
     active,
     busy,
-    harnessSlug: session?.harness,
+    canSwarm,
+    harnesses,
     onResume,
-  })
-  useReportedActivity(id, active && view.turns.active !== null)
+    onRelease,
+    focusDecisionId = null,
+    onDecisionFocusConsumed,
+  } = props
   const { panel } = view
   const harness = view.slashState.harness ?? session?.harness
   const model = view.liveControls.model ?? view.controlsState.controls?.current_model
   const givenName = view.controlsState.controls?.models.find(({ id }) => id === model)?.name
   const starting =
     view.ready && view.rows.length === 0 && !view.canLoadOlder && nothingAsked(view.turns)
-
   const folder = session?.cwd
   const { send, cancelTurn } = view.actions
   const turn = useStopTurn(active ? view.turns.active : null, cancelTurn)
@@ -91,11 +94,11 @@ export default function LocalConversation({
       view.openModelControl,
     ],
   )
-
+  const title = session?.title ?? STRINGS.works.localWorkspace.untitled
   return (
     <>
       <ConversationShell
-        title={session?.title ?? STRINGS.works.localWorkspace.untitled}
+        title={title}
         place={folder ? <FolderPlace folder={folder} /> : undefined}
         menu={
           <LocalConversationMenu
@@ -106,6 +109,14 @@ export default function LocalConversation({
             harnesses={harnesses}
             onResume={() => void onResume()}
             onRelease={onRelease}
+          />
+        }
+        status={
+          <TierBadge
+            harness={harness}
+            model={model}
+            modelNameGiven={givenName}
+            workerRows={view.workerRows}
           />
         }
         actions={
@@ -119,6 +130,11 @@ export default function LocalConversation({
           </>
         }
         intro={starting ? <Greeting title={STRINGS.home.greeting} /> : undefined}
+        empty={{
+          title,
+          facts: localEmptyFacts(harness, model, givenName),
+          onChooseModel: active ? view.openModelControl : undefined,
+        }}
         context={context}
         scroll={view.scroll}
         history={view}
@@ -164,4 +180,16 @@ export default function LocalConversation({
       {view.remote.asking && active && <RemoteControlDialog remote={view.remote} />}
     </>
   )
+}
+
+export default function LocalConversation(props: Props) {
+  const view = useLocalConversationView({
+    id: props.id,
+    active: props.active,
+    busy: props.busy,
+    harnessSlug: props.session?.harness,
+    onResume: props.onResume,
+  })
+  useReportedActivity(props.id, props.active && view.turns.active !== null)
+  return <LocalBody props={props} view={view} />
 }

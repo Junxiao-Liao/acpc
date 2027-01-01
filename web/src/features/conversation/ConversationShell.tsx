@@ -11,11 +11,18 @@ import { ReportOfRoute } from './research/report/ReportOfRoute'
 import type { Row } from './timeline/rows'
 import type { TurnState } from './timeline/turnState'
 import { type ConversationHistory, EarlierMessages } from './transcript/EarlierMessages'
+import { EmptyConversation } from './transcript/EmptyConversation'
 import { Transcript } from './transcript/Transcript'
 import { TurnStatus } from './transcript/TurnStatus'
 import type { ConversationScroll } from './useConversationScroll'
 import type { WorkerNode } from './workers'
 import { WorkersContext } from './workers/WorkersContext'
+
+type EmptyState = {
+  title: string
+  facts: readonly { label: string; value: string }[]
+  onChooseModel?: () => void
+}
 
 type ConversationShellProps = Omit<
   ConversationFrameProps,
@@ -32,6 +39,7 @@ type ConversationShellProps = Omit<
   boards: BoardsState
   context: ConversationActionsValue
   afterTranscript?: ReactNode
+  empty?: EmptyState
 }
 
 const stepsAreRunning = (rows: readonly Row[]): boolean => {
@@ -51,6 +59,7 @@ export function ConversationShell({
   boards,
   context,
   afterTranscript,
+  empty,
   ...frame
 }: ConversationShellProps) {
   const workersById = useMemo(
@@ -61,12 +70,20 @@ export function ConversationShell({
     scroll.follow()
     if (usedKeyboard()) document.getElementById(COMPOSER_AREA_ID)?.focus({ preventScroll: true })
   }
+  const showEmpty = !loading && rows.length === 0 && !history.canLoadOlder && empty !== undefined
   return (
     <ConversationContext value={context}>
       <WorkersContext value={workersById}>
         <BoardsContext value={boards}>
           <ConversationFrame
             {...frame}
+            intro={
+              showEmpty && frame.intro === undefined ? (
+                <EmptyConversation {...empty} />
+              ) : (
+                frame.intro
+              )
+            }
             label={STRINGS.chat.conversation.conversation}
             scroll={scroll}
             jump={

@@ -7,6 +7,9 @@ export const CHAT_STRINGS = {
     running: (count: number) => `${count} running`,
     waiting: (count: number) => `${count} waiting for you`,
     failed: (count: number) => `${count} failed`,
+    leadWorkers: (count: number) => `Lead → ${count} ${pluralize(count, 'worker')}`,
+    leadWorkersRunning: (total: number, running: number) =>
+      `Lead → ${total} ${pluralize(total, 'worker')} · ${running} running`,
   },
   changes: {
     title: 'Changes',
@@ -78,6 +81,15 @@ export const CHAT_STRINGS = {
     showAll: 'Show all',
     showLess: 'Show less',
     hiddenWorkers: (count: number) => `${count} more ${pluralize(count, 'worker')}`,
+  },
+  emptyConversation: {
+    title: 'Ready when you are',
+    hint: 'Start with a message, or choose a model and effort.',
+    model: 'Model',
+    harness: 'Harness',
+    workers: (count: number) => `${count} ${pluralize(count, 'worker')}`,
+    noWorkers: 'No workers',
+    chooseModel: 'Choose model and effort',
   },
   failure: {
     title: 'The reply failed',

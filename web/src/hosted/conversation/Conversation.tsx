@@ -1,7 +1,7 @@
 import { GhostIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 
-import { ConversationActions } from '../../features/conversation/ConversationActions'
+import { ConversationActions, TierBadge } from '../../features/conversation/ConversationActions'
 import { ConversationShell } from '../../features/conversation/ConversationShell'
 import { ConversationPanel } from '../../features/conversation/panel/ConversationPanel'
 import type { Fact } from '../../features/conversation/panel/Facts'
@@ -45,6 +45,18 @@ const runningReply = (attempt: AttemptPreview | null): ActiveTurn | null => {
   return id && isRunning(attempt) ? { id, stopping: false } : null
 }
 
+const emptyFactsOf = (
+  harness: string | undefined,
+  model: string | undefined,
+  modelNameGiven: string | undefined,
+) => [
+  { label: STRINGS.chat.emptyConversation.harness, value: harness ? harnessName(harness) : '' },
+  {
+    label: STRINGS.chat.emptyConversation.model,
+    value: model ? modelName(model, modelNameGiven) : '',
+  },
+]
+
 function HeaderDetail({ selection, starting }: { selection: Selection; starting: boolean }) {
   if (selection.kind !== 'secret' || starting) return null
   return (
@@ -66,22 +78,65 @@ function StartGreeting({ temporary }: { temporary: boolean }) {
 const activeTurn = ({ view, interactive, turns }: HostedConversation): ActiveTurn | null =>
   interactive ? turns.active : runningReply(view.preview)
 
-export default function Conversation({
-  selection,
-  onClosed,
-  onLeave,
-  onMissing,
-  focusDecisionId = null,
-  onDecisionFocusConsumed,
-}: {
+const canShowEmpty = (
+  selection: Selection,
+  view: HostedConversation['view'],
+  turns: HostedConversation['turns'],
+): boolean =>
+  selection.kind !== 'cloud' &&
+  selection.offline !== true &&
+  view.ready &&
+  view.rows.length === 0 &&
+  !view.canLoadOlder &&
+  nothingAsked(turns)
+
+function useConversationContextValue(
+  selection: Selection,
+  isCloud: boolean,
+  working: boolean,
+  panel: HostedConversation['panel'],
+  turn: ReturnType<typeof useStopTurn>,
+  view: HostedConversation['view'],
+  changeModel: () => void,
+) {
+  const sendAgain =
+    view.closed || (isCloud && working)
+      ? undefined
+      : (text: string, research?: ResearchRequest) => void view.send(text, research)
+  return useMemo(
+    () => ({
+      folder: selection.cwd,
+      openWorker: panel.openWorker,
+      openBoard: panel.openBoard,
+      openResearch: panel.openResearch,
+      openReport,
+      turn,
+      preview: panel.openArtifact,
+      sendAgain,
+      changeModel,
+    }),
+    [
+      selection.cwd,
+      panel.openWorker,
+      panel.openBoard,
+      panel.openResearch,
+      panel.openArtifact,
+      turn,
+      sendAgain,
+      changeModel,
+    ],
+  )
+}
+
+type ScreenProps = {
   selection: Selection
-  onClosed: (id: string) => void
+  hosted: HostedConversation
   onLeave: (selection: Selection) => Promise<void>
-  onMissing: (id: string) => void
-  focusDecisionId?: string | null
+  focusDecisionId: string | null
   onDecisionFocusConsumed?: () => void
-}) {
-  const hosted = useHostedConversationView(selection, onClosed)
+}
+
+function useHostedScreenState(selection: Selection, hosted: HostedConversation) {
   const { view, panel, turns } = hosted
   const [asking, setAsking] = useState<'leave' | 'switch' | null>(null)
   const [modelSignal, setModelSignal] = useState(0)
@@ -89,19 +144,23 @@ export default function Conversation({
   const active = activeTurn(hosted)
   const working = active !== null || (isCloud && view.sending)
   useReportedActivity(selection.id, working)
-  useEffect(() => {
-    if (view.missing) onMissing(selection.id)
-  }, [view.missing, onMissing, selection.id])
-
-  const starting =
-    selection.kind !== 'cloud' &&
-    selection.offline !== true &&
-    view.ready &&
-    view.rows.length === 0 &&
-    !view.canLoadOlder &&
-    nothingAsked(turns)
+  const starting = canShowEmpty(selection, view, turns)
   const chatTargets = useChatTargets(isCloud ? selection.id : undefined)
-  const harness = hosted.slashState.harness ?? selection.harness ?? chatTargets.targets?.harness
+  const harness =
+    hosted.slashState.harness ?? selection.harness ?? chatTargets.targets?.harness ?? undefined
+  const emptyModel = hosted.currentModel?.id ?? chatTargets.targets?.model ?? undefined
+  const emptyModelName = hosted.currentModel?.name
+  const turn = useStopTurn(active, view.stopTurn)
+  const changeModel = isCloud ? () => setModelSignal((n) => n + 1) : hosted.openModelControl
+  const context = useConversationContextValue(
+    selection,
+    isCloud,
+    working,
+    panel,
+    turn,
+    view,
+    changeModel,
+  )
   const control = isCloud ? (
     <CloudModelMenu
       chatTargets={chatTargets}
@@ -111,53 +170,60 @@ export default function Conversation({
   ) : (
     <SessionControlMenus hosted={hosted} offline={selection.offline === true} harness={harness} />
   )
+  return {
+    asking,
+    setAsking,
+    isCloud,
+    starting,
+    harness,
+    emptyModel,
+    emptyModelName,
+    turn,
+    context,
+    control,
+  }
+}
 
-  const turn = useStopTurn(active, view.stopTurn)
-  const context = useMemo(
-    () => ({
-      folder: selection.cwd,
-      openWorker: panel.openWorker,
-      openBoard: panel.openBoard,
-      openResearch: panel.openResearch,
-      openReport,
-      turn,
-      preview: panel.openArtifact,
-      sendAgain:
-        view.closed || (isCloud && working)
-          ? undefined
-          : (text: string, research?: ResearchRequest) => void view.send(text, research),
-      changeModel: isCloud
-        ? () => setModelSignal((current) => current + 1)
-        : hosted.openModelControl,
-    }),
-    [
-      selection.cwd,
-      isCloud,
-      working,
-      panel.openWorker,
-      panel.openBoard,
-      panel.openResearch,
-      panel.openArtifact,
-      turn,
-      view.closed,
-      view.send,
-      hosted.openModelControl,
-    ],
-  )
-
+function ConversationScreen({
+  selection,
+  hosted,
+  onLeave,
+  focusDecisionId,
+  onDecisionFocusConsumed,
+}: ScreenProps) {
+  const { view, panel, turns } = hosted
+  const s = useHostedScreenState(selection, hosted)
+  const facts = conversationFacts(selection, {
+    harness: s.harness,
+    model: hosted.currentModel?.id ?? s.emptyModel,
+    givenName: hosted.currentModel?.name ?? s.emptyModelName,
+  })
+  const empty = {
+    title: selection.title,
+    facts: emptyFactsOf(s.harness, s.emptyModel, s.emptyModelName),
+    onChooseModel: s.context.changeModel,
+  }
   return (
     <>
       <ConversationShell
         title={selection.title}
-        detail={<HeaderDetail selection={selection} starting={starting} />}
+        detail={<HeaderDetail selection={selection} starting={s.starting} />}
         place={placeOf(selection)}
         menu={
           <ConversationMenu
             selection={selection}
             canSwitchHarness={hosted.canSwitch && !view.closed}
             onDetails={panel.toggleDetails}
-            onSwitchHarness={() => setAsking('switch')}
-            onLeave={() => setAsking('leave')}
+            onSwitchHarness={() => s.setAsking('switch')}
+            onLeave={() => s.setAsking('leave')}
+          />
+        }
+        status={
+          <TierBadge
+            harness={s.harness}
+            model={s.emptyModel}
+            modelNameGiven={s.emptyModelName}
+            workerRows={hosted.workerRows}
           />
         }
         actions={
@@ -167,19 +233,16 @@ export default function Conversation({
             changes={hosted.changes}
           />
         }
-        intro={starting ? <StartGreeting temporary={selection.kind === 'secret'} /> : undefined}
-        context={context}
+        intro={s.starting ? <StartGreeting temporary={selection.kind === 'secret'} /> : undefined}
+        empty={empty}
+        context={s.context}
         scroll={hosted.scroll}
         history={view}
         panel={
           <ConversationPanel
             panel={panel}
             conversationId={selection.id}
-            facts={conversationFacts(selection, {
-              harness,
-              model: hosted.currentModel?.id ?? chatTargets.targets?.model,
-              givenName: hosted.currentModel?.name,
-            })}
+            facts={facts}
             events={view.liveEvents}
             everyEvent={view.everyEvent}
             rows={view.rows}
@@ -194,9 +257,9 @@ export default function Conversation({
           <HostedFooter
             selection={selection}
             hosted={hosted}
-            control={control}
-            starting={starting}
-            turn={turn}
+            control={s.control}
+            starting={s.starting}
+            turn={s.turn}
             focusDecisionId={focusDecisionId}
             onDecisionFocusConsumed={onDecisionFocusConsumed}
           />
@@ -211,21 +274,52 @@ export default function Conversation({
         }
         asking={hosted.approvals.length + hosted.forms.length > 0}
         rows={view.rows}
-        turns={isCloud ? undefined : turns}
+        turns={s.isCloud ? undefined : turns}
         workers={hosted.workers}
         boards={hosted.boards}
-        afterTranscript={isCloud && <PreviewedReply preview={view.preview} />}
+        afterTranscript={s.isCloud ? <PreviewedReply preview={view.preview} /> : undefined}
       />
-      {asking === 'switch' && (
-        <SwitchHarnessDialog onSwitch={view.switchHarness} onClose={() => setAsking(null)} />
+      {s.asking === 'switch' && (
+        <SwitchHarnessDialog onSwitch={view.switchHarness} onClose={() => s.setAsking(null)} />
       )}
-      {asking === 'leave' && (
+      {s.asking === 'leave' && (
         <LeaveDialog
           selection={selection}
           onConfirm={() => onLeave(selection)}
-          onClose={() => setAsking(null)}
+          onClose={() => s.setAsking(null)}
         />
       )}
     </>
+  )
+}
+
+export default function Conversation(props: {
+  selection: Selection
+  onClosed: (id: string) => void
+  onLeave: (selection: Selection) => Promise<void>
+  onMissing: (id: string) => void
+  focusDecisionId?: string | null
+  onDecisionFocusConsumed?: () => void
+}) {
+  const {
+    selection,
+    onClosed,
+    onLeave,
+    onMissing,
+    focusDecisionId = null,
+    onDecisionFocusConsumed,
+  } = props
+  const hosted = useHostedConversationView(selection, onClosed)
+  useEffect(() => {
+    if (hosted.view.missing) onMissing(selection.id)
+  }, [hosted.view.missing, onMissing, selection.id])
+  return (
+    <ConversationScreen
+      selection={selection}
+      hosted={hosted}
+      onLeave={onLeave}
+      focusDecisionId={focusDecisionId}
+      onDecisionFocusConsumed={onDecisionFocusConsumed}
+    />
   )
 }
