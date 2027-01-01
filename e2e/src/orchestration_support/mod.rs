@@ -91,6 +91,19 @@ pub fn prompt_file(path: &str) -> String {
         .expect("prompt file")
 }
 
+pub fn without_final_date(system_text: &str) -> &str {
+    let (before, date) = system_text
+        .rsplit_once("\nCurrent date: ")
+        .unwrap_or_else(|| panic!("no date line in {system_text:?}"));
+    assert!(
+        regex::Regex::new(r"^\d{4}-\d{2}-\d{2}$")
+            .expect("date regex")
+            .is_match(date),
+        "the date is not the last line: {system_text:?}"
+    );
+    before
+}
+
 pub fn simple_join_worker(gate: &std::path::Path) -> crate::fake_acp_spec::PromptScript {
     crate::fake_acp_spec::PromptScript {
         expect_text: None,

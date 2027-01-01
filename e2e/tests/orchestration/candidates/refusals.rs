@@ -3,7 +3,7 @@ use acpc_e2e::fake_acp_spec::{FakeVersion, finish, text};
 use acpc_e2e::orchestration_support::surface::surface_request;
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, prompt_file, read_jsonl, role_paths,
-    simple_join_worker,
+    simple_join_worker, without_final_date,
 };
 use serde_json::json;
 
@@ -107,7 +107,8 @@ async fn a_single_candidate_needs_no_choice() -> anyhow::Result<()> {
             &prompt_file("delegation/channel_mcp.md"),
         );
     assert_eq!(
-        told.replace(&prompt_file("delegation/no_native_delegation.md"), "")
+        without_final_date(told)
+            .replace(&prompt_file("delegation/no_native_delegation.md"), "")
             .trim(),
         role.trim()
     );

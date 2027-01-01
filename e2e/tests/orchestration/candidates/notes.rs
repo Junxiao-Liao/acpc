@@ -1,7 +1,9 @@
 use acpc_core::TierCandidate;
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{FakeVersion, finish, text};
-use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl};
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_scenario, read_jsonl, without_final_date,
+};
 
 use super::support::{
     candidate, offered_workers, row, run_lead, save_candidates, script, seed_answering_workers,
@@ -53,7 +55,9 @@ async fn the_lead_reads_the_note_of_a_sole_candidate() -> anyhow::Result<()> {
     let sole = candidate("worker", None, 5);
     let told = told_with(vec![with_note(sole.clone())]).await?;
     let told_without_note = told_with(vec![sole]).await?;
-    let added = told.strip_prefix(&told_without_note).unwrap_or_default();
+    let added = without_final_date(&told)
+        .strip_prefix(without_final_date(&told_without_note))
+        .unwrap_or_default();
     assert_eq!(
         added.trim(),
         format!("The note of the user about the agent that runs your assignments: {NOTE}"),
