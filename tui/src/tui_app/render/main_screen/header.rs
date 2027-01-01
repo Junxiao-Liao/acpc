@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use acpc_core::{TierCandidate, TierMode};
+use acpc_core::TierCandidate;
 use acpc_protocol::events::NextTurnSettings;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -15,9 +15,12 @@ use crate::tui_app::render::{keep_end, short_model_id, truncate_width};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{text_muted_style, text_strong_style};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, compose_lr_line};
+use crate::tui_app::worker_display::worker_needs_approval;
+use crate::worker_status::WorkerStatus;
 
 const APP_NAME: &str = " acpc · ";
 const BETWEEN_TIERS: &str = " → ";
+const BETWEEN_COUNTS: &str = " · ";
 const BETWEEN_FOLDER_AND_TIERS: usize = 2;
 
 #[derive(Clone, Copy)]
@@ -25,6 +28,7 @@ enum TierDetail {
     ModelAndEffort,
     Model,
     ModelOfLeadOnly,
+    Compact,
     LeadOnly,
 }
 
@@ -92,6 +96,7 @@ fn tiers_that_fit(state: &TuiState, width: usize) -> Vec<TierPart> {
         TierDetail::ModelAndEffort,
         TierDetail::Model,
         TierDetail::ModelOfLeadOnly,
+        TierDetail::Compact,
     ]
     .into_iter()
     .map(|detail| tier_parts(state, detail))
@@ -105,15 +110,138 @@ fn parts_width(parts: &[TierPart]) -> usize {
 
 fn tier_parts(state: &TuiState, detail: TierDetail) -> Vec<TierPart> {
     let mut parts = lead_parts(state, detail);
-    if !matches!(detail, TierDetail::LeadOnly) {
-        for candidates in delegated_candidates(state) {
-            if let Some(text) = candidates_label(candidates, detail) {
-                parts.push(TierPart::new(BETWEEN_TIERS, None));
-                parts.push(TierPart::new(text, Some(HitTarget::StatusFusion)));
+    if matches!(detail, TierDetail::LeadOnly) {
+        return parts;
+    }
+    if let Some((text, target)) = live_worker_status(state, detail) {
+        parts.push(TierPart::new(BETWEEN_TIERS, None));
+        parts.push(TierPart::new(text, Some(target)));
+        return parts;
+    }
+    let [middle, workers] = state.session.delegated_candidates();
+    parts.extend(configured_tier_parts(middle, workers, detail));
+    parts
+}
+
+fn live_worker_status(state: &TuiState, detail: TierDetail) -> Option<(String, HitTarget)> {
+    let mut review = 0usize;
+    let mut running = 0usize;
+    let mut queued = 0usize;
+    let mut waiting = 0usize;
+    for node in state.streaming.workers.values() {
+        if worker_needs_approval(state, node) {
+            review += 1;
+        } else {
+            match node.status {
+                WorkerStatus::Running => running += 1,
+                WorkerStatus::Queued => queued += 1,
+                WorkerStatus::Waiting => waiting += 1,
+                WorkerStatus::Done | WorkerStatus::Failed | WorkerStatus::Cancelled => {}
             }
         }
     }
+    let mut items = Vec::new();
+    if running > 0 {
+        items.push(
+            t!(
+                app::WORKERS_IN_STATE,
+                count = running,
+                state = t!(app::WORKER_STATUS_RUNNING)
+            )
+            .into_owned(),
+        );
+    }
+    if review > 0 {
+        items.push(t!(app::HEADER_REVIEW_COUNT, count = review).into_owned());
+    }
+    if queued > 0 {
+        items.push(
+            t!(
+                app::WORKERS_IN_STATE,
+                count = queued,
+                state = t!(app::WORKER_STATUS_QUEUED)
+            )
+            .into_owned(),
+        );
+    }
+    if waiting > 0 {
+        items.push(
+            t!(
+                app::WORKERS_IN_STATE,
+                count = waiting,
+                state = t!(app::WORKER_STATUS_WAITING)
+            )
+            .into_owned(),
+        );
+    }
+    if items.is_empty() {
+        return None;
+    }
+    let target = if state.workers_pane_visible() {
+        HitTarget::StatusWorkers
+    } else {
+        HitTarget::StatusFusion
+    };
+    let text = if matches!(detail, TierDetail::Compact) {
+        items.into_iter().next().unwrap_or_default()
+    } else {
+        items.join(BETWEEN_COUNTS)
+    };
+    Some((text, target))
+}
+
+fn configured_tier_parts(
+    middle: &[TierCandidate],
+    workers: &[TierCandidate],
+    detail: TierDetail,
+) -> Vec<TierPart> {
+    if middle.is_empty() && workers.is_empty() {
+        return Vec::new();
+    }
+    let use_counts = matches!(detail, TierDetail::Compact) || middle.len() > 1 || workers.len() > 1;
+    if use_counts {
+        let mut labels = Vec::new();
+        if let Some(label) = mid_count_label(middle.len()) {
+            labels.push(label);
+        }
+        if let Some(label) = worker_count_label(workers.len()) {
+            labels.push(label);
+        }
+        if labels.is_empty() {
+            return Vec::new();
+        }
+        return vec![
+            TierPart::new(BETWEEN_TIERS, None),
+            TierPart::new(labels.join(BETWEEN_COUNTS), Some(HitTarget::StatusFusion)),
+        ];
+    }
+    let mut parts = Vec::new();
+    for candidates in [middle, workers] {
+        if let Some(first) = candidates.first() {
+            parts.push(TierPart::new(BETWEEN_TIERS, None));
+            parts.push(TierPart::new(
+                candidate_endpoint(first, detail),
+                Some(HitTarget::StatusFusion),
+            ));
+        }
+    }
     parts
+}
+
+fn mid_count_label(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(t!(app::HEADER_MID_ONE).into_owned()),
+        n => Some(t!(app::HEADER_MID_COUNT, count = n).into_owned()),
+    }
+}
+
+fn worker_count_label(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(t!(app::HEADER_WORKER_ONE).into_owned()),
+        n => Some(t!(app::HEADER_WORKERS_COUNT, count = n).into_owned()),
+    }
 }
 
 fn lead_parts(state: &TuiState, detail: TierDetail) -> Vec<TierPart> {
@@ -172,42 +300,16 @@ fn next_turn_part(next: &NextTurnSettings, detail: TierDetail) -> Option<TierPar
     })
 }
 
-fn delegated_candidates(state: &TuiState) -> [&[TierCandidate]; 2] {
-    if let Some(active) = state.session.orchestration.as_ref() {
-        return [&active.middle, &active.worker];
-    }
-    match state
-        .session
-        .cached_setup
-        .as_ref()
-        .map(|cached| &cached.settings)
-    {
-        Some(settings) if settings.tier_mode == TierMode::ThreeTier => {
-            [&settings.middle_candidates, &settings.worker_candidates]
-        }
-        Some(settings) if settings.tier_mode == TierMode::TwoTier => {
-            [&[], &settings.worker_candidates]
-        }
-        _ => [&[], &[]],
-    }
-}
-
-fn candidates_label(candidates: &[TierCandidate], detail: TierDetail) -> Option<String> {
-    let (first, others) = candidates.split_first()?;
+fn candidate_endpoint(candidate: &TierCandidate, detail: TierDetail) -> String {
     let (model, effort) = match detail {
-        TierDetail::ModelAndEffort => (first.model_id.as_deref(), first.effort.as_deref()),
-        TierDetail::Model => (first.model_id.as_deref(), None),
-        TierDetail::ModelOfLeadOnly | TierDetail::LeadOnly => (None, None),
+        TierDetail::ModelAndEffort => (candidate.model_id.as_deref(), candidate.effort.as_deref()),
+        TierDetail::Model => (candidate.model_id.as_deref(), None),
+        TierDetail::ModelOfLeadOnly | TierDetail::Compact | TierDetail::LeadOnly => (None, None),
     };
-    let endpoint = std::iter::once(first.harness_id.clone())
+    std::iter::once(candidate.harness_id.clone())
         .chain(model_and_effort(model, effort))
         .collect::<Vec<_>>()
-        .join("/");
-    Some(if others.is_empty() {
-        endpoint
-    } else {
-        format!("{endpoint} +{}", others.len())
-    })
+        .join("/")
 }
 
 fn model_and_effort(model: Option<&str>, effort: Option<&str>) -> Option<String> {

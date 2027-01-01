@@ -132,9 +132,8 @@ async fn the_header_alone_names_the_harness_and_model_of_every_tier() -> anyhow:
             "the bottom bar repeats {forbidden:?}: {bottom:?}"
         );
     }
-    let screen = pty.screen_text();
     for once in [SHORT_MODEL, "model-beta"] {
-        assert_eq!(screen.matches(once).count(), 1, "{once:?}:\n{screen}");
+        assert_eq!(header.matches(once).count(), 1, "{once:?}:\n{header}");
     }
 
     let column = header
@@ -309,7 +308,7 @@ async fn a_long_message_hides_nothing_that_needs_attention() -> anyhow::Result<(
     pty.wait_for_text("No theme 'rainbow'", 5).await?;
     let bottom = bottom_line(&pty);
     assert!(
-        bottom.contains("mode:Manual") && bottom.contains("1 queued"),
+        bottom.contains("Manual") && bottom.contains("1 queued"),
         "{}",
         pty.screen_text()
     );

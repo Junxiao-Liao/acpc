@@ -1,5 +1,6 @@
 use super::approval_modes::{
     ACCEPT_EDITS, BYPASS_PERMISSIONS, MANUAL, mode_records, mode_scenario, permission_script,
+    wait_bottom_badge,
 };
 use super::support::*;
 use acpc_e2e::db_fixtures as db;
@@ -56,10 +57,10 @@ async fn stepping_continues_from_a_mode_the_harness_entered_itself() -> anyhow::
     let pty = spawn_tui(&world, &[], ROWS)?;
     send(&pty, "begin").await?;
     wait_screen(&pty, "the harness moved on", 10).await?;
-    wait_screen(&pty, "mode:Allow Edits", 5).await?;
+    wait_bottom_badge(&pty, "Allow Edits", 5).await?;
     wait_screen(&pty, COMPOSER, 5).await?;
     pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "mode:Bypass", 5).await?;
+    wait_bottom_badge(&pty, "Bypass", 5).await?;
     close(pty, &world).await?;
     assert_eq!(mode_records(&world), ["bypassPermissions"]);
     Ok(())
@@ -85,7 +86,7 @@ async fn a_stricter_mode_entered_by_the_harness_is_enforced() -> anyhow::Result<
     let pty = spawn_tui(&world, &[], ROWS)?;
     send(&pty, "begin").await?;
     wait_screen(&pty, "the harness became careful", 10).await?;
-    wait_screen(&pty, "mode:Manual", 5).await?;
+    wait_bottom_badge(&pty, "Manual", 5).await?;
     send(&pty, "ask me").await?;
     wait_screen(&pty, "Update notes", 8).await?;
     settle(350).await;
@@ -93,7 +94,7 @@ async fn a_stricter_mode_entered_by_the_harness_is_enforced() -> anyhow::Result<
     wait_screen(&pty, "asked and answered", 8).await?;
     send(&pty, "relax").await?;
     wait_screen(&pty, "the harness relaxed again", 8).await?;
-    wait_screen(&pty, "mode:Bypass", 5).await?;
+    wait_bottom_badge(&pty, "Bypass", 5).await?;
     send(&pty, "go ahead").await?;
     wait_screen(&pty, "answered without asking", 8).await?;
     close(pty, &world).await
@@ -137,7 +138,7 @@ async fn a_looser_mode_entered_by_a_two_tier_lead_is_shown_but_not_adopted() -> 
     )?;
     send(&pty, "begin").await?;
     wait_screen(&pty, "the harness relaxed", 10).await?;
-    wait_screen(&pty, "mode:Bypass", 5).await?;
+    wait_bottom_badge(&pty, "Bypass", 5).await?;
     send(&pty, "ask me").await?;
     wait_screen(&pty, "Update notes", 8).await?;
     settle(350).await;
@@ -162,9 +163,9 @@ async fn a_report_of_the_unchanged_harness_mode_keeps_the_client_policy() -> any
     wait_screen(&pty, "still building", 10).await?;
     wait_screen(&pty, COMPOSER, 5).await?;
     settle(300).await;
-    wait_screen(&pty, "mode:Bypass", 5).await?;
+    wait_bottom_badge(&pty, "Bypass", 5).await?;
     send(&pty, "go ahead").await?;
     wait_screen(&pty, "answered without asking", 8).await?;
-    wait_screen(&pty, "mode:Bypass", 5).await?;
+    wait_bottom_badge(&pty, "Bypass", 5).await?;
     close(pty, &world).await
 }

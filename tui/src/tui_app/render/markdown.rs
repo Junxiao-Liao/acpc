@@ -12,7 +12,8 @@ use crate::tui_app::markdown_table::render_table;
 use crate::tui_app::selection::{RenderedLine, extend_source_map, grapheme_width, text_width};
 use crate::tui_app::text_sanitize::sanitize_terminal_text;
 use crate::tui_app::theme::{
-    accent_style, code_color, surface_bg, text_faint_color, text_muted_style, tool_color,
+    accent_style, border_color, code_color, surface_bg, text_faint_color, text_muted_style,
+    tool_color,
 };
 
 pub(crate) struct RenderedMarkdown {
@@ -214,8 +215,9 @@ fn push_code_header(lines: &mut Vec<RenderedLine>, language: &str, block_index: 
     lines.push(
         RenderedLine::plain(
             Line::from(vec![
+                Span::styled("  ╭─ ", Style::default().fg(border_color())),
                 Span::styled(
-                    format!("  ┌─ {label} "),
+                    format!("{label} "),
                     text_muted_style().add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
@@ -240,7 +242,7 @@ fn push_code_line(lines: &mut Vec<RenderedLine>, width: usize, raw: &str) {
     for (index, chunk) in chunks.into_iter().enumerate() {
         let gutter = if index == 0 { "  │ " } else { "  ╎ " };
         let line = Line::from(vec![
-            Span::styled(gutter, Style::default().fg(text_faint_color())),
+            Span::styled(gutter, Style::default().fg(border_color())),
             Span::styled(chunk.clone(), Style::default().fg(code_color())),
         ]);
         lines.push(RenderedLine::plain(
@@ -257,8 +259,8 @@ fn push_code_footer(lines: &mut Vec<RenderedLine>, width: usize) {
     lines.push(
         RenderedLine::plain(
             Line::from(Span::styled(
-                format!("  └{}", "─".repeat(rule_width)),
-                Style::default().fg(text_faint_color()),
+                format!("  ╰{}", "─".repeat(rule_width)),
+                Style::default().fg(border_color()),
             )),
             String::new(),
             2,

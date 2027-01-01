@@ -403,6 +403,7 @@ pub(crate) async fn finalize_active(
         state.session.harness = launched.harness_id;
         state.session.controls = controls;
         state.session.local_cwd = folder;
+        state.session.refresh_git_branch();
         state.session.branch_point = None;
     } else {
         state.reset_for_session(logical_session_id, launched.harness_id, controls);
@@ -433,6 +434,7 @@ pub(crate) async fn finalize_active(
 
 pub(crate) fn show_history(state: &mut TuiState, folder: PathBuf, history: LoadedPage) {
     state.session.local_cwd = folder;
+    state.session.refresh_git_branch();
     match history {
         Ok(page) => apply_latest_page(state, page),
         Err(error) => {

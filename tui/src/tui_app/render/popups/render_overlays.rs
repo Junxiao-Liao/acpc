@@ -169,7 +169,7 @@ fn help_entry(name: &str, meaning: &str, width: usize) -> Vec<Line<'static>> {
         .max()
         .unwrap_or(0)
         + 2;
-    wrap_words(meaning, width.saturating_sub(name_width + 2).max(1))
+    wrap_words(meaning, width.saturating_sub(name_width + 4).max(1))
         .into_iter()
         .enumerate()
         .map(|(row, text)| {

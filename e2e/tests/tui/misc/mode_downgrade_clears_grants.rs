@@ -100,7 +100,7 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
         &world.workspace,
     )?;
     settle(800).await;
-    wait_screen(&pty, "mode:Auto", 6).await?;
+    wait_screen(&pty, "Auto", 6).await?;
     pty.write_str("hello")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Update alpha notes", 8).await?;
@@ -109,9 +109,9 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, "stage done", 8).await?;
     pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "mode:Bypass", 6).await?;
+    wait_screen(&pty, "Bypass", 6).await?;
     pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "mode:Manual", 6).await?;
+    wait_screen(&pty, "Manual", 6).await?;
     pty.write_str("again")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Update beta notes", 8).await?;

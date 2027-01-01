@@ -4,16 +4,78 @@ use ratatui::text::{Line, Span};
 
 use crate::tui_app::markdown_inline::{InlineAtom, WrappedAtoms, atom_spans, wrap_atoms};
 use crate::tui_app::selection::{RenderedLine, extend_source_map};
-use crate::tui_app::theme::text_faint_color;
+use crate::tui_app::theme::border_color;
 
 const GUTTER: &str = "  ";
 const GUTTER_WIDTH: usize = 2;
-const SEPARATOR: &str = " \u{2502} ";
-const SEPARATOR_WIDTH: usize = 3;
 
 pub(crate) struct MarkdownTable {
     pub alignments: Vec<Alignment>,
     pub rows: Vec<Vec<Vec<InlineAtom>>>,
+}
+
+struct TableFrame {
+    pad: usize,
+    left: &'static str,
+    middle: &'static str,
+    right: &'static str,
+    left_width: usize,
+    middle_width: usize,
+    right_width: usize,
+}
+
+impl TableFrame {
+    fn for_width(cols: usize, max_width: usize) -> Self {
+        let standard_overhead = GUTTER_WIDTH + cols * 3 + 1;
+        if max_width < standard_overhead + cols {
+            Self {
+                pad: 0,
+                left: "│",
+                middle: "│",
+                right: "│",
+                left_width: 1,
+                middle_width: 1,
+                right_width: 1,
+            }
+        } else {
+            Self {
+                pad: 2,
+                left: "│ ",
+                middle: " │ ",
+                right: " │",
+                left_width: 2,
+                middle_width: 3,
+                right_width: 2,
+            }
+        }
+    }
+
+    fn overhead(&self, cols: usize) -> usize {
+        GUTTER_WIDTH + self.left_width + self.middle_width * (cols - 1) + self.right_width
+    }
+
+    fn border_line(&self, widths: &[usize], left: &str, middle: &str, right: &str) -> RenderedLine {
+        let mut line = String::from(GUTTER);
+        for (col, width) in widths.iter().enumerate() {
+            line.push_str(if col == 0 { left } else { middle });
+            line.push_str(&"─".repeat(*width + self.pad));
+        }
+        line.push_str(right);
+        RenderedLine::plain(
+            Line::from(Span::styled(line, border_style())),
+            String::new(),
+            GUTTER_WIDTH,
+            None,
+        )
+        .non_copyable()
+    }
+}
+
+struct TableLayout<'a> {
+    widths: &'a [usize],
+    alignments: &'a [Alignment],
+    numeric: &'a [bool],
+    frame: &'a TableFrame,
 }
 
 pub(crate) fn render_table(table: &MarkdownTable, max_width: usize) -> Vec<RenderedLine> {
@@ -24,48 +86,47 @@ pub(crate) fn render_table(table: &MarkdownTable, max_width: usize) -> Vec<Rende
     let numeric: Vec<_> = (0..cols)
         .map(|col| is_numeric_column(&table.rows, col))
         .collect();
-    let overhead = GUTTER_WIDTH + SEPARATOR_WIDTH * (cols - 1);
-    let widths = column_widths(&table.rows, cols, max_width.saturating_sub(overhead));
-    let mut out = Vec::new();
-    for (index, row) in table.rows.iter().enumerate() {
-        let wrapped: Vec<_> = row
-            .iter()
-            .zip(&widths)
-            .map(|(atoms, &width)| wrap_atoms(atoms, width))
-            .collect();
+    let frame = TableFrame::for_width(cols, max_width);
+    let widths = column_widths(
+        &table.rows,
+        cols,
+        max_width.saturating_sub(frame.overhead(cols)).max(cols),
+    );
+    let layout = TableLayout {
+        widths: &widths,
+        alignments: &table.alignments,
+        numeric: &numeric,
+        frame: &frame,
+    };
+    let wrapped_rows: Vec<Vec<Vec<WrappedAtoms>>> = table
+        .rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .zip(&widths)
+                .map(|(atoms, &width)| wrap_atoms(atoms, width))
+                .collect()
+        })
+        .collect();
+    let body_wraps = wrapped_rows
+        .iter()
+        .skip(1)
+        .any(|row| row.iter().any(|cell| cell.len() > 1));
+    let mut out = vec![frame.border_line(&widths, "╭", "┬", "╮")];
+    for (index, wrapped) in wrapped_rows.iter().enumerate() {
+        if index > 1 && body_wraps {
+            out.push(frame.border_line(&widths, "├", "┼", "┤"));
+        }
         let height = wrapped.iter().map(Vec::len).max().unwrap_or(0).max(1);
         for sub_row in 0..height {
-            out.push(render_cells(
-                &wrapped,
-                &widths,
-                &table.alignments,
-                &numeric,
-                index,
-                sub_row,
-            ));
+            out.push(render_cells(wrapped, &layout, index, sub_row));
         }
-        if index == 0 && table.rows.len() > 1 {
-            out.push(render_header_rule(&widths, overhead, max_width));
+        if index == 0 && wrapped_rows.len() > 1 {
+            out.push(frame.border_line(&widths, "├", "┼", "┤"));
         }
     }
+    out.push(frame.border_line(&widths, "╰", "┴", "╯"));
     out
-}
-
-fn render_header_rule(widths: &[usize], overhead: usize, max_width: usize) -> RenderedLine {
-    let rule_width = widths.iter().sum::<usize>() + overhead - GUTTER_WIDTH;
-    RenderedLine::plain(
-        Line::from(Span::styled(
-            format!(
-                "{GUTTER}{}",
-                "\u{2500}".repeat(rule_width.min(max_width.saturating_sub(GUTTER_WIDTH)))
-            ),
-            faint_style(),
-        )),
-        String::new(),
-        GUTTER_WIDTH,
-        None,
-    )
-    .non_copyable()
 }
 
 fn is_numeric_column(rows: &[Vec<Vec<InlineAtom>>], column: usize) -> bool {
@@ -88,8 +149,8 @@ fn is_numeric_column(rows: &[Vec<Vec<InlineAtom>>], column: usize) -> bool {
         })
 }
 
-fn faint_style() -> Style {
-    Style::default().fg(text_faint_color())
+fn border_style() -> Style {
+    Style::default().fg(border_color())
 }
 
 fn column_widths(rows: &[Vec<Vec<InlineAtom>>], cols: usize, available: usize) -> Vec<usize> {
@@ -145,16 +206,23 @@ fn shrink_to_fit(mut widths: Vec<usize>, floors: &[usize], available: usize) -> 
 
 fn render_cells(
     row: &[Vec<WrappedAtoms>],
-    widths: &[usize],
-    alignments: &[Alignment],
-    numeric: &[bool],
+    layout: &TableLayout<'_>,
     row_index: usize,
     sub_row: usize,
 ) -> RenderedLine {
-    let faint = faint_style();
-    let mut spans = vec![Span::styled(GUTTER, faint)];
+    let TableLayout {
+        widths,
+        alignments,
+        numeric,
+        frame,
+    } = *layout;
+    let border = border_style();
+    let mut spans = vec![
+        Span::styled(GUTTER, border),
+        Span::styled(frame.left, border),
+    ];
     let mut source = String::new();
-    let mut map = vec![(0, 0); GUTTER_WIDTH];
+    let mut map = vec![(0, 0); GUTTER_WIDTH + frame.left_width];
     let join = if let [cell] = row {
         cell.get(sub_row).and_then(|(_, join)| *join)
     } else {
@@ -163,8 +231,8 @@ fn render_cells(
     for (col, (cell, width)) in row.iter().zip(widths).enumerate() {
         if col > 0 {
             let offset = source.len();
-            map.extend(std::iter::repeat_n((offset, offset), SEPARATOR_WIDTH));
-            spans.push(Span::styled(SEPARATOR, faint));
+            map.extend(std::iter::repeat_n((offset, offset), frame.middle_width));
+            spans.push(Span::styled(frame.middle, border));
             source.push('\t');
         }
         let atoms = cell
@@ -182,7 +250,16 @@ fn render_cells(
         }
         push_padding(&mut spans, &mut map, source.len(), after);
     }
-    RenderedLine::mapped(Line::from(spans), source, GUTTER_WIDTH, join, map)
+    let end = source.len();
+    map.extend(std::iter::repeat_n((end, end), frame.right_width));
+    spans.push(Span::styled(frame.right, border));
+    RenderedLine::mapped(
+        Line::from(spans),
+        source,
+        GUTTER_WIDTH + frame.left_width,
+        join,
+        map,
+    )
 }
 
 fn effective_alignment(

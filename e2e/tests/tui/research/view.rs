@@ -150,7 +150,7 @@ async fn a_long_first_paragraph_ends_with_a_mark_and_code_has_no_dead_button() -
         assert!(screen.lines().any(is_marked), "{screen}");
         pty.write(ENTER)?;
         wait_screen(&pty, "measure tower", 5).await?;
-        assert_screen(&pty, "┌─ sh");
+        assert_screen(&pty, "╭─ sh");
         assert_screen_absent(&pty, "[copy]");
         close(&world, pty).await?;
     }

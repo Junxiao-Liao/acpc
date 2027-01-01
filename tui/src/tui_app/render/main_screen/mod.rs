@@ -28,7 +28,7 @@ use crate::tui_app::theme::border_color;
 use crate::tui_app::ui_chrome::ScrollZone;
 use crate::tui_app::worker_display::{active_actor_label, worker_actor_label};
 
-const FIXED_ROWS: u16 = 4;
+const FIXED_ROWS: u16 = 5;
 const TRANSCRIPT_ROWS: u16 = 4;
 const SMALLEST_CARD_ROWS: u16 = 7;
 const DRAFT_ROWS_UNDER_A_CARD: usize = 3;
@@ -80,6 +80,7 @@ pub(super) fn render_main_screen(
         approval_area,
         composer_rule_area,
         composer_area,
+        composer_bottom_rule_area,
         footer_area,
     ] = Layout::vertical([
         Constraint::Length(1),
@@ -88,6 +89,7 @@ pub(super) fn render_main_screen(
         Constraint::Length(approval_height),
         Constraint::Length(1),
         Constraint::Length(composer_rows),
+        Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(area);
@@ -101,6 +103,7 @@ pub(super) fn render_main_screen(
     }
     render_composer_rule(frame, composer_rule_area, state, metrics);
     let rendered_composer = render_composer(frame, composer_area, state, metrics);
+    render_hairline(frame, composer_bottom_rule_area, border_color());
     render_status_bar(frame, footer_area, body_area, state, &mut metrics.hit_map);
 
     if state.overlay.overlay.is_none() {

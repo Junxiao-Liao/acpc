@@ -24,7 +24,7 @@ async fn applying_tiers_keeps_the_saved_mode_and_history_limits() -> anyhow::Res
     pty.write_str("hello\r")?;
     wait_screen(&pty, "echo(model-alpha): hello", 10).await?;
     wait_screen(&pty, COMPOSER, 5).await?;
-    wait_screen(&pty, "mode:Agent", 5).await?;
+    wait_screen(&pty, "Agent", 5).await?;
     let limited = world
         .run(&["config", "storage", "--max-sessions", "1000"], 15)
         .await;

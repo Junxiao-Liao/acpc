@@ -151,7 +151,7 @@ fn mode_badge(state: &TuiState, room: usize) -> StatusBadge {
         ApprovalPolicy::Manual => text_muted_style(),
     };
     StatusBadge::new(
-        truncate_width(&t!(app::MODE_BADGE, label = label), room),
+        truncate_width(&label, room),
         style,
         Some(HitTarget::StatusMode),
     )

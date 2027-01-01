@@ -99,7 +99,7 @@ fn render_transcript(
     };
     metrics.transcript_area = content_area;
     if transcript_is_empty(state) {
-        render_welcome(frame, content_area, &mut metrics.hit_map);
+        render_welcome(frame, content_area, state, &mut metrics.hit_map);
         return;
     }
 

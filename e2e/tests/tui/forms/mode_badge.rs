@@ -1,4 +1,6 @@
-use super::approval_modes::{MANUAL, connect_with_message, mode_records, mode_scenario};
+use super::approval_modes::{
+    MANUAL, connect_with_message, mode_records, mode_scenario, wait_bottom_badge,
+};
 use super::support::*;
 use acpc_e2e::tui_support::{END, HOME, assert_screen};
 
@@ -31,22 +33,16 @@ async fn a_harness_that_cannot_ask_before_edits_says_so_once_and_keeps_working()
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
     connect_with_message(&pty).await?;
-    wait_screen(&pty, "mode:Code", 5).await?;
+    wait_bottom_badge(&pty, "Code", 5).await?;
     let screen = pty.screen_text();
     assert_eq!(
         screen.matches(NO_STRICT_MODE).count(),
         1,
         "the missing mode should be named once:\n{screen}"
     );
-    for badge in [
-        "mode:Smart",
-        "mode:Bypass Permissions",
-        "mode:Ask",
-        "mode:Plan",
-        "mode:Code",
-    ] {
+    for badge in ["Smart", "Bypass Permissions", "Ask", "Plan", "Code"] {
         pty.write(SHIFT_TAB)?;
-        wait_screen(&pty, badge, 5).await?;
+        wait_bottom_badge(&pty, badge, 5).await?;
     }
     close(pty, &world).await?;
     assert_eq!(
@@ -70,11 +66,11 @@ async fn the_mode_is_chosen_from_a_list_that_a_command_opens() -> anyhow::Result
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
     connect_with_message(&pty).await?;
-    wait_screen(&pty, "mode:Code", 5).await?;
+    wait_bottom_badge(&pty, "Code", 5).await?;
     pty.write_str("/mode\r")?;
     acpc_e2e::tui_support::focus_row_down(&pty, "Plan", DEVIN_MODES.len()).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "mode:Plan", 5).await?;
+    wait_bottom_badge(&pty, "Plan", 5).await?;
     pty.write_str("/mode\r")?;
     for row in ["▸ ● Plan", "    Code", "    Bypass Permissions"] {
         wait_screen(&pty, row, 5).await?;
@@ -132,13 +128,13 @@ async fn a_mode_picked_during_a_turn_is_shown_as_the_next_one() -> anyhow::Resul
     pty.write_str("begin\r")?;
     wait_screen(&pty, "still thinking", 10).await?;
     pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "mode:Allow Edits", 5).await?;
+    wait_bottom_badge(&pty, "Allow Edits", 5).await?;
     pty.write(SHIFT_TAB)?;
     pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "mode:Bypass / Yolo → Plan", 5).await?;
+    wait_bottom_badge(&pty, "Bypass / Yolo → Plan", 5).await?;
     assert_eq!(mode_records(&world), Vec::<String>::new());
     std::fs::write(&finish_file, "")?;
-    wait_screen(&pty, "mode:Plan", 10).await?;
+    wait_bottom_badge(&pty, "Plan", 10).await?;
     wait_screen_clear(&pty, &["→ Plan"], 5).await?;
     close(pty, &world).await?;
     assert_eq!(mode_records(&world), ["plan"]);
@@ -154,20 +150,28 @@ async fn the_screen_answers_while_the_harness_changes_its_mode() -> anyhow::Resu
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
     connect_with_message(&pty).await?;
-    wait_screen(&pty, "mode:Code", 5).await?;
+    wait_bottom_badge(&pty, "Code", 5).await?;
     pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "Smart", 5).await?;
+    wait_bottom_badge(&pty, "Smart", 5).await?;
     pty.write(SHIFT_TAB)?;
     pty.write_str("typed meanwhile")?;
     wait_screen(&pty, "typed meanwhile", 5).await?;
-    wait_screen(&pty, "Bypass Permissions", 5).await?;
-    assert_screen(&pty, "mode:Code →");
+    wait_bottom_badge(&pty, "Bypass Permissions", 5).await?;
+    assert!(
+        pty.screen_text()
+            .lines()
+            .last()
+            .unwrap_or_default()
+            .contains("Code →"),
+        "{}",
+        pty.screen_text()
+    );
     assert_eq!(mode_records(&world), Vec::<String>::new());
     pty.write(ENTER)?;
     wait_screen(&pty, "queued", 5).await?;
     std::fs::write(&release, "")?;
     wait_screen(&pty, "echo(model-alpha): typed meanwhile", 10).await?;
-    wait_screen(&pty, "mode:Bypass Permissions", 5).await?;
+    wait_bottom_badge(&pty, "Bypass Permissions", 5).await?;
     close(pty, &world).await?;
     assert_eq!(mode_records(&world), ["smart", "bypass"]);
     Ok(())
@@ -201,7 +205,7 @@ async fn a_long_mode_name_leaves_room_for_the_queue_and_the_working_time() -> an
     let screen = pty.screen_text();
     let bottom = screen.lines().last().unwrap_or_default();
     assert!(
-        bottom.contains("working") && bottom.contains("mode:Plan with a very long"),
+        bottom.contains("working") && bottom.contains("Plan with a very long"),
         "{screen}"
     );
     std::fs::write(&finish_file, "")?;

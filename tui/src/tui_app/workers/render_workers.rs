@@ -68,6 +68,13 @@ pub(crate) fn render_workers(
         header,
     );
     let row_width = area.width.saturating_sub(1) as usize;
+    if state.streaming.workers.is_empty() && state.streaming.boards.is_empty() {
+        let lines = wrap_words(&t!(app::WORKERS_EMPTY), row_width.saturating_sub(2).max(1))
+            .into_iter()
+            .map(|row| Line::styled(format!("  {}", row.text), text_muted_style()));
+        frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), list_area);
+        return;
+    }
     let rows = display_rows(state, row_width, list_area.height <= 4);
     let view_h = list_area.height as usize;
     let total = rows.len();
@@ -408,29 +415,20 @@ fn indent_width(depth: usize) -> usize {
 
 fn render_display_row(row: &DisplayRow, width: usize) -> Line<'static> {
     let selected = row.selected;
-    let bg = if selected {
-        row_focus_bg()
+    let (bg, focus_modifier) = if selected {
+        (row_focus_bg(), crate::tui_app::theme::focus_modifier())
     } else {
-        surface_bg()
+        (surface_bg(), Modifier::empty())
     };
     let gutter = if selected && row.glyph.is_some() {
         FOCUS_GUTTER
     } else {
         EMPTY_GUTTER
     };
-    let focus_modifier = if selected {
-        crate::tui_app::theme::focus_modifier()
-    } else {
-        Modifier::empty()
-    };
     let indent_width = indent_width(row.depth);
     let mut indent = " ".repeat(row.depth * 2);
     if row.depth > 0 {
-        if row.glyph.is_some() {
-            indent.push_str("↳ ");
-        } else {
-            indent.push_str("  ");
-        }
+        indent.push_str(if row.glyph.is_some() { "↳ " } else { "  " });
     }
     let mut right = if row.right.is_empty() {
         String::new()

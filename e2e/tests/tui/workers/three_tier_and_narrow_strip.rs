@@ -139,7 +139,7 @@ async fn a_narrow_worker_screen_breaks_its_header_between_words() -> anyhow::Res
     let screen = pty.screen_text();
     let bottom = screen.lines().last().unwrap_or_default();
     anyhow::ensure!(
-        bottom.contains("mode:Manual") && bottom.contains("[Workers 1]"),
+        bottom.contains("Manual") && bottom.contains("[Workers 1]"),
         "{screen}"
     );
     pty.write(ALT_WORKERS)?;

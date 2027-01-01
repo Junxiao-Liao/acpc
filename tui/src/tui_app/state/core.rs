@@ -139,11 +139,12 @@ pub(crate) struct TuiState {
 
 impl TuiState {
     pub(crate) fn new(local_cwd: PathBuf) -> Self {
-        let session = crate::tui_app::state::session::SessionState {
+        let mut session = crate::tui_app::state::session::SessionState {
             local_cwd,
             approval_mode: "manual".to_owned(),
             ..Default::default()
         };
+        session.refresh_git_branch();
         Self {
             session,
             streaming: Default::default(),
