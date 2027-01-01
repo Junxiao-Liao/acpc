@@ -128,7 +128,7 @@ async fn a_saved_conversation_is_shown_before_and_without_its_harness() -> anyho
     wait_screen(&pty, "Type a message", 5).await?;
     pty.write_str("go on elsewhere\r")?;
     wait_screen(&pty, "</earlier_conversation>", 15).await?;
-    assert_screen(&pty, "› work of another agent");
+    page_until_visible(&pty, "› work of another agent", 5, 100).await?;
     close(pty).await
 }
 

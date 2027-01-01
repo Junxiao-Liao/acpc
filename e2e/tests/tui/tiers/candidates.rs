@@ -122,7 +122,7 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
         ),
         (None, 64)
     );
-    wait_screen(&pty, "worker +1", 5).await?;
+    wait_screen(&pty, "main → 2 workers", 5).await?;
 
     open_tiers(&pty).await?;
     focus_row_down(&pty, "Intelligence 8", 12).await?;

@@ -9,14 +9,28 @@ async fn swarm_is_offered_filled_in_and_asks_for_a_task() -> anyhow::Result<()> 
     wait_screen(&pty, "/swarm <task>", 10).await?;
     assert_screen(&pty, "Give a task to workers that share a board");
     pty.write(ENTER)?;
-    wait_screen_clear(&pty, &["Commands"], 10).await?;
+    wait_screen_clear(&pty, &["Tab complete"], 10).await?;
     assert_screen(&pty, "▸ /swarm");
     pty.write(ENTER)?;
     wait_screen(&pty, "Usage: /swarm <task>", 10).await?;
     assert_screen(&pty, "▸ /swarm");
     send(&pty, "find the port").await?;
     wait_screen(&pty, "› /swarm find the port", 10).await?;
-    wait_screen(&pty, "Swarm · 1 worker · 0 posts", 20).await?;
+    wait_screen(&pty, "All done.", 20).await?;
+    let mut visible = pty.screen_text().contains("Swarm · 1 worker · 0 posts");
+    for _ in 0..10 {
+        if visible {
+            break;
+        }
+        pty.write(b"\x1b[5~")?;
+        settle(100).await;
+        visible = pty.screen_text().contains("Swarm · 1 worker · 0 posts");
+    }
+    assert!(
+        visible,
+        "missing Swarm · 1 worker · 0 posts:\n{}",
+        pty.screen_text()
+    );
     close(&world, pty).await
 }
 

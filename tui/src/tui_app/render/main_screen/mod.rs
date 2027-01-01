@@ -59,7 +59,12 @@ pub(super) fn render_main_screen(
         scroll: state.overlay.approvals.scroll,
         scrollbar_dragging: state.viewport.active_scrollbar_drag == Some(ScrollZone::Approval),
     };
-    let free_rows = area.height.saturating_sub(FIXED_ROWS + composer_rows);
+    let free_rows_with_bottom_rule = area.height.saturating_sub(FIXED_ROWS + composer_rows);
+    let bottom_rule_rows =
+        u16::from(!(approval_waits && free_rows_with_bottom_rule < SMALLEST_CARD_ROWS));
+    let free_rows = area
+        .height
+        .saturating_sub(FIXED_ROWS - 1 + bottom_rule_rows + composer_rows);
     let card_rows = free_rows
         .saturating_sub(TRANSCRIPT_ROWS)
         .max(SMALLEST_CARD_ROWS.min(free_rows));
@@ -89,7 +94,7 @@ pub(super) fn render_main_screen(
         Constraint::Length(approval_height),
         Constraint::Length(1),
         Constraint::Length(composer_rows),
-        Constraint::Length(1),
+        Constraint::Length(bottom_rule_rows),
         Constraint::Length(1),
     ])
     .areas(area);
@@ -103,7 +108,9 @@ pub(super) fn render_main_screen(
     }
     render_composer_rule(frame, composer_rule_area, state, metrics);
     let rendered_composer = render_composer(frame, composer_area, state, metrics);
-    render_hairline(frame, composer_bottom_rule_area, border_color());
+    if bottom_rule_rows > 0 {
+        render_hairline(frame, composer_bottom_rule_area, border_color());
+    }
     render_status_bar(frame, footer_area, body_area, state, &mut metrics.hit_map);
 
     if state.overlay.overlay.is_none() {
