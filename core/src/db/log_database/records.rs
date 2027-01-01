@@ -61,6 +61,14 @@ pub(crate) struct SlowOperation {
     pub(crate) failed: bool,
 }
 
+pub(crate) struct CpuProfile {
+    pub(crate) started_at_ms: i64,
+    pub(crate) duration_ms: i64,
+    pub(crate) samples_per_second: i64,
+    pub(crate) samples: i64,
+    pub(crate) stacks: String,
+}
+
 pub(crate) struct LogRecords<'a> {
     pub(crate) run: &'a ProgramRun,
     pub(crate) now_ms: i64,
@@ -69,4 +77,5 @@ pub(crate) struct LogRecords<'a> {
     pub(crate) errors: &'a [ErrorRecord],
     pub(crate) hourly_timings: &'a [HourlyTiming],
     pub(crate) slow_operations: &'a [SlowOperation],
+    pub(crate) cpu_profile: Option<&'a CpuProfile>,
 }

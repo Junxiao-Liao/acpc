@@ -10,6 +10,7 @@ const OLDEST_ROWS_REMOVED_AT_ONCE: usize = 1_000;
 const MOST_ROUNDS: usize = 200;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const DAYS_KEPT: i64 = 30;
+const CPU_PROFILES_KEPT: usize = 10;
 
 const TABLES_BY_TIME: [(&str, &str); 4] = [
     ("errors", "last_at_ms"),
@@ -94,6 +95,17 @@ async fn remove_until(executor: &mut dyn Executor, last_time_ms: i64) -> anyhow:
             .exec(executor)
             .await?;
     }
+    Ok(removed > 0)
+}
+
+pub(super) async fn remove_older_profiles(executor: &mut dyn Executor) -> anyhow::Result<bool> {
+    let removed = toasty::sql::statement(format!(
+        "DELETE FROM cpu_profiles WHERE id NOT IN (
+            SELECT id FROM cpu_profiles ORDER BY id DESC LIMIT {CPU_PROFILES_KEPT}
+        )"
+    ))
+    .exec(executor)
+    .await?;
     Ok(removed > 0)
 }
 

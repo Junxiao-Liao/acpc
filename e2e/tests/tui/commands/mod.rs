@@ -2,6 +2,7 @@ pub mod composer_help;
 pub mod connect_login_flow;
 pub mod connect_switch;
 pub mod conversation_commands;
+pub mod cpu_profile;
 pub mod error_details;
 pub mod file_completion;
 pub mod going_back;

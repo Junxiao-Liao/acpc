@@ -57,6 +57,7 @@ use uuid::Uuid;
 
 use crate::strings::cli as cli_strings;
 use crate::termination::termination_requested;
+use crate::tui_app::cpu_profile::cpu_profile_line;
 
 #[cfg(target_env = "musl")]
 #[global_allocator]
@@ -114,6 +115,9 @@ async fn run() -> anyhow::Result<()> {
         args.data.trace_acp,
     );
     let result = Box::pin(run_with_store(args, bridge_token, &data_dir)).await;
+    if let Some(saved) = acpc_core::diagnostics::finish_cpu_profile().await {
+        write_stderr_line(cpu_profile_line(&saved));
+    }
     acpc_core::diagnostics::finish_log().await;
     result
 }

@@ -2,3 +2,6 @@ _version = 1
 
 "diagnostics.process_exited_with_code" = "[harness exited with code %{code}]"
 "diagnostics.process_exited_without_status" = "[harness exited without a status code]"
+"diagnostics.cpu_profile_is_running" = "A CPU profile is already running"
+"diagnostics.cpu_profile_not_available" = "CPU profiles need Linux or macOS"
+"diagnostics.cpu_profile_without_log" = "there is no log database"

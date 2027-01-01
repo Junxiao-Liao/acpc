@@ -2,7 +2,9 @@ use toasty::Executor;
 use toasty::stmt::Value;
 use toasty_core::schema::db::Type;
 
-use super::records::{ErrorRecord, HourlyTiming, LogRecords, SlowOperation, TimingTotals};
+use super::records::{
+    CpuProfile, ErrorRecord, HourlyTiming, LogRecords, SlowOperation, TimingTotals,
+};
 use crate::db::value_as_i64;
 
 pub(super) async fn save_run(
@@ -136,6 +138,27 @@ pub(super) async fn save_slow_operation(
     .bind(slow.started_at_ms)
     .bind(slow.duration_ms)
     .bind(i64::from(slow.failed))
+    .exec(executor)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn save_cpu_profile(
+    executor: &mut dyn Executor,
+    run_id: &str,
+    profile: &CpuProfile,
+) -> anyhow::Result<()> {
+    toasty::sql::statement(
+        "INSERT INTO cpu_profiles (
+            run_id, started_at_ms, duration_ms, samples_per_second, samples, stacks
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )
+    .bind(run_id)
+    .bind(profile.started_at_ms)
+    .bind(profile.duration_ms)
+    .bind(profile.samples_per_second)
+    .bind(profile.samples)
+    .bind(profile.stacks.as_str())
     .exec(executor)
     .await?;
     Ok(())

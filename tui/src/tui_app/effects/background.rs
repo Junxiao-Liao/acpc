@@ -91,6 +91,7 @@ pub(crate) enum BgResult {
         outcome: Result<Box<FusionOutcome>, String>,
     },
     Exported(Result<PathBuf, String>),
+    CpuProfileSaved(Result<PathBuf, String>),
     ConversationToCopy(Result<StoredConversation, String>),
     Tree {
         request: Uuid,

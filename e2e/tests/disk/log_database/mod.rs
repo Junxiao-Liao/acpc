@@ -9,6 +9,8 @@ use acpc_e2e::sqlite::Connection;
 use serde_json::{Value, json};
 
 mod contents;
+#[cfg(unix)]
+mod cpu_profiles;
 mod limits;
 mod trouble;
 mod when_written;

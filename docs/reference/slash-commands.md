@@ -23,6 +23,7 @@ Type `/` to see them.
 | `/fork` | | Continue in a [copy](../sessions/fork.md) |
 | `/export [path]` | | Save the conversation as [Markdown](../sessions/export.md) |
 | `/tree` | `/rewind` | Go back to an [earlier point](../sessions/tree.md) or to another branch |
+| `/profile [seconds]` | | Record a [CPU profile](logs.md#cpu-profiles), for 30 seconds if no number follows |
 | `/help` | | Commands and keys |
 
 The desktop and web app offer those that have no button of their own, such as `/tiers`, `/remote-control`, `/deep-research` and, where workers can run, `/swarm`.

@@ -10,6 +10,7 @@ use crate::strings::commands;
 use crate::tui_app::theme::active_theme;
 
 pub(crate) const SIDE_QUESTION_COMMAND: &str = "/btw";
+pub(crate) const PROFILE_COMMAND: &str = "/profile";
 
 #[derive(Clone, Copy)]
 pub(crate) struct SlashCommand {
@@ -179,6 +180,15 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_TREE,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
+        choices: &[],
+    },
+    SlashCommand {
+        name: PROFILE_COMMAND,
+        aliases: &[],
+        description_key: commands::DESCRIPTION_PROFILE,
+        completes_on_enter: false,
+        accepts_args: true,
         input_hint_key: None,
         choices: &[],
     },

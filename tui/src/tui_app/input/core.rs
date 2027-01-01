@@ -34,6 +34,9 @@ pub(crate) enum UiAction {
     ExportTranscript {
         path: String,
     },
+    TakeCpuProfile {
+        seconds: u16,
+    },
     CopyConversation,
     LoadOlderHistory,
     CancelTurn,

@@ -7,13 +7,13 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 pub(crate) use records::{
-    ErrorRecord, HourlyTiming, LogRecords, ProgramRun, SlowOperation, TimingTotals,
+    CpuProfile, ErrorRecord, HourlyTiming, LogRecords, ProgramRun, SlowOperation, TimingTotals,
 };
 use toasty_core::driver::operation::TransactionMode;
 
 use super::connect::open_log_file;
 use super::failures::{RetriesWhileInUse, database_is_full};
-use room::{RoomToMake, make_room, remove_runs_without_rows};
+use room::{RoomToMake, make_room, remove_older_profiles, remove_runs_without_rows};
 
 const PATIENCE_WITH_OTHER_PROGRAMS: Duration = Duration::from_millis(500);
 
@@ -44,7 +44,7 @@ async fn save_once(path: &Path, records: &LogRecords<'_>) -> anyhow::Result<()> 
 
 async fn write(db: &mut toasty::Db, records: &LogRecords<'_>) -> anyhow::Result<()> {
     let mut transaction = begin(db).await?;
-    let removed = make_room(
+    let mut removed = make_room(
         &mut transaction,
         RoomToMake::WhenNearlyFull,
         Some(records.now_ms),
@@ -59,6 +59,10 @@ async fn write(db: &mut toasty::Db, records: &LogRecords<'_>) -> anyhow::Result<
     }
     for operation in records.slow_operations {
         rows::save_slow_operation(&mut transaction, &records.run.id, operation).await?;
+    }
+    if let Some(profile) = records.cpu_profile {
+        rows::save_cpu_profile(&mut transaction, &records.run.id, profile).await?;
+        removed |= remove_older_profiles(&mut transaction).await?;
     }
     if removed {
         remove_runs_without_rows(&mut transaction).await?;

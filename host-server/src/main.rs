@@ -11,7 +11,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use acpc_core::default_data_dir;
-use acpc_core::diagnostics::{LogFields, log_error};
+use acpc_core::diagnostics::{
+    LONGEST_CPU_PROFILE_SECONDS, LogFields, SavedCpuProfile, finish_cpu_profile, log_error,
+    start_cpu_profile,
+};
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
 use acpc_host_server::{HostState, router};
@@ -20,12 +23,13 @@ use clap::{Args, Parser};
 use rust_i18n::t;
 
 use cli_strings::{
-    ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL, GROUP_SERVER,
-    HELP_AGENTS_CONFIG, HELP_AUTH_CONFIG, HELP_CHECK_AGENTS_CONFIG, HELP_CHECK_HEALTH,
-    HELP_DATA_DIR, HELP_HASH_PASSWORD, HELP_LOG_FILE, HELP_PORT, HELP_RESTORE, HELP_SERVE,
-    HELP_SERVER_FOLDER, HELP_SETUP, HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR, HELP_TRACE_ACP,
-    HELP_UPDATE, HELP_WEB_APP, HELP_WORKSPACE_ROOT, INVALID_WORKSPACE_ROOT,
-    LOCAL_MODE_REQUIRES_WORKSPACE_ROOT, OPERATOR_TOKEN_INVALID, OPERATOR_TOKEN_LINE_TOO_LONG,
+    ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, CPU_PROFILE_FAILED, CPU_PROFILE_SAVED,
+    GROUP_HOSTED, GROUP_LOCAL, GROUP_SERVER, HELP_AGENTS_CONFIG, HELP_AUTH_CONFIG,
+    HELP_CHECK_AGENTS_CONFIG, HELP_CHECK_HEALTH, HELP_CPU_PROFILE, HELP_DATA_DIR,
+    HELP_HASH_PASSWORD, HELP_LOG_FILE, HELP_PORT, HELP_RESTORE, HELP_SERVE, HELP_SERVER_FOLDER,
+    HELP_SETUP, HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR, HELP_TRACE_ACP, HELP_UPDATE,
+    HELP_WEB_APP, HELP_WORKSPACE_ROOT, INVALID_WORKSPACE_ROOT, LOCAL_MODE_REQUIRES_WORKSPACE_ROOT,
+    OPERATOR_TOKEN_INVALID, OPERATOR_TOKEN_LINE_TOO_LONG,
 };
 use tokio::net::TcpListener;
 
@@ -105,6 +109,14 @@ struct LocalArguments {
         help = t!(HELP_SHUTDOWN_ON_STDIN_EOF).into_owned()
     )]
     shutdown_on_stdin_eof: bool,
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        requires = "workspace_root",
+        value_parser = clap::value_parser!(u16).range(1..=i64::from(LONGEST_CPU_PROFILE_SECONDS)),
+        help = t!(HELP_CPU_PROFILE).into_owned()
+    )]
+    cpu_profile: Option<u16>,
 }
 
 #[derive(Args)]
@@ -209,6 +221,14 @@ async fn run(args: Arguments) -> anyhow::Result<()> {
         args.log_file,
         args.trace_acp,
     );
+    if let Some(seconds) = args.local.cpu_profile {
+        let saved = start_cpu_profile(seconds)?;
+        tokio::spawn(async move {
+            if let Ok(saved) = saved.await {
+                show_cpu_profile(&saved);
+            }
+        });
+    }
     let served = Box::pin(serve_this_computer(LocalHost {
         port: args.port,
         workspace_root,
@@ -217,8 +237,19 @@ async fn run(args: Arguments) -> anyhow::Result<()> {
         shutdown_on_stdin_eof: args.local.shutdown_on_stdin_eof,
     }))
     .await;
+    if let Some(saved) = finish_cpu_profile().await {
+        show_cpu_profile(&saved);
+    }
     acpc_core::diagnostics::finish_log().await;
     served
+}
+
+fn show_cpu_profile(saved: &SavedCpuProfile) {
+    let line = match saved {
+        Ok(path) => t!(CPU_PROFILE_SAVED, path = path.display()),
+        Err(error) => t!(CPU_PROFILE_FAILED, error = format!("{error:#}")),
+    };
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
 
 struct LocalHost {

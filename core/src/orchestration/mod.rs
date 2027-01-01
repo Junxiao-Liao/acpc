@@ -33,6 +33,8 @@ pub use driver::{
     OrchestrationConfig, OrchestrationSession, TurnRequest, consumer_subscription_warning,
     orchestrate_turn,
 };
+#[cfg(unix)]
+pub(crate) use lifecycle::temp_artifacts::new_cpu_profile_directory;
 pub use lifecycle::temp_artifacts::remove_leftover_directories_in_background;
 pub use projection::answer_text::{AnswerCollector, OMISSION_MARKER};
 pub use projection::events::OrchestrationUpdate;

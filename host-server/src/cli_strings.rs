@@ -32,3 +32,6 @@ pub(crate) const HELP_CHECK_HEALTH: &str = "cli.help_check_health";
 pub(crate) const LOG_FILE_UNWRITABLE: &str = "cli.log_file_unwritable";
 pub(crate) const HELP_HASH_PASSWORD: &str = "cli.help_hash_password";
 pub(crate) const HELP_PORT: &str = "cli.help_port";
+pub(crate) const HELP_CPU_PROFILE: &str = "cli.help_cpu_profile";
+pub(crate) const CPU_PROFILE_SAVED: &str = "cli.cpu_profile_saved";
+pub(crate) const CPU_PROFILE_FAILED: &str = "cli.cpu_profile_failed";

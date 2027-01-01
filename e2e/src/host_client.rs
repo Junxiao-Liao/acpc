@@ -18,6 +18,19 @@ pub async fn launch_host_with_env(
     shutdown_on_eof: bool,
     env: &[(&str, String)],
 ) -> anyhow::Result<(CliSession, HostClient, String)> {
+    let options: &[&str] = if shutdown_on_eof {
+        &["--shutdown-on-stdin-eof"]
+    } else {
+        &[]
+    };
+    launch_host_with_options(world, options, env).await
+}
+
+pub async fn launch_host_with_options(
+    world: &AcpcWorld,
+    options: &[&str],
+    env: &[(&str, String)],
+) -> anyhow::Result<(CliSession, HostClient, String)> {
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let mut command = tokio::process::Command::new(resolve_acpc_host_bin());
     command
@@ -25,10 +38,8 @@ pub async fn launch_host_with_env(
         .arg(&world.data_dir)
         .arg("--workspace-root")
         .arg(&world.workspace)
+        .args(options)
         .envs(env.iter().map(|(name, value)| (*name, value)));
-    if shutdown_on_eof {
-        command.arg("--shutdown-on-stdin-eof");
-    }
     let mut host = CliSession::spawn_command(command)?;
     host.send_line(&token).await?;
     host.wait_stdout("\n", 1, 10).await?;

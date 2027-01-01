@@ -1,3 +1,4 @@
+use acpc_core::diagnostics::{CPU_PROFILE_SECONDS, LONGEST_CPU_PROFILE_SECONDS};
 use acpc_core::orchestration::{SWARM_COMMAND, swarm_task};
 use acpc_core::research::{RESEARCH_COMMAND, ResearchCommand, parse_research_command};
 use rust_i18n::t;
@@ -5,8 +6,8 @@ use rust_i18n::t;
 use crate::strings::{app, commands, research};
 use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::commands::{
-    SIDE_QUESTION_COMMAND, SlashMatch, harness_qualified_submission, is_unknown_command,
-    resolve_slash_command,
+    PROFILE_COMMAND, SIDE_QUESTION_COMMAND, SlashMatch, harness_qualified_submission,
+    is_unknown_command, resolve_slash_command,
 };
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
@@ -30,6 +31,23 @@ fn dispatch_copy(state: &mut TuiState, arg: &str) -> UiAction {
         None => state.set_toast(t!(commands::NOTHING_TO_COPY), ToastKind::Info),
     }
     UiAction::None
+}
+
+fn dispatch_profile(state: &mut TuiState, line: &str, arg: &str) -> UiAction {
+    let seconds = if arg.is_empty() {
+        Ok(CPU_PROFILE_SECONDS)
+    } else {
+        arg.parse()
+    };
+    match seconds {
+        Ok(seconds) if (1..=LONGEST_CPU_PROFILE_SECONDS).contains(&seconds) => {
+            UiAction::TakeCpuProfile { seconds }
+        }
+        _ => {
+            let usage = t!(commands::PROFILE_USAGE, most = LONGEST_CPU_PROFILE_SECONDS);
+            refuse_line(state, line, usage.into_owned())
+        }
+    }
 }
 
 fn dispatch_theme(state: &mut TuiState, line: &str, arg: &str) -> UiAction {
@@ -178,6 +196,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
                     path: arg.to_owned(),
                 };
             }
+            PROFILE_COMMAND => return dispatch_profile(state, trimmed, arg),
             "/theme" => return dispatch_theme(state, trimmed, arg),
             RESEARCH_COMMAND => return dispatch_research(state, trimmed),
             SWARM_COMMAND => return dispatch_swarm(state, arg),

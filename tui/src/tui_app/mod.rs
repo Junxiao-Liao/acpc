@@ -3,6 +3,7 @@ mod bridge;
 mod composer;
 mod connect;
 mod conversation_tree;
+pub(crate) mod cpu_profile;
 mod effects;
 mod forms;
 mod history;

@@ -48,7 +48,7 @@ async fn a_small_terminal_shows_that_the_command_list_goes_on() -> anyhow::Resul
     };
     let at_top = marks();
     anyhow::ensure!(at_top.starts_with('┃') && at_top.ends_with('│'), "{at_top}");
-    focus_row_down(&pty, "/help", 14).await?;
+    focus_row_down(&pty, "/help", 15).await?;
     let at_bottom = marks();
     anyhow::ensure!(
         at_bottom.starts_with('│') && at_bottom.ends_with('┃'),
@@ -105,11 +105,11 @@ async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Res
             pty.screen_text()
         );
     }
-    for _ in 0..11 {
+    for _ in 0..12 {
         pty.write(DOWN)?;
         settle(60).await;
     }
-    for command in ["/export", "/tree", "/help"] {
+    for command in ["/export", "/tree", "/profile", "/help"] {
         assert!(
             !slash_popup_row(&pty.screen_text(), command).is_empty(),
             "canonical {command} missing after scrolling slash popup:\n{}",
@@ -217,11 +217,13 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
 
     assert_export_ranks_above_effort_alias(&pty).await?;
     type_line(&pty, "/help").await?;
-    wait_screen(&pty, "Alt+T", 5).await?;
+    wait_screen(&pty, "acpc › Help", 5).await?;
     assert_screen(&pty, "/connect");
     assert_screen(&pty, "/tiers");
     assert_screen_absent(&pty, "/setup");
     assert_screen_absent(&pty, "/switch");
+    pty.write(END)?;
+    wait_screen(&pty, "Alt+T", 5).await?;
     pty.write(ESC)?;
     settle(300).await;
     exit_success(pty, "slash alias TUI").await?;

@@ -31,3 +31,6 @@ _version = 1
 "cli.help_update" = "Back up, install the newest version and go back if it does not start"
 "cli.help_restore" = "Go back to this backup"
 "cli.help_server_folder" = "Folder of the server, ~/acpc-server if left out"
+"cli.help_cpu_profile" = "Record what uses the CPU for so long, 1-300; not on Windows"
+"cli.cpu_profile_saved" = "CPU profile saved in %{path}"
+"cli.cpu_profile_failed" = "No CPU profile: %{error}"

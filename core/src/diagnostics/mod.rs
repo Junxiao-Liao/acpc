@@ -1,3 +1,4 @@
+mod cpu_profile;
 mod log_writer;
 mod redact;
 mod ring;
@@ -12,6 +13,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+pub use cpu_profile::{
+    CPU_PROFILE_SECONDS, LONGEST_CPU_PROFILE_SECONDS, SavedCpuProfile, finish_cpu_profile,
+    start_cpu_profile,
+};
 pub use log_writer::finish_log;
 pub use redact::{mask_secret_values, redact_json_value, redact_secrets, register_secret};
 pub use ring::{REPORT_TAIL_LINES, StderrCapture};

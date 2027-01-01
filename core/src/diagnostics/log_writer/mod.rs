@@ -7,14 +7,17 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
+use anyhow::{Context, anyhow};
+use rust_i18n::t;
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until, timeout};
 
+use super::strings::CPU_PROFILE_WITHOUT_LOG;
 use super::timings::{milliseconds_since_the_start, program_was_ready};
 use super::{LogFields, now_ms};
-use crate::db::log_database::{ErrorRecord, ProgramRun, SlowOperation};
+use crate::db::log_database::{CpuProfile, ErrorRecord, ProgramRun, SlowOperation};
 use crate::db::{create_private_file, log_database};
 use old_error_files::remove_old_error_files;
 use pending::PendingRecords;
@@ -29,6 +32,7 @@ const LONGEST_LAST_WRITE_WITH_ERRORS: Duration = Duration::from_secs(1);
 enum Message {
     Error(Box<ErrorRecord>),
     Slow(Box<SlowOperation>),
+    CpuProfile(Box<CpuProfile>, oneshot::Sender<anyhow::Result<PathBuf>>),
     WriteTheEnd(oneshot::Sender<()>),
 }
 
@@ -79,6 +83,17 @@ fn send(message: Message) {
     {
         DROPPED.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+pub(super) async fn save_cpu_profile(profile: CpuProfile) -> anyhow::Result<PathBuf> {
+    let without_log = || t!(CPU_PROFILE_WITHOUT_LOG).into_owned();
+    let writer = WRITER.get().with_context(without_log)?;
+    let (saved, is_saved) = oneshot::channel();
+    writer
+        .send(Message::CpuProfile(Box::new(profile), saved))
+        .await
+        .map_err(|_| anyhow!(without_log()))?;
+    is_saved.await.with_context(without_log)?
 }
 
 pub async fn finish_log() {
@@ -134,7 +149,7 @@ impl LogWriter {
                 },
             };
             match message {
-                None => self.write(None).await,
+                None => drop(self.write(None, None).await),
                 Some(Message::Error(error)) => {
                     self.pending.add_error(*error);
                     let soon = (Instant::now() + ERRORS_ARE_COLLECTED_FOR)
@@ -142,6 +157,10 @@ impl LogWriter {
                     self.next_attempt = self.next_attempt.min(soon);
                 }
                 Some(Message::Slow(slow)) => self.pending.add_slow_operation(*slow),
+                Some(Message::CpuProfile(profile, saved)) => {
+                    let written = self.write(None, Some(&profile)).await;
+                    let _ = saved.send(written.map(|()| self.database()));
+                }
                 Some(Message::WriteTheEnd(written)) => {
                     self.write_the_end().await;
                     let _ = written.send(());
@@ -156,17 +175,26 @@ impl LogWriter {
         } else {
             LONGEST_LAST_WRITE_WITH_ERRORS
         };
-        let _ = timeout(longest, self.write(Some(now_ms()))).await;
+        let _ = timeout(longest, self.write(Some(now_ms()), None)).await;
     }
 
-    async fn write(&mut self, ended_at_ms: Option<i64>) {
+    fn database(&self) -> PathBuf {
+        self.logs_dir.join("log.db")
+    }
+
+    async fn write(
+        &mut self,
+        ended_at_ms: Option<i64>,
+        cpu_profile: Option<&CpuProfile>,
+    ) -> anyhow::Result<()> {
+        let mut saved = Ok(());
         if program_was_ready() {
             self.pending.take_timings(now_ms());
         }
-        let has_new_records = !self.pending.is_empty();
+        let has_new_records = !self.pending.is_empty() || cpu_profile.is_some();
         if has_new_records || (self.has_written && ended_at_ms.is_some()) {
             let dropped = DROPPED.load(Ordering::Relaxed);
-            let saved = self.save(ended_at_ms, dropped).await;
+            saved = self.save(ended_at_ms, dropped, cpu_profile).await;
             if saved.is_ok() {
                 self.pending.clear();
                 self.has_written = true;
@@ -174,10 +202,16 @@ impl LogWriter {
         }
         self.last_attempt = Instant::now();
         self.next_attempt = self.last_attempt + WRITE_INTERVAL;
+        saved
     }
 
-    async fn save(&self, ended_at_ms: Option<i64>, dropped: i64) -> anyhow::Result<()> {
-        let path = self.logs_dir.join("log.db");
+    async fn save(
+        &self,
+        ended_at_ms: Option<i64>,
+        dropped: i64,
+        cpu_profile: Option<&CpuProfile>,
+    ) -> anyhow::Result<()> {
+        let path = self.database();
         crate::private_fs::create_private_dir_all(&self.logs_dir)?;
         if !self.has_written {
             remove_old_error_files(&self.logs_dir);
@@ -194,6 +228,7 @@ impl LogWriter {
                 errors: self.pending.errors(),
                 hourly_timings: &hourly_timings,
                 slow_operations: self.pending.slow_operations(),
+                cpu_profile,
             },
         )
         .await

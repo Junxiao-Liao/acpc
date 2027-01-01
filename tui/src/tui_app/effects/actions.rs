@@ -27,6 +27,7 @@ use crate::tui_app::conversation_actions::{
     submit_prompt,
 };
 use crate::tui_app::conversation_tree::open_tree;
+use crate::tui_app::cpu_profile::take_cpu_profile;
 use crate::tui_app::form_actions::resolve_form;
 use crate::tui_app::history_actions::load_older_history;
 use crate::tui_app::input::UiAction;
@@ -127,6 +128,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::ContinueFrom { point, draft } => continue_from(&mut ctx, point, draft).boxed(),
         UiAction::OpenTreeOverlay => return open_tree(ctx.store, ctx.bg_tx, ctx.state),
         UiAction::ExportTranscript { path } => return export_transcript(&mut ctx, path),
+        UiAction::TakeCpuProfile { seconds } => return take_cpu_profile(&mut ctx, seconds),
         UiAction::CopyConversation => return copy_whole_conversation(&mut ctx),
         UiAction::NewSession => start_new_session(&mut ctx).boxed(),
         UiAction::LoadOlderHistory => return load_older_history(&mut ctx),

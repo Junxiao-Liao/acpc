@@ -82,6 +82,7 @@ pulldown-cmark = "0.13"
 arboard = "3"
 gethostname = "1"
 winreg = "0.10"
+pprof = { version = "0.15", default-features = false, features = ["frame-pointer"] }
 mimalloc = { version = "0.1", default-features = false }
 
 [workspace.lints.rust]

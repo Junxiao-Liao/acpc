@@ -15,6 +15,7 @@ use crate::tui_app::bg_results_harness::{
 };
 use crate::tui_app::clipboard::copy_conversation;
 use crate::tui_app::conversation_tree::apply_tree_progress;
+use crate::tui_app::cpu_profile::show_cpu_profile;
 use crate::tui_app::history_view::clear_to_disconnected_draft;
 use crate::tui_app::overlay_state::{
     Overlay, matching_sessions, row_of_session, session_at_row, suggested_session_row,
@@ -53,6 +54,7 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             apply_setup_loaded(state, snapshot);
         }
+        BgResult::CpuProfileSaved(saved) => show_cpu_profile(state, saved),
         BgResult::Exported(exported) => show_export(state, exported),
         BgResult::ConversationToCopy(conversation) => copy_loaded(state, conversation),
         BgResult::Tree { request, progress } => apply_tree_progress(state, request, progress),

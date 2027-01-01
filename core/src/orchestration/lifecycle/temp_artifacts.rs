@@ -6,6 +6,7 @@ use serde_json::json;
 pub(crate) const SHIM_DIRECTORY_PREFIX: &str = "acpc-worker-bin-";
 pub(crate) const SOCKET_DIRECTORY_PREFIX: &str = "acpc-subagent-";
 pub(crate) const HARNESS_CONFIG_DIRECTORY_PREFIX: &str = "acpc-harness-config-";
+const CPU_PROFILE_DIRECTORY_PREFIX: &str = "acpc-cpu-profile-";
 pub(crate) const PID_FILE_NAME: &str = "pid";
 
 pub(crate) fn artifact_directory(name: &str) -> PathBuf {
@@ -21,6 +22,18 @@ pub(crate) fn socket_artifact_directories(name: &str) -> (PathBuf, Option<PathBu
     }
     let owner = (socket_directory != owner_directory).then_some(owner_directory);
     (socket_directory, owner)
+}
+
+#[cfg(unix)]
+pub(crate) fn new_cpu_profile_directory() -> std::io::Result<PathBuf> {
+    let name = format!(
+        "{CPU_PROFILE_DIRECTORY_PREFIX}{}",
+        uuid::Uuid::new_v4().simple()
+    );
+    let directory = artifact_directory(&name);
+    crate::private_fs::create_private_dir_all(&directory)?;
+    write_pid_marker(&directory)?;
+    Ok(directory)
 }
 
 pub(crate) fn write_pid_marker(directory: &Path) -> std::io::Result<()> {
@@ -75,6 +88,7 @@ fn collect_if_orphan(directory: &Path) {
         SHIM_DIRECTORY_PREFIX,
         SOCKET_DIRECTORY_PREFIX,
         HARNESS_CONFIG_DIRECTORY_PREFIX,
+        CPU_PROFILE_DIRECTORY_PREFIX,
     ];
     if !ours.iter().any(|prefix| name.starts_with(prefix)) {
         return;
