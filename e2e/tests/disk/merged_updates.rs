@@ -11,7 +11,7 @@ const PREVIEWS: usize = 100;
 fn delegate(task: &str) -> Step {
     Step::McpCall(McpCallStep {
         tool: "delegate".into(),
-        arguments: json!({"label": task.replace(' ', "-"), "task": task}),
+        arguments: json!({"tasks":[{"label": task.replace(' ', "-"), "task": task}]}),
         ..McpCallStep::default()
     })
 }

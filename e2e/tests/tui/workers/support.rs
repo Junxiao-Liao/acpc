@@ -161,7 +161,7 @@ pub fn worker_usage() -> Step {
 pub fn delegate(label: &str, task: &str) -> Step {
     Step::McpCall(McpCallStep {
         tool: "delegate".into(),
-        arguments: json!({"label": label, "task": task}),
+        arguments: json!({"tasks":[{"label": label, "task": task}]}),
         record_as: Some("delegate".into()),
         ..McpCallStep::default()
     })

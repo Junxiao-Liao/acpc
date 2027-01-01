@@ -41,7 +41,7 @@ fn fallback_lead_prompts(
                 timeout_ms: Some(8_000),
             },
             text(
-                "```acpc-delegate\n{\"action\":\"delegate\",\"label\":\"helper\",\"task\":\"fallback worker task\"}\n```",
+                "```acpc-delegate\n{\"action\":\"delegate\",\"tasks\":[{\"label\":\"helper\",\"task\":\"fallback worker task\"}]}\n```",
             ),
             finish(),
         ]),

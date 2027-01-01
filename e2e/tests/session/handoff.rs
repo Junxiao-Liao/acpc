@@ -390,7 +390,7 @@ fn seed_orchestrated_handoff(world: &AcpcWorld) {
                 },
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"task":"worker task","label":"helper"}),
+                    arguments: json!({"tasks":[{"task":"worker task","label":"helper"}]}),
                     ..McpCallStep::default()
                 }),
                 finish(),

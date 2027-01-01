@@ -38,7 +38,7 @@ fn lead_turns() -> Vec<PromptScript> {
             },
             surface_request("tools/list", "tools"),
             delegate(
-                json!({"label":"helper","task":"hard work","candidate":"alpha"}),
+                json!({"tasks":[{"label":"helper","task":"hard work","candidate":"alpha"}]}),
                 "started",
                 false,
             ),
@@ -54,7 +54,11 @@ fn lead_turns() -> Vec<PromptScript> {
             Step::ExpectPromptContains {
                 text: SECOND_LIST.into(),
             },
-            delegate(json!({"resume_handle":"{{var:handle}}"}), "gone", true),
+            delegate(
+                json!({"tasks":[{"resume_handle":"{{var:handle}}"}]}),
+                "gone",
+                true,
+            ),
             text("nothing to resume"),
         ]),
     ]
@@ -134,7 +138,8 @@ async fn a_running_lead_learns_which_agents_it_can_choose_now() -> anyhow::Resul
             .with_context(|| format!("{kind} record missing: {rows:#?}"))
     };
     assert_eq!(
-        row("tools")?["response"]["result"]["tools"][0]["inputSchema"]["properties"]["candidate"]["enum"],
+        row("tools")?["response"]["result"]["tools"][0]["inputSchema"]["properties"]["tasks"]["items"]
+            ["properties"]["candidate"]["enum"],
         json!(["beta", "alpha"])
     );
     let gone = row("gone")?["text"].as_str().unwrap_or_default();

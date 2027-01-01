@@ -381,7 +381,7 @@ mod delegation {
         lead.prompts = vec![
             script(
                 Some("start worker"),
-                vec![delegate(json!({"task":"hold-task"})), finish()],
+                vec![delegate(json!({"tasks":[{"task":"hold-task"}]})), finish()],
             ),
             script(
                 Some("queued follow-up"),

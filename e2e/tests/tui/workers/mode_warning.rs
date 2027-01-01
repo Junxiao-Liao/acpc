@@ -13,7 +13,7 @@ async fn warnings_about_a_limited_worker(chosen_mode: &str) -> anyhow::Result<i6
                 lead_usage(),
                 Step::McpCall(McpCallStep {
                     tool: "delegate".into(),
-                    arguments: json!({"label":"helper","task":"look around","denied_tools":["edit"]}),
+                    arguments: json!({"tasks":[{"label":"helper","task":"look around","denied_tools":["edit"]}]}),
                     ..McpCallStep::default()
                 }),
                 finish(),

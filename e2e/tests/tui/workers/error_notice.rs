@@ -8,7 +8,7 @@ fn lead_scripts_with_timeout(final_text: &str) -> Vec<PromptScript> {
             lead_usage(),
             Step::McpCall(McpCallStep {
                 tool: "delegate".into(),
-                arguments: json!({"label":"wedged","task":"wait too long","timeout_secs":1}),
+                arguments: json!({"tasks":[{"label":"wedged","task":"wait too long","timeout_secs":1}]}),
                 record_as: Some("delegate".into()),
                 ..McpCallStep::default()
             }),
