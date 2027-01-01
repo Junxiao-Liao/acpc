@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use rusqlite::OpenFlags;
 use rusqlite::types::{FromSql, ToSqlOutput, Value};
 use rusqlite::{Params, ToSql, params_from_iter};
 use tokio::task::spawn_blocking;
@@ -113,6 +114,57 @@ impl Connection {
         Ok(Rows {
             rows: rows.into_iter(),
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum OutsideAccess {
+    ReadAndWrite,
+    ReadOnly,
+}
+
+impl OutsideAccess {
+    pub const ALL: [Self; 2] = [Self::ReadAndWrite, Self::ReadOnly];
+
+    fn flags(self) -> OpenFlags {
+        match self {
+            Self::ReadAndWrite => OpenFlags::SQLITE_OPEN_READ_WRITE,
+            Self::ReadOnly => OpenFlags::SQLITE_OPEN_READ_ONLY,
+        }
+    }
+}
+
+pub struct OutsideReader {
+    connection: rusqlite::Connection,
+}
+
+impl OutsideReader {
+    pub fn open(database: &Path, access: OutsideAccess) -> anyhow::Result<Self> {
+        let connection = rusqlite::Connection::open_with_flags(database, access.flags())?;
+        connection.busy_timeout(WAIT_FOR_OTHER_PROGRAMS)?;
+        Ok(Self { connection })
+    }
+
+    pub fn start_reading(&self) -> anyhow::Result<()> {
+        Ok(self
+            .connection
+            .execute_batch("BEGIN; SELECT COUNT(*) FROM sqlite_schema;")?)
+    }
+
+    pub fn number(&self, query: &str) -> anyhow::Result<i64> {
+        Ok(self.connection.query_row(query, (), |row| row.get(0))?)
+    }
+
+    pub fn check_integrity(&self) -> anyhow::Result<()> {
+        let report: String = self
+            .connection
+            .query_row("PRAGMA integrity_check", (), |row| row.get(0))?;
+        anyhow::ensure!(report == "ok", "integrity_check: {report}");
+        Ok(())
+    }
+
+    pub fn close(self) -> anyhow::Result<()> {
+        self.connection.close().map_err(|(_, error)| error.into())
     }
 }
 

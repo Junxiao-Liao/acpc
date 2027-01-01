@@ -126,14 +126,14 @@ async fn a_database_opens_after_its_newest_changes_were_lost() -> anyhow::Result
     Ok(())
 }
 
-struct AnsweringApp {
-    world: AcpcWorld,
+pub struct AnsweringApp {
+    pub world: AcpcWorld,
     app: CliSession,
     release: PathBuf,
 }
 
 impl AnsweringApp {
-    async fn start() -> anyhow::Result<Self> {
+    pub async fn start() -> anyhow::Result<Self> {
         let world = AcpcWorld::new();
         let release = world.path("release-answer");
         let mut scenario = Scenario::v1();
@@ -164,7 +164,7 @@ impl AnsweringApp {
         })
     }
 
-    async fn finish(self) -> anyhow::Result<AcpcWorld> {
+    pub async fn finish(self) -> anyhow::Result<AcpcWorld> {
         std::fs::write(&self.release, "release")?;
         let outcome = self.app.wait_exit(30).await?;
         assert!(outcome.success(), "{}", outcome.stderr);

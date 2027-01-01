@@ -11,6 +11,7 @@ pub mod locked_database;
 pub mod log_database;
 pub mod lost_wal;
 pub mod merged_updates;
+pub mod outside_readers;
 pub mod retention_gc;
 pub mod retention_limits;
 pub mod support;

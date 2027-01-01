@@ -12,6 +12,7 @@ mod contents;
 #[cfg(unix)]
 mod cpu_profiles;
 mod limits;
+mod outside_readers;
 mod trouble;
 mod when_written;
 

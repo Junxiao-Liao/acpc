@@ -22,6 +22,20 @@ acpc config storage --max-sessions 200 --max-age-days 90 --max-db-mib 500
 
 When the disk is full or the file is locked, the conversation goes on. `acpc` says so and tries again every second. A message you send in that time is refused and stays in the message box.
 
-## Do not open the file with other programs
+## Read the file with other programs
 
-Another SQLite program can remove a file that a running `acpc` needs. The running one saves everything when it ends, but no other `acpc` can start until then.
+Any SQLite program can read `acpc.db`, also while `acpc` runs. Open it read-only, so that nothing is changed by mistake:
+
+```sh
+sqlite3 -readonly acpc.db "SELECT datetime(last_activity_ms / 1000, 'unixepoch'), title, cwd FROM sessions ORDER BY last_activity_ms DESC LIMIT 10"
+```
+
+`sessions` has one row per session and `session_events` everything that happened in it. The tables can change with a new version of `acpc`.
+
+The newest changes can still be in `acpc.db-wal` beside it, so never delete or move that file, and do not copy `acpc.db` alone. This makes a complete copy:
+
+```sh
+sqlite3 -readonly acpc.db ".backup copy.db"
+```
+
+The file also holds your settings, with keys you set for a harness. Do not share a copy.
