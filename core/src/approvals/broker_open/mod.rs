@@ -26,12 +26,12 @@ use crate::approvals::review_routing::{RoutedFormReview, RoutedPermissionReview}
 use crate::approvals::broker::{DecisionBroker, bounded_detail, bounded_text};
 use crate::diagnostics::{LogFields, log_error};
 
-fn log_broker_event(event: &str, message: impl Into<String>, details: serde_json::Value) {
+fn log_broker_event(event: &str, message: impl Into<String>, contents: serde_json::Value) {
     log_error(
         "approvals",
         event,
         message,
-        &LogFields::new().details(details),
+        &LogFields::new().contents(contents),
     );
 }
 

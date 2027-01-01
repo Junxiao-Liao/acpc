@@ -5,26 +5,29 @@ mod strings;
 pub(crate) const STDIO_RELAY_ARGUMENT: &str = "_mcp";
 pub(crate) const SHELL_COMMAND_ARGUMENT: &str = "_worker";
 
-pub async fn run_if_requested(arguments: &[String]) -> Option<anyhow::Result<()>> {
+pub async fn run_if_requested(
+    program: &'static str,
+    arguments: &[String],
+) -> Option<anyhow::Result<()>> {
     let (role, arguments) = arguments.split_first()?;
-    match role.as_str() {
-        STDIO_RELAY_ARGUMENT => {
-            initialize_diagnostics();
-            Some(stdio_relay::relay_stdio().await)
-        }
-        SHELL_COMMAND_ARGUMENT => {
-            initialize_diagnostics();
-            Some(shell_command::run_shell_command(arguments).await)
-        }
-        _ => None,
+    if !matches!(role.as_str(), STDIO_RELAY_ARGUMENT | SHELL_COMMAND_ARGUMENT) {
+        return None;
     }
+    initialize_diagnostics(program);
+    let outcome = if role == STDIO_RELAY_ARGUMENT {
+        stdio_relay::relay_stdio().await
+    } else {
+        shell_command::run_shell_command(arguments).await
+    };
+    crate::diagnostics::finish_log().await;
+    Some(outcome)
 }
 
 pub(crate) fn is_worker_operation(arguments: &[String]) -> bool {
     shell_command::is_valid(arguments)
 }
 
-fn initialize_diagnostics() {
+fn initialize_diagnostics(program: &'static str) {
     if let Ok(token) = std::env::var("ACPC_SUBAGENT_TOKEN") {
         crate::diagnostics::register_secret(token);
     }
@@ -32,6 +35,6 @@ fn initialize_diagnostics() {
         .ok()
         .map(std::path::PathBuf::from)
     {
-        crate::diagnostics::initialize_from_environment(Some(data_dir), None, false);
+        crate::diagnostics::initialize_from_environment(program, Some(data_dir), None, false);
     }
 }

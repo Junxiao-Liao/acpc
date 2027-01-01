@@ -1,8 +1,7 @@
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 
-use acpc_core::diagnostics::{DiagnosticsConfig, LogLevel, initialize};
+use acpc_core::diagnostics::{DiagnosticsConfig, finish_log, initialize};
 use acpc_core::handoff::{SideQuestion, answer_side_question};
 use acpc_e2e::acpc_world::{AcpcWorld, Completed, parse_jsonl, standard_scenario};
 use acpc_e2e::db_fixtures as db;
@@ -66,7 +65,8 @@ async fn assert_startup_failure(scenario: &Scenario) -> anyhow::Result<()> {
     world.seed_fake_harness(HARNESS, scenario);
     let completed = world.prompt(HARNESS, TASK).await;
     assert_failed_with_detail(&completed, CRASH_DETAIL);
-    let log = fs::read_to_string(world.data_dir.join("logs/errors.jsonl"))?;
+    let errors = db::logged_errors(&world.data_dir).await?;
+    let log = json!(errors).to_string();
     assert!(
         log.contains(CRASH_DETAIL),
         "startup stderr tail missing from error log: {log}"
@@ -75,27 +75,24 @@ async fn assert_startup_failure(scenario: &Scenario) -> anyhow::Result<()> {
         !log.contains(FIXTURE_TOKEN),
         "fixture credential leaked to error log"
     );
-    assert!(
-        parse_jsonl(&log).iter().any(|row| {
-            row["level"] == "error"
-                && row["component"]
-                    .as_str()
-                    .is_some_and(|name| !name.is_empty())
-        }),
-        "missing structured error entry: {log}"
-    );
     Ok(())
 }
 
 #[tokio::test]
-async fn healthy_harness_does_not_write_logs() -> anyhow::Result<()> {
+async fn a_healthy_harness_leaves_no_error_in_the_log() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness(HARNESS, &clean_scenario());
     let completed = world.prompt(HARNESS, TASK).await;
     assert!(completed.success(), "{completed:?}");
     assert_eq!(completed.stdout, "clean answer");
+    let errors = db::logged_errors(&world.data_dir).await?;
+    assert!(errors.is_empty(), "healthy run logged errors: {errors:?}");
     let logs = log_files(&world)?;
-    assert!(logs.is_empty(), "healthy run created logs: {logs:?}");
+    assert_eq!(
+        logs,
+        [db::log_database(&world.data_dir)],
+        "a healthy run writes only the log database"
+    );
     Ok(())
 }
 
@@ -137,7 +134,8 @@ async fn rpc_error_preserves_safe_details_and_redacts_credentials() -> anyhow::R
             && !completed.stdout.contains(STRUCTURED_SECRET),
         "sensitive JSON field leaked to CLI output"
     );
-    let log = fs::read_to_string(world.data_dir.join("logs/errors.jsonl"))?;
+    let rows = db::logged_errors(&world.data_dir).await?;
+    let log = json!(rows).to_string();
     assert!(
         !log.contains(FIXTURE_TOKEN),
         "fixture credential leaked to error log"
@@ -146,12 +144,11 @@ async fn rpc_error_preserves_safe_details_and_redacts_credentials() -> anyhow::R
         !log.contains(STRUCTURED_SECRET),
         "sensitive JSON field leaked to error log"
     );
-    let rows = parse_jsonl(&log);
     let entry = rows
         .iter()
         .find(|row| row["event"] == "rpc_error")
         .expect("rpc_error log entry");
-    assert_eq!(entry["harness_id"], HARNESS, "{entry}");
+    assert_eq!(entry["details"]["harness_id"], HARNESS, "{entry}");
     assert!(entry["session_id"].is_string(), "{entry}");
     let details = entry["details"].to_string();
     assert!(
@@ -205,56 +202,6 @@ async fn opt_in_acp_trace_records_both_directions() -> anyhow::Result<()> {
     );
     Ok(())
 }
-
-#[tokio::test]
-async fn repeated_failures_rotate_error_logs() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    world.seed_fake_harness(HARNESS, &failed_startup(&[Step::Exit { code: 1 }]));
-    let completed = world.prompt(HARNESS, TASK).await;
-    assert_failed_with_detail(&completed, CRASH_DETAIL);
-    let earlier = json!({"message": "x".repeat(1000)}).to_string() + "\n";
-    fs::OpenOptions::new()
-        .append(true)
-        .open(world.data_dir.join("logs/errors.jsonl"))?
-        .write_all(earlier.repeat(2 * 1024 * 1024 / earlier.len()).as_bytes())?;
-    let completed = world.prompt(HARNESS, TASK).await;
-    assert_failed_with_detail(&completed, CRASH_DETAIL);
-    let files = log_files(&world)?;
-    assert!(
-        files.iter().any(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| {
-                    name.starts_with("errors.")
-                        && name.ends_with(".jsonl")
-                        && name != "errors.jsonl"
-                })
-        }),
-        "error log did not rotate: {files:?}"
-    );
-    let logs = world.data_dir.join("logs");
-    let active = logs.join("errors.jsonl");
-    let metadata = fs::metadata(&active)?;
-    assert!(
-        (1..=16 * 1024).contains(&metadata.len()),
-        "active error log exceeds the tolerated cap: {}",
-        metadata.len()
-    );
-    assert!(!fs::read_to_string(&active)?.contains(FIXTURE_TOKEN));
-    assert_private_logs(&fs::metadata(&logs)?, &metadata);
-    Ok(())
-}
-
-#[cfg(unix)]
-fn assert_private_logs(directory: &fs::Metadata, active: &fs::Metadata) {
-    use std::os::unix::fs::PermissionsExt;
-
-    assert_eq!(active.permissions().mode() & 0o777, 0o600);
-    assert_eq!(directory.permissions().mode() & 0o777, 0o700);
-}
-
-#[cfg(not(unix))]
-fn assert_private_logs(_directory: &fs::Metadata, _active: &fs::Metadata) {}
 
 fn modes() -> Vec<FakeOptionSpec> {
     ["manual", "bypass"]
@@ -421,8 +368,9 @@ async fn side_question_approves_read_only_rejects_others_and_applies_manual_once
 async fn side_question_surfaces_message_notice_and_logs_empty_answer() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     initialize(DiagnosticsConfig {
+        program: "acpc",
         data_dir: Some(world.data_dir.clone()),
-        verbose_level: Some(LogLevel::Error),
+        verbose_level: None,
         log_file: None,
         trace_acp: false,
     });
@@ -460,13 +408,13 @@ async fn side_question_surfaces_message_notice_and_logs_empty_answer() -> anyhow
         message.contains("rate limit hit on side call"),
         "expected harness notice message in error, got: {message}"
     );
-    let errors_log = fs::read_to_string(world.data_dir.join("logs").join("errors.jsonl"))?;
-    let rows = parse_jsonl(&errors_log);
+    finish_log().await;
+    let rows = db::logged_errors(&world.data_dir).await?;
     assert!(
         rows.iter().any(|row| {
             row["component"] == "handoff"
                 && row["event"] == "empty_answer"
-                && row["harness_id"] == "main"
+                && row["details"]["harness_id"] == "main"
                 && row["details"]["failure_context"] == "rate limit hit on side call"
                 && row["details"]["update_count"]
                     .as_u64()

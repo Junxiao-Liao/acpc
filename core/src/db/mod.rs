@@ -2,6 +2,7 @@ mod connect;
 mod connection_thread;
 mod driver;
 mod failures;
+pub(crate) mod log_database;
 mod migrate;
 mod older_versions;
 mod path;

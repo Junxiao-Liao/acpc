@@ -157,7 +157,8 @@ impl Peer {
             "skipped_line",
             "a line of the harness was skipped",
             &LogFields::clone(&self.log_fields)
-                .details(serde_json::json!({"start": start, "problem": problem})),
+                .details(serde_json::json!({"problem": problem}))
+                .contents(serde_json::json!({"start": start})),
         );
     }
 

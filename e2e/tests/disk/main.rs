@@ -8,6 +8,7 @@ pub mod host_session_deletion;
 pub mod leases_and_wire;
 pub mod leftover_directories;
 pub mod locked_database;
+pub mod log_database;
 pub mod lost_wal;
 pub mod merged_updates;
 pub mod retention_gc;

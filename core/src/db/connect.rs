@@ -4,7 +4,7 @@ use anyhow::Context;
 
 use super::driver::SqliteOnOwnThreads;
 use super::failures::RetriesWhileInUse;
-use super::migrate::{MigrationPlan, ensure_schema_version};
+use super::migrate::{MigrationPlan, ensure_schema_version, migrate_once};
 use super::older_versions::keep_out_older_versions;
 
 pub async fn open_file(
@@ -33,6 +33,12 @@ async fn open_once(
         .await
         .with_context(|| format!("failed to open database {}", path.display()))?;
     ensure_schema_version(&mut db, plan).await?;
+    Ok(db)
+}
+
+pub(super) async fn open_log_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<toasty::Db> {
+    let mut db = connect(SqliteOnOwnThreads::log_file(path), toasty::models!()).await?;
+    migrate_once(&mut db, plan).await?;
     Ok(db)
 }
 

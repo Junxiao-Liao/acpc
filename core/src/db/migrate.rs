@@ -43,7 +43,7 @@ pub async fn ensure_schema_version(
     }
 }
 
-async fn migrate_once(db: &mut toasty::Db, plan: &MigrationPlan) -> anyhow::Result<()> {
+pub(super) async fn migrate_once(db: &mut toasty::Db, plan: &MigrationPlan) -> anyhow::Result<()> {
     validate_plan(plan)?;
     let version = read_user_version(&mut *db).await?;
     ensure_supported(plan, version)?;

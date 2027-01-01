@@ -171,16 +171,13 @@ fn log_terminal(request: &AssignmentFinish<'_>, report: &str) {
     ];
     if request.status == AssignmentOutcomeStatus::Failed {
         let failure = request.failure.iter().flat_map(Failure::log_details);
-        let details = details
-            .into_iter()
-            .chain(failure)
-            .chain([("report", json!(report))])
-            .collect();
+        let details = details.into_iter().chain(failure).collect();
+        let report = serde_json::json!({ "report": report });
         crate::diagnostics::log_error(
             "orchestration",
             "worker_failed",
             format!("worker '{worker}' failed"),
-            &fields.details(details),
+            &fields.details(details).contents(report),
         );
     } else {
         let details = details

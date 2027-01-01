@@ -112,8 +112,10 @@ async fn run(
     })
 }
 
-fn logged(world: &AcpcWorld, event: &str) -> Value {
-    read_jsonl(&world.data_dir.join("logs/errors.jsonl"))
+async fn logged(world: &AcpcWorld, event: &str) -> Value {
+    acpc_e2e::db_fixtures::logged_errors(&world.data_dir)
+        .await
+        .expect("read the log database")
         .into_iter()
         .find(|entry| entry["event"] == event)
         .unwrap_or_else(|| panic!("no {event} in the log"))
@@ -169,8 +171,8 @@ async fn work_moves_to_another_candidate_when_a_long_limit_begins() -> anyhow::R
         .filter(|update| update["state"]["state"] == "idle")
         .count();
     assert_eq!(ended, 1, "the worker ends once");
-    let entry = logged(&run.world, "worker_moved");
-    assert_eq!(entry["harness_id"], "first", "{entry}");
+    let entry = logged(&run.world, "worker_moved").await;
+    assert_eq!(entry["details"]["harness_id"], "first", "{entry}");
     let details = &entry["details"];
     assert_eq!(details["kind"], "limit_reached", "{entry}");
     assert_eq!(details["affects"], "model", "{entry}");
@@ -273,11 +275,11 @@ async fn limits_of_all_candidates_end_in_one_report() -> anyhow::Result<()> {
     assert_eq!(outcome["status"], "failed", "{outcome}");
     assert_eq!(outcome["failure_kind"], "limit_reached", "{outcome}");
     assert_eq!(outcome["retry_in"], "1m", "{outcome}");
-    let entry = logged(&run.world, "worker_failed");
-    assert_eq!(entry["worker"], "helper", "{entry}");
+    let entry = logged(&run.world, "worker_failed").await;
+    assert_eq!(entry["details"]["worker"], "helper", "{entry}");
     assert!(entry["session_id"].is_string(), "{entry}");
     assert!(
-        ["first", "second"].contains(&entry["harness_id"].as_str().unwrap_or_default()),
+        ["first", "second"].contains(&entry["details"]["harness_id"].as_str().unwrap_or_default()),
         "{entry}"
     );
     let failure = &entry["details"];

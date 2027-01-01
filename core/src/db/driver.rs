@@ -11,8 +11,12 @@ use toasty_driver_sqlite::{JournalMode, Sqlite, Synchronous};
 use super::connection_thread::connect_on_own_thread;
 
 const WAIT_FOR_OTHER_PROGRAMS: Duration = Duration::from_secs(5);
+const WAIT_FOR_OTHER_PROGRAMS_IN_THE_LOG: Duration = Duration::from_millis(100);
 const JOURNAL_SIZE_LIMIT_BYTES: &str = "8388608";
 const WAL_AUTOCHECKPOINT_PAGES: &str = "1000";
+
+const LOG_PAGE_BYTES: i64 = 4096;
+pub(super) const LOG_PAGES: i64 = 32 * 1024 * 1024 / LOG_PAGE_BYTES;
 
 #[derive(Debug)]
 pub(super) struct SqliteOnOwnThreads {
@@ -22,27 +26,39 @@ pub(super) struct SqliteOnOwnThreads {
 
 impl SqliteOnOwnThreads {
     pub(super) fn file(path: &Path, older_versions_kept_out: File) -> Self {
-        let sqlite = Sqlite::open(path)
-            .journal_mode(JournalMode::Wal)
-            .pragma("journal_size_limit", JOURNAL_SIZE_LIMIT_BYTES)
-            .pragma("wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES);
+        let sqlite = sqlite_file(path).busy_timeout(WAIT_FOR_OTHER_PROGRAMS);
         Self::new(sqlite, Some(older_versions_kept_out))
     }
 
+    pub(super) fn log_file(path: &Path) -> Self {
+        let sqlite = sqlite_file(path)
+            .pragma("page_size", LOG_PAGE_BYTES.to_string())
+            .pragma("max_page_count", LOG_PAGES.to_string())
+            .busy_timeout(WAIT_FOR_OTHER_PROGRAMS_IN_THE_LOG);
+        Self::new(sqlite, None)
+    }
+
     pub(super) fn in_memory() -> Self {
-        Self::new(Sqlite::in_memory(), None)
+        Self::new(
+            Sqlite::in_memory().busy_timeout(WAIT_FOR_OTHER_PROGRAMS),
+            None,
+        )
     }
 
     fn new(sqlite: Sqlite, older_versions_kept_out: Option<File>) -> Self {
-        let sqlite = sqlite
-            .busy_timeout(WAIT_FOR_OTHER_PROGRAMS)
-            .foreign_keys(true)
-            .synchronous(Synchronous::Normal);
+        let sqlite = sqlite.foreign_keys(true).synchronous(Synchronous::Normal);
         Self {
             sqlite: Arc::new(sqlite),
             _older_versions_kept_out: older_versions_kept_out,
         }
     }
+}
+
+fn sqlite_file(path: &Path) -> Sqlite {
+    Sqlite::open(path)
+        .journal_mode(JournalMode::Wal)
+        .pragma("journal_size_limit", JOURNAL_SIZE_LIMIT_BYTES)
+        .pragma("wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES)
 }
 
 #[async_trait::async_trait]

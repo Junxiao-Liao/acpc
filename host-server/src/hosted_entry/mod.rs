@@ -30,7 +30,7 @@ pub(crate) fn start_log(log_file: Option<PathBuf>, trace_acp: bool) -> anyhow::R
             .into_owned()
         })?;
     }
-    initialize_from_environment(None, log_file, trace_acp);
+    initialize_from_environment(crate::PROGRAM, None, log_file, trace_acp);
     Ok(())
 }
 

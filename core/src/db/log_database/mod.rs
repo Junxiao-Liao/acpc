@@ -1,0 +1,83 @@
+mod records;
+mod room;
+mod rows;
+mod schema;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+pub(crate) use records::{
+    ErrorRecord, HourlyTiming, LogRecords, ProgramRun, SlowOperation, TimingTotals,
+};
+use toasty_core::driver::operation::TransactionMode;
+
+use super::connect::open_log_file;
+use super::failures::{RetriesWhileInUse, database_is_full};
+use room::{RoomToMake, make_room, remove_runs_without_rows};
+
+const PATIENCE_WITH_OTHER_PROGRAMS: Duration = Duration::from_millis(500);
+
+pub(crate) async fn save(path: &Path, records: &LogRecords<'_>) -> anyhow::Result<()> {
+    let started = Instant::now();
+    let mut retries = RetriesWhileInUse::default();
+    loop {
+        let saved = save_once(path, records).await;
+        match retries.delay_after(&saved) {
+            Some(delay) if started.elapsed() < PATIENCE_WITH_OTHER_PROGRAMS => {
+                tokio::time::sleep(delay).await;
+            }
+            _ => return saved,
+        }
+    }
+}
+
+async fn save_once(path: &Path, records: &LogRecords<'_>) -> anyhow::Result<()> {
+    let mut db = open_log_file(path, &schema::MIGRATION_PLAN).await?;
+    match write(&mut db, records).await {
+        Err(error) if database_is_full(&error) => {
+            remove_oldest(&mut db).await?;
+            write(&mut db, records).await
+        }
+        written => written,
+    }
+}
+
+async fn write(db: &mut toasty::Db, records: &LogRecords<'_>) -> anyhow::Result<()> {
+    let mut transaction = begin(db).await?;
+    let removed = make_room(
+        &mut transaction,
+        RoomToMake::WhenNearlyFull,
+        Some(records.now_ms),
+    )
+    .await?;
+    rows::save_run(&mut transaction, records).await?;
+    for error in records.errors {
+        rows::save_error(&mut transaction, &records.run.id, error).await?;
+    }
+    for timing in records.hourly_timings {
+        rows::save_hourly_timing(&mut transaction, &records.run.id, timing).await?;
+    }
+    for operation in records.slow_operations {
+        rows::save_slow_operation(&mut transaction, &records.run.id, operation).await?;
+    }
+    if removed {
+        remove_runs_without_rows(&mut transaction).await?;
+    }
+    transaction.commit().await?;
+    Ok(())
+}
+
+async fn remove_oldest(db: &mut toasty::Db) -> anyhow::Result<()> {
+    let mut transaction = begin(db).await?;
+    make_room(&mut transaction, RoomToMake::AfterARefusedWrite, None).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+async fn begin(db: &mut toasty::Db) -> anyhow::Result<toasty::Transaction<'_>> {
+    Ok(db
+        .transaction_builder()
+        .mode(TransactionMode::Immediate)
+        .begin()
+        .await?)
+}

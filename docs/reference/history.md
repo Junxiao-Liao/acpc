@@ -1,6 +1,6 @@
 # History
 
-`acpc` keeps all sessions in the file `acpc.db` in the [data folder](settings.md#data-folder), unless you set a limit.
+`acpc` keeps all sessions in the file `acpc.db` in the [data folder](settings.md#data-folder), unless you set a limit. Errors and timings are in [another file](logs.md).
 
 ## Set a limit
 

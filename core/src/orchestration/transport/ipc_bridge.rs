@@ -125,7 +125,7 @@ async fn handle_connection(
                     "ipc_bridge",
                     "malformed_request",
                     "subagent IPC request was not valid JSON",
-                    &crate::diagnostics::LogFields::new().details(json!({
+                    &crate::diagnostics::LogFields::new().contents(json!({
                         "preview": line.chars().take(200).collect::<String>(),
                     })),
                 );

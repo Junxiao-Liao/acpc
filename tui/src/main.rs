@@ -62,6 +62,8 @@ use crate::termination::termination_requested;
 #[global_allocator]
 static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+const PROGRAM: &str = "acpc";
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
@@ -75,8 +77,9 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> anyhow::Result<()> {
+    acpc_core::diagnostics::program_starts();
     let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
-    if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
+    if let Some(outcome) = acpc_core::worker_process::run_if_requested(PROGRAM, &raw_args).await {
         return outcome;
     }
     let args = Arguments::parse();
@@ -105,11 +108,22 @@ async fn run() -> anyhow::Result<()> {
     }
     let data_dir = resolve_data_dir(args.data.data_dir.clone())?;
     acpc_core::diagnostics::initialize_from_environment(
+        PROGRAM,
         Some(data_dir.clone()),
         args.data.log_file.clone(),
         args.data.trace_acp,
     );
-    let store = LocalEventStore::open(&data_dir).await?;
+    let result = Box::pin(run_with_store(args, bridge_token, &data_dir)).await;
+    acpc_core::diagnostics::finish_log().await;
+    result
+}
+
+async fn run_with_store(
+    args: Arguments,
+    bridge_token: Option<String>,
+    data_dir: &Path,
+) -> anyhow::Result<()> {
+    let store = LocalEventStore::open(data_dir).await?;
     let maintenance =
         args.command.is_none() && args.data.replay.is_none() && !args.data.list_native;
     let retention = maintenance.then(|| {

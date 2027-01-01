@@ -1,4 +1,6 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
 
 use crate::sqlite::Connection;
 
@@ -10,8 +12,45 @@ pub async fn connect_to(database: &Path) -> anyhow::Result<Connection> {
     Connection::open(database).await
 }
 
+pub fn log_database(data_dir: &Path) -> PathBuf {
+    data_dir.join("logs").join("log.db")
+}
+
+pub async fn logged_errors(data_dir: &Path) -> anyhow::Result<Vec<Value>> {
+    let database = log_database(data_dir);
+    if !database.exists() || user_version_of(&database).await? == 0 {
+        return Ok(Vec::new());
+    }
+    connect_to(&database)
+        .await?
+        .query(
+            "SELECT component, event, message, session_id, details, times, run_id,
+                last_at_ms - first_at_ms FROM errors ORDER BY id",
+            (),
+        )
+        .await?
+        .map(|row| {
+            let details = row.get::<Option<String>>(4)?.unwrap_or_default();
+            Ok(json!({
+                "component": row.get::<String>(0)?,
+                "event": row.get::<String>(1)?,
+                "message": row.get::<String>(2)?,
+                "session_id": row.get::<Option<String>>(3)?,
+                "details": serde_json::from_str::<Value>(&details).unwrap_or_default(),
+                "times": row.get::<i64>(5)?,
+                "run_id": row.get::<String>(6)?,
+                "lasted_ms": row.get::<i64>(7)?,
+            }))
+        })
+        .collect()
+}
+
 pub async fn user_version(data_dir: &Path) -> anyhow::Result<i64> {
-    let connection = connect(data_dir).await?;
+    user_version_of(&data_dir.join("acpc.db")).await
+}
+
+pub async fn user_version_of(database: &Path) -> anyhow::Result<i64> {
+    let connection = connect_to(database).await?;
     let mut rows = connection.query("PRAGMA user_version", ()).await?;
     if let Some(row) = rows.next() {
         return row.get(0);
@@ -20,7 +59,11 @@ pub async fn user_version(data_dir: &Path) -> anyhow::Result<i64> {
 }
 
 pub async fn table_names(data_dir: &Path) -> anyhow::Result<Vec<String>> {
-    let connection = connect(data_dir).await?;
+    table_names_in(&data_dir.join("acpc.db")).await
+}
+
+pub async fn table_names_in(database: &Path) -> anyhow::Result<Vec<String>> {
+    let connection = connect_to(database).await?;
     let rows = connection
         .query(
             "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",

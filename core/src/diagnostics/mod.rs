@@ -1,7 +1,9 @@
+mod log_writer;
 mod redact;
 mod ring;
 mod sink;
 mod strings;
+mod timings;
 mod wire;
 
 use std::path::{Path, PathBuf};
@@ -10,8 +12,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+pub use log_writer::finish_log;
 pub use redact::{mask_secret_values, redact_json_value, redact_secrets, register_secret};
 pub use ring::{REPORT_TAIL_LINES, StderrCapture};
+pub use timings::{Operation, Timed, Timing, program_is_ready, program_starts};
 pub use wire::WireTracer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,6 +56,7 @@ pub struct LogFields {
     pub worker: Option<String>,
     pub harness_id: Option<String>,
     pub details: Value,
+    contents: Value,
 }
 
 impl LogFields {
@@ -78,6 +83,11 @@ impl LogFields {
         self.details = details;
         self
     }
+
+    pub fn contents(mut self, contents: Value) -> Self {
+        self.contents = contents;
+        self
+    }
 }
 
 struct Diagnostics {
@@ -86,23 +96,34 @@ struct Diagnostics {
     verbose_level: Option<LogLevel>,
     log_file: Option<PathBuf>,
     trace_acp: bool,
-    state: Mutex<DiagnosticsState>,
+    verbose_sink: Mutex<Option<sink::JsonlSink>>,
 }
 
 impl Diagnostics {
     fn open_in_logs_dir(&self, name: &str) -> Option<sink::JsonlSink> {
         sink::JsonlSink::open(&self.logs_dir.as_ref()?.join(name)).ok()
     }
-}
 
-struct DiagnosticsState {
-    error_sink: Option<sink::JsonlSink>,
-    verbose_sink: Option<sink::JsonlSink>,
+    fn write_verbose_line(&self, line: &str) {
+        let Ok(mut open) = self.verbose_sink.lock() else {
+            return;
+        };
+        if open.is_none() {
+            *open = match &self.log_file {
+                Some(path) => sink::JsonlSink::open(path).ok(),
+                None => self.open_in_logs_dir("acpc.jsonl"),
+            };
+        }
+        if let Some(sink) = open.as_mut() {
+            let _ = sink.write_line(line);
+        }
+    }
 }
 
 static DIAGNOSTICS: OnceLock<Diagnostics> = OnceLock::new();
 
 pub struct DiagnosticsConfig {
+    pub program: &'static str,
     pub data_dir: Option<PathBuf>,
     pub verbose_level: Option<LogLevel>,
     pub log_file: Option<PathBuf>,
@@ -116,11 +137,11 @@ pub fn initialize(config: DiagnosticsConfig) {
         verbose_level: config.verbose_level,
         log_file: config.log_file,
         trace_acp: config.trace_acp,
-        state: Mutex::new(DiagnosticsState {
-            error_sink: None,
-            verbose_sink: None,
-        }),
+        verbose_sink: Mutex::new(None),
     };
+    if let Some(logs_dir) = diagnostics.logs_dir.clone() {
+        log_writer::start(logs_dir, config.program);
+    }
     let _ = DIAGNOSTICS.set(diagnostics);
 }
 
@@ -129,6 +150,7 @@ pub fn check_log_file(path: &Path) -> std::io::Result<()> {
 }
 
 pub fn initialize_from_environment(
+    program: &'static str,
     data_dir: Option<PathBuf>,
     log_file: Option<PathBuf>,
     trace_flag: bool,
@@ -139,6 +161,7 @@ pub fn initialize_from_environment(
         .or_else(|| log_file.is_some().then_some(LogLevel::Debug));
     let trace_acp = trace_flag || std::env::var("ACPC_LOG_ACP").ok().as_deref() == Some("1");
     initialize(DiagnosticsConfig {
+        program,
         data_dir,
         verbose_level,
         log_file,
@@ -160,60 +183,53 @@ pub fn log(
     let Some(diagnostics) = diagnostics() else {
         return;
     };
-    let message = redact_secrets(&message.into());
-    let details = redact_json_value(&fields.details);
-    let entry = json!({
-        "ts_ms": now_ms(),
-        "level": level.label(),
-        "component": component,
-        "session_id": fields.session_id,
-        "worker": fields.worker,
-        "harness_id": fields.harness_id,
-        "event": event,
-        "message": message,
-        "details": details,
-    });
-    let Some(line) = serde_json::to_string(&entry).ok() else {
-        return;
-    };
-    let verbose_enabled = diagnostics
+    let is_verbose = diagnostics
         .verbose_level
         .is_some_and(|verbose| level <= verbose);
-    if level != LogLevel::Error && !verbose_enabled {
+    let is_stored = level == LogLevel::Error && log_writer::stores_errors();
+    if !is_verbose && !is_stored {
         return;
     }
-    if let Ok(mut state) = diagnostics.state.lock() {
-        if level == LogLevel::Error {
-            if state.error_sink.is_none() {
-                state.error_sink = diagnostics.open_in_logs_dir("errors.jsonl");
-            }
-            if let Some(sink) = state.error_sink.as_mut() {
-                let _ = sink.write_line(&line);
-            }
-        }
-        if verbose_enabled {
-            if state.verbose_sink.is_none() {
-                state.verbose_sink = match &diagnostics.log_file {
-                    Some(path) => sink::JsonlSink::open(path).ok(),
-                    None => diagnostics.open_in_logs_dir("acpc.jsonl"),
-                };
-            }
-            if let Some(sink) = state.verbose_sink.as_mut() {
-                let _ = sink.write_line(&line);
-            }
-        }
+    let message = redact_secrets(&message.into());
+    let details = redact_json_value(&fields.details);
+    if is_verbose {
+        let details = with_contents(&details, &fields.contents);
+        let entry = json!({
+            "ts_ms": now_ms(),
+            "level": level.label(),
+            "component": component,
+            "session_id": fields.session_id,
+            "worker": fields.worker,
+            "harness_id": fields.harness_id,
+            "event": event,
+            "message": message,
+            "details": details,
+        });
+        diagnostics.write_verbose_line(&entry.to_string());
     }
+    if is_stored {
+        log_writer::record_error(component, event, &message, fields, details);
+    }
+}
+
+fn with_contents(details: &Value, contents: &Value) -> Value {
+    let Value::Object(contents) = redact_json_value(contents) else {
+        return details.clone();
+    };
+    let mut all = details.as_object().cloned().unwrap_or_default();
+    all.extend(contents);
+    Value::Object(all)
 }
 
 pub fn log_error(component: &str, event: &str, message: impl Into<String>, fields: &LogFields) {
     log(LogLevel::Error, component, event, message, fields);
 }
 
-fn now_ms() -> u64 {
+fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| {
-            duration.as_millis().min(u128::from(u64::MAX)) as u64
+            i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
         })
 }
 

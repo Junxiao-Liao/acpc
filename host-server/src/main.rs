@@ -151,10 +151,13 @@ struct HostedArguments {
 #[global_allocator]
 static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+const PROGRAM: &str = "acpc-host";
+
 #[tokio::main]
 async fn main() -> anyhow::Result<ExitCode> {
+    acpc_core::diagnostics::program_starts();
     let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
-    if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
+    if let Some(outcome) = acpc_core::worker_process::run_if_requested(PROGRAM, &raw_args).await {
         return outcome.map(|()| ExitCode::SUCCESS);
     }
     let args = Arguments::parse();
@@ -201,25 +204,46 @@ async fn run(args: Arguments) -> anyhow::Result<()> {
         None => default_data_dir()?,
     };
     acpc_core::diagnostics::initialize_from_environment(
+        PROGRAM,
         Some(data_dir.clone()),
-        args.log_file.clone(),
+        args.log_file,
         args.trace_acp,
     );
+    let served = Box::pin(serve_this_computer(LocalHost {
+        port: args.port,
+        workspace_root,
+        data_dir,
+        skills_dir: args.local.skills_dir,
+        shutdown_on_stdin_eof: args.local.shutdown_on_stdin_eof,
+    }))
+    .await;
+    acpc_core::diagnostics::finish_log().await;
+    served
+}
+
+struct LocalHost {
+    port: u16,
+    workspace_root: PathBuf,
+    data_dir: PathBuf,
+    skills_dir: Option<PathBuf>,
+    shutdown_on_stdin_eof: bool,
+}
+
+async fn serve_this_computer(host: LocalHost) -> anyhow::Result<()> {
     let token = read_operator_token()?;
     acpc_core::diagnostics::register_secret(&token);
-    let workspace_root = canonical_directory(&workspace_root).await?;
-    let store = LocalEventStore::open(&data_dir).await?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port)).await?;
+    let workspace_root = canonical_directory(&host.workspace_root).await?;
+    let store = LocalEventStore::open(&host.data_dir).await?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, host.port)).await?;
     let address = listener.local_addr()?;
     let state = HostState::new(
         store.clone(),
         workspace_root,
-        args.local.skills_dir,
+        host.skills_dir,
         token,
         address,
     );
-    let parent = args
-        .local
+    let parent = host
         .shutdown_on_stdin_eof
         .then(parent_pipe::watch)
         .transpose()?;
@@ -231,6 +255,7 @@ async fn run(args: Arguments) -> anyhow::Result<()> {
         println!("Listening: http://{address}");
     }
     std::io::stdout().flush()?;
+    acpc_core::diagnostics::program_is_ready();
     let retention = store.spawn_retention_maintenance();
     remove_leftover_directories_in_background();
     let (cause_tx, cause_rx) = tokio::sync::oneshot::channel();
