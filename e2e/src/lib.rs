@@ -66,16 +66,13 @@ pub fn resolve_fake_acp_bin() -> PathBuf {
 pub fn target_binary(name: &str) -> PathBuf {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let mut candidates = Vec::new();
-    if let Ok(executable) = std::env::current_exe()
-        && let Some(deps) = executable.parent()
-        && let Some(profile) = deps.parent()
-    {
-        candidates.push(profile.join(&file));
-        if let Some(profile_name) = profile.file_name()
-            && let Some(target) = std::env::var_os("CARGO_TARGET_DIR")
-        {
-            candidates.push(Path::new(&target).join(profile_name).join(&file));
-        }
+    if let Ok(executable) = std::env::current_exe() {
+        candidates.extend(
+            executable
+                .ancestors()
+                .skip(1)
+                .map(|folder| folder.join(&file)),
+        );
     }
     candidates.push(workspace_root().join("target").join("debug").join(&file));
     candidates.push(workspace_root().join("target").join("ci").join(&file));
@@ -86,7 +83,7 @@ pub fn target_binary(name: &str) -> PathBuf {
         candidates.push(Path::new(&target).join("release").join(&file));
     }
     for candidate in &candidates {
-        if candidate.exists() {
+        if candidate.is_file() {
             return candidate.clone();
         }
     }
