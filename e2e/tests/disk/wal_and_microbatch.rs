@@ -53,21 +53,16 @@ fn burst_pieces() -> Vec<String> {
 }
 
 async fn wait_agent_update_count(world: &AcpcWorld, expected: i64) -> anyhow::Result<()> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    loop {
+    wait_at_most(at_least_the_longest_wait(60), "the stored burst", async || {
         let count = db::scalar_count(
             &world.data_dir,
             "SELECT COUNT(*) FROM session_events WHERE kind = 'agent_update' AND payload LIKE '%agent_message_chunk%'",
         )
         .await?;
-        if count >= expected {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            anyhow::bail!("agent update burst committed only {count}/{expected} rows");
-        }
-        sleep(Duration::from_millis(40)).await;
-    }
+        anyhow::ensure!(count >= expected, "only {count}/{expected} rows");
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]

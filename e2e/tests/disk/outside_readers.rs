@@ -6,13 +6,12 @@ const SESSIONS: &str = "SELECT COUNT(*) FROM sessions";
 const FIRST_HALF: &str = "SELECT COUNT(*) FROM session_events WHERE payload LIKE '%first half%'";
 
 async fn wait_until_the_first_half_is_stored(running: &AnsweringApp) -> anyhow::Result<()> {
-    for _ in 0..200 {
-        if db::scalar_count(&running.world.data_dir, FIRST_HALF).await? > 0 {
-            return Ok(());
-        }
-        sleep(Duration::from_millis(50)).await;
-    }
-    anyhow::bail!("the first half was not stored in 10 s")
+    wait_until("the first half in the database", async || {
+        let stored = db::scalar_count(&running.world.data_dir, FIRST_HALF).await?;
+        anyhow::ensure!(stored > 0, "it is not stored");
+        Ok(())
+    })
+    .await
 }
 
 async fn read_while_acpc_answers(access: OutsideAccess) -> anyhow::Result<()> {

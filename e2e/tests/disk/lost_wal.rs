@@ -91,15 +91,12 @@ async fn stored_pieces(world: &AcpcWorld) -> anyhow::Result<i64> {
 }
 
 async fn wait_until_pieces_are_stored(world: &AcpcWorld) -> anyhow::Result<()> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while stored_pieces(world).await? < PIECES as i64 {
-        anyhow::ensure!(
-            std::time::Instant::now() < deadline,
-            "the answer was not stored"
-        );
-        sleep(Duration::from_millis(40)).await;
-    }
-    Ok(())
+    wait_until("the whole answer in the database", async || {
+        let stored = stored_pieces(world).await?;
+        anyhow::ensure!(stored >= PIECES as i64, "{stored} of {PIECES} pieces");
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]

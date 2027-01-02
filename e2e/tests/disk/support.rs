@@ -7,6 +7,7 @@ pub use acpc_e2e::fake_acp_spec::{AttachScript, PromptScript, Scenario, Step, fi
 pub use acpc_e2e::host_client::{HostClient, launch_host, launch_host_with_env};
 pub use acpc_e2e::process::CliSession;
 pub use acpc_e2e::resolve_acpc_bin;
+pub use acpc_e2e::waiting::{at_least_the_longest_wait, wait_at_most, wait_until};
 pub use serde_json::{Value, json};
 pub use tokio::time::sleep;
 pub use uuid::Uuid;
@@ -92,16 +93,15 @@ pub async fn wait_for_condition(
     description: &str,
     mut condition: impl FnMut() -> anyhow::Result<bool>,
 ) -> anyhow::Result<()> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        if condition()? {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            anyhow::bail!("timed out waiting for {description}");
-        }
-        sleep(Duration::from_millis(40)).await;
-    }
+    wait_at_most(
+        at_least_the_longest_wait(timeout_secs),
+        description,
+        async || {
+            anyhow::ensure!(condition()?, "not yet");
+            Ok(())
+        },
+    )
+    .await
 }
 
 pub fn wal_len(world: &AcpcWorld) -> u64 {

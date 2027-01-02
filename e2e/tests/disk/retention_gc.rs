@@ -63,17 +63,12 @@ async fn total_sessions(data_dir: &Path) -> anyhow::Result<i64> {
 }
 
 async fn wait_total_sessions(data_dir: &Path, expected: i64) -> anyhow::Result<()> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(8);
-    loop {
+    wait_until("the end of the clean-up", async || {
         let count = total_sessions(data_dir).await?;
-        if count == expected {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            anyhow::bail!("retention GC left {count} sessions instead of {expected}");
-        }
-        sleep(Duration::from_millis(50)).await;
-    }
+        anyhow::ensure!(count == expected, "{count} sessions instead of {expected}");
+        Ok(())
+    })
+    .await
 }
 
 fn lock_lease_file(world: &AcpcWorld, session_id: &str) -> anyhow::Result<std::fs::File> {
@@ -89,17 +84,12 @@ fn lock_lease_file(world: &AcpcWorld, session_id: &str) -> anyhow::Result<std::f
 }
 
 async fn wait_for_retention_prune(data_dir: &Path, session_id: &str) -> anyhow::Result<()> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(8);
-    loop {
+    wait_until("the removal of an expired session", async || {
         let count = session_count(data_dir, session_id).await?;
-        if count == 0 {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            anyhow::bail!("expired session {session_id} was not pruned by retention GC");
-        }
-        sleep(Duration::from_millis(50)).await;
-    }
+        anyhow::ensure!(count == 0, "{session_id} is still there");
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
@@ -118,6 +108,15 @@ async fn retention_gc_prunes_expired_inactive_sessions_without_touching_recent_o
 
     let (mut host, _client, _) = launch_host(&world, true).await?;
     wait_for_retention_prune(&world.data_dir, LEGACY_SESSION).await?;
+    host.close_stdin();
+    let stopped = host.wait_exit(15).await?;
+    assert!(
+        stopped.success(),
+        "host did not shut down cleanly after retention GC: {}",
+        stopped.stderr
+    );
+    allow_next_retention_run(&world.data_dir, 0).await?;
+    run_retention(&world.data_dir).await?;
     assert_eq!(
         session_count(&world.data_dir, &recent).await?,
         1,
@@ -131,14 +130,6 @@ async fn retention_gc_prunes_expired_inactive_sessions_without_touching_recent_o
     assert!(
         active_lease_path.exists(),
         "retention GC removed an actively locked lease file"
-    );
-
-    host.close_stdin();
-    let stopped = host.wait_exit(15).await?;
-    assert!(
-        stopped.success(),
-        "host did not shut down cleanly after retention GC: {}",
-        stopped.stderr
     );
     drop(active_lock);
     Ok(())
@@ -234,30 +225,15 @@ async fn allow_next_retention_run(data_dir: &Path, max_db_bytes: i64) -> anyhow:
     Ok(())
 }
 
-async fn run_retention_through_host(world: &AcpcWorld) -> anyhow::Result<()> {
-    let (mut host, _client, _) = launch_host(world, true).await?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(12);
-    while db::scalar_count(
-        &world.data_dir,
+async fn run_retention(data_dir: &Path) -> anyhow::Result<()> {
+    let store = db::open_store(data_dir).await?;
+    store.run_retention_maintenance().await?;
+    let started = db::scalar_count(
+        data_dir,
         "SELECT storage_last_gc_ms FROM local_settings WHERE id = 1",
     )
-    .await?
-        == 0
-    {
-        anyhow::ensure!(
-            std::time::Instant::now() < deadline,
-            "retention GC never started"
-        );
-        sleep(Duration::from_millis(50)).await;
-    }
-    sleep(Duration::from_secs(2)).await;
-    host.close_stdin();
-    let stopped = host.wait_exit(15).await?;
-    assert!(
-        stopped.success(),
-        "host did not shut down cleanly after the size cap GC: {}",
-        stopped.stderr
-    );
+    .await?;
+    anyhow::ensure!(started != 0, "the clean-up did not run");
     Ok(())
 }
 
@@ -275,7 +251,7 @@ async fn retention_gc_size_cap_prunes_only_the_excess_and_stops_once_under_the_c
     let cap = used_bytes(&world.data_dir).await? - 2 * padded - padded / 2;
     allow_next_retention_run(&world.data_dir, cap).await?;
 
-    run_retention_through_host(&world).await?;
+    run_retention(&world.data_dir).await?;
     let kept = total_sessions(&world.data_dir).await?;
     assert_eq!(kept, 9, "the size cap did not remove exactly the excess");
     for (id, _) in &rows[..3] {
@@ -292,7 +268,7 @@ async fn retention_gc_size_cap_prunes_only_the_excess_and_stops_once_under_the_c
     );
 
     allow_next_retention_run(&world.data_dir, cap).await?;
-    run_retention_through_host(&world).await?;
+    run_retention(&world.data_dir).await?;
     assert_eq!(
         total_sessions(&world.data_dir).await?,
         kept,
@@ -334,7 +310,7 @@ async fn retention_gc_keeps_an_old_session_that_was_used_recently() -> anyhow::R
         .await;
     assert!(resumed.success(), "resume failed: {resumed:?}");
     allow_next_retention_run(&world.data_dir, 0).await?;
-    run_retention_through_host(&world).await?;
+    run_retention(&world.data_dir).await?;
     assert_eq!(
         session_count(&world.data_dir, &unused).await?,
         0,

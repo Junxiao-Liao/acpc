@@ -1,23 +1,31 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use acpc_e2e::db_fixtures::{table_names_in, user_version_of};
+use acpc_e2e::db_fixtures::{scalar_count, table_names_in, user_version_of};
 use acpc_e2e::host_client::launch_host;
+use acpc_e2e::process::CliSession;
 
 const QUESTION: &str = "a question nobody may find in the log";
 const ANSWER: &str = "an answer nobody may find in the log";
 const COMMAND: &str = "cat private-notes.txt";
+const TIME_OF_THE_TOOL: Duration = Duration::from_millis(150);
+const STARTED_TOOLS: &str =
+    "SELECT COUNT(*) FROM session_events WHERE payload LIKE '%\"sessionUpdate\":\"tool_call\"%'";
 
 #[tokio::test]
 async fn a_turn_leaves_its_timings_and_nothing_of_the_conversation() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
+    let tool_may_end = world.path("tool-may-end");
     let update = |update: Value| Step::Update { update };
     let steps = vec![
         update(
             json!({"sessionUpdate": "tool_call", "toolCallId": "run", "kind": "execute",
             "title": COMMAND, "rawInput": {"command": COMMAND}}),
         ),
-        Step::Delay { ms: 300 },
+        Step::WaitFile {
+            path: tool_may_end.display().to_string(),
+            timeout_ms: None,
+        },
         update(
             json!({"sessionUpdate": "tool_call_update", "toolCallId": "run",
             "status": "failed", "content": [{"type": "content",
@@ -27,13 +35,29 @@ async fn a_turn_leaves_its_timings_and_nothing_of_the_conversation() -> anyhow::
         finish(),
     ];
     world.seed_fake_harness(WORKING, &answering(steps));
-    let completed = world.prompt(WORKING, QUESTION).await;
-    assert!(completed.success(), "{completed:?}");
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--harness", WORKING, "--prompt", QUESTION]);
+    let program = CliSession::spawn_command(command)?;
+    wait_until("the start of the tool in the history", async || {
+        let started = scalar_count(&world.data_dir, STARTED_TOOLS).await?;
+        anyhow::ensure!(started == 1, "{started} tools started");
+        Ok(())
+    })
+    .await?;
+    tokio::time::sleep(TIME_OF_THE_TOOL).await;
+    std::fs::write(&tool_may_end, "")?;
+    let ended = program.wait_exit(30).await?;
+    assert!(ended.success(), "{}", ended.stderr);
 
     let log = open_log(&world).await?;
     let timings: BTreeMap<String, (i64, i64, i64, i64)> = log
         .query(
-            "SELECT operation, times, failures, total_us, longest_us FROM hourly_timings",
+            "SELECT operation, SUM(times), SUM(failures), SUM(total_us), MAX(longest_us)
+                FROM hourly_timings
+                WHERE run_id IN (SELECT run_id FROM hourly_timings WHERE operation = 'turn')
+                GROUP BY operation",
             (),
         )
         .await?
@@ -57,18 +81,25 @@ async fn a_turn_leaves_its_timings_and_nothing_of_the_conversation() -> anyhow::
     }
     let (times, failures, total, _) = timings["tool_call"];
     assert_eq!((times, failures), (1, 1), "{timings:?}");
-    assert!(total >= 150_000, "{timings:?}");
+    assert!(
+        u128::try_from(total)? >= TIME_OF_THE_TOOL.as_micros(),
+        "{timings:?}"
+    );
     assert!(timings["session_write"].0 > 1, "{timings:?}");
 
     let mut runs = log
         .query(
             "SELECT program, version, platform, process_id, ended_at_ms - started_at_ms,
-                dropped_records FROM program_runs",
+                dropped_records FROM program_runs
+                WHERE id IN (SELECT run_id FROM hourly_timings WHERE operation = 'turn')",
             (),
         )
         .await?;
     let run = runs.next().expect("a program run");
-    assert!(runs.next().is_none(), "only the prompt is a run with rows");
+    assert!(
+        runs.next().is_none(),
+        "only the prompt is a run with a turn"
+    );
     assert_eq!(run.get::<String>(0)?, "acpc");
     assert!(run.get::<String>(1)?.contains('.'), "a version");
     assert!(run.get::<String>(2)?.starts_with(std::env::consts::OS));
@@ -134,7 +165,7 @@ async fn requests_to_the_host_are_timed_by_route() -> anyhow::Result<()> {
     let ended = host.wait_exit(15).await?;
     assert!(ended.success(), "{}", ended.stderr);
     let log = open_log(&world).await?;
-    let requests = "SELECT times FROM hourly_timings WHERE operation = 'http_request'";
+    let requests = "SELECT SUM(times) FROM hourly_timings WHERE operation = 'http_request'";
     assert_eq!(number(&log, requests).await?, 4);
     let hosts = "SELECT COUNT(*) FROM program_runs
         WHERE program = 'acpc-host' AND ended_at_ms IS NOT NULL";

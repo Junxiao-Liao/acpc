@@ -1,5 +1,3 @@
-use tokio::time::Instant;
-
 use super::support::*;
 
 const PREFIXES: [&str; 2] = ["acpc-worker-bin-", "acpc-subagent-"];
@@ -32,21 +30,19 @@ impl TemporaryDirectories {
         PREFIXES.map(|prefix| self.root.join(format!("{prefix}{suffix}")).exists())
     }
 
-    async fn wait_until_swept(&self) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while self.exist("crashed").contains(&true) && Instant::now() < deadline {
-            sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(
-            self.exist("crashed"),
-            [false; 2],
-            "directories of a crashed process were kept"
-        );
+    async fn wait_until_swept(&self) -> anyhow::Result<()> {
+        wait_until("the removal of what a crashed process left", async || {
+            let left = self.exist("crashed");
+            anyhow::ensure!(left == [false; 2], "{PREFIXES:?} exist: {left:?}");
+            Ok(())
+        })
+        .await?;
         assert_eq!(
             self.exist("running"),
             [true; 2],
             "directories of a running process were removed"
         );
+        Ok(())
     }
 }
 
@@ -62,8 +58,7 @@ async fn a_session_without_workers_removes_directories_of_crashed_ones() -> anyh
         .args(["--harness", "solo", "--prompt", "hello"]);
     let run = run_capture(&mut command, 15).await;
     assert!(run.success(), "{run:?}");
-    directories.wait_until_swept().await;
-    Ok(())
+    directories.wait_until_swept().await
 }
 
 #[tokio::test]
@@ -72,6 +67,5 @@ async fn a_starting_host_removes_directories_of_crashed_sessions() -> anyhow::Re
     let directories = TemporaryDirectories::seed(&world).await?;
     let environment = acpc_e2e::temporary_folder_variables(&directories.root);
     let _host = launch_host_with_env(&world, false, &environment).await?;
-    directories.wait_until_swept().await;
-    Ok(())
+    directories.wait_until_swept().await
 }

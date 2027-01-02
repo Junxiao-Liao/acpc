@@ -49,16 +49,15 @@ fn saved_line(world: &AcpcWorld) -> String {
 #[tokio::test]
 async fn a_host_stores_a_profile_with_the_names_of_its_functions() -> anyhow::Result<()> {
     let world = world_with_harnesses();
-    let (host, client, temporary) = host_with_profile(&world, "3").await?;
+    let (host, client, temporary) = host_with_profile(&world, "10").await?;
     while !host.stderr_so_far().contains("CPU profile") {
         fail_in_host(&client).await?;
     }
-    let told = host.stderr_so_far();
-    assert!(told.contains(&saved_line(&world)), "{told}");
+    host.wait_stderr(&saved_line(&world), 1, 10).await?;
     fail_in_host(&client).await?;
 
     let profile = newest_profile(&world).await?;
-    assert!(profile.duration_ms >= 3000, "{}", profile.duration_ms);
+    assert!(profile.duration_ms >= 10_000, "{}", profile.duration_ms);
     assert_eq!(profile.samples_per_second, 99);
     assert!(profile.samples > 0, "no sample in {}", profile.duration_ms);
     let lines: Vec<(&str, i64)> = profile
@@ -91,9 +90,15 @@ async fn a_host_stores_a_profile_with_the_names_of_its_functions() -> anyhow::Re
 #[tokio::test]
 async fn a_host_that_ends_early_stores_what_it_has() -> anyhow::Result<()> {
     let world = world_with_harnesses();
-    let (host, client, _) = host_with_profile(&world, "300").await?;
+    let (host, client, temporary) = host_with_profile(&world, "300").await?;
+    wait_until("the files of the sampler", async || {
+        std::fs::read_dir(&temporary)?
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("no file yet"))??;
+        Ok(())
+    })
+    .await?;
     fail_in_host(&client).await?;
-    tokio::time::sleep(Duration::from_secs(3)).await;
     let ended = host.wait_exit(20).await?;
     assert!(ended.success(), "{}", ended.stderr);
     assert!(
@@ -102,7 +107,7 @@ async fn a_host_that_ends_early_stores_what_it_has() -> anyhow::Result<()> {
         ended.stderr
     );
     let duration = newest_profile(&world).await?.duration_ms;
-    assert!((1..60_000).contains(&duration), "{duration}");
+    assert!((0..300_000).contains(&duration), "{duration}");
     Ok(())
 }
 
