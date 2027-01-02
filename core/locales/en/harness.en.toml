@@ -61,6 +61,7 @@ _version = 1
 "peer.message_too_large" = "One message of the harness was too large and was left out"
 "peer.line_without_message" = "The harness wrote a line that is no message: %{start}"
 "peer.rpc_error" = "agent returned error code %{code}: %{message}"
+"peer.rpc_error_code" = "agent returned error code %{code}"
 "peer.rpc_error_data" = "%{base} (data: %{bounded}%{suffix})"
 "peer.unserializable_data" = "<unserializable>"
 

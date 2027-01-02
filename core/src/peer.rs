@@ -15,8 +15,8 @@ use crate::failure::{Failure, failure_in_answer, harness_must_start_again, with_
 use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, LINE_WITHOUT_MESSAGE, MESSAGE_TOO_LARGE,
-    REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, REQUEST_TOO_LARGE, RPC_ERROR, RPC_ERROR_DATA,
-    UNSERIALIZABLE_DATA,
+    REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, REQUEST_TOO_LARGE, RPC_ERROR, RPC_ERROR_CODE,
+    RPC_ERROR_DATA, UNSERIALIZABLE_DATA,
 };
 use crate::transport::{IncomingLine, LargeMessage, WireTransport, start_of};
 
@@ -167,12 +167,10 @@ impl Peer {
         log_error(
             "acp",
             "rpc_error",
-            rendered.clone(),
-            &LogFields::clone(&self.log_fields).details(serde_json::json!({
-                "method": method,
-                "code": error.code,
-                "data": error.data,
-            })),
+            t!(RPC_ERROR_CODE, code = error.code),
+            &LogFields::clone(&self.log_fields)
+                .details(serde_json::json!({"method": method, "code": error.code}))
+                .contents(serde_json::json!({"error": rendered})),
         );
         failure_in_answer(error, rendered).into()
     }

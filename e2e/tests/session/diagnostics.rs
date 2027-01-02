@@ -16,6 +16,7 @@ const HARNESS: &str = "diag";
 const TASK: &str = "diagnostic task";
 const CRASH_DETAIL: &str = "diagnostic startup failure detail";
 const FIXTURE_TOKEN: &str = "diagtokfixture987654321";
+const DETAILED_LOG: &str = "detailed.jsonl";
 const STRUCTURED_SECRET: &str = "fixture-private-field-value";
 
 fn clean_scenario() -> Scenario {
@@ -63,18 +64,43 @@ fn assert_failed_with_detail(completed: &Completed, detail: &str) {
 async fn assert_startup_failure(scenario: &Scenario) -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness(HARNESS, scenario);
-    let completed = world.prompt(HARNESS, TASK).await;
+    let completed = prompt_with_detailed_log(&world).await;
     assert_failed_with_detail(&completed, CRASH_DETAIL);
     let errors = db::logged_errors(&world.data_dir).await?;
-    let log = json!(errors).to_string();
+    let exit = errors
+        .iter()
+        .find(|error| error["event"] == "unexpected_exit")
+        .unwrap_or_else(|| panic!("the exit is not logged: {errors:?}"));
+    assert!(exit["details"]["output_closed"].is_boolean(), "{exit}");
+    assert_only_in_detailed_log(&world, &errors, CRASH_DETAIL)
+}
+
+async fn prompt_with_detailed_log(world: &AcpcWorld) -> Completed {
+    let log = world.path(DETAILED_LOG).display().to_string();
+    world
+        .prompt_extra(HARNESS, TASK, &["--log-file", &log])
+        .await
+}
+
+fn assert_only_in_detailed_log(
+    world: &AcpcWorld,
+    errors: &[Value],
+    detail: &str,
+) -> anyhow::Result<()> {
+    let stored = json!(errors).to_string();
+    let detailed = fs::read_to_string(world.path(DETAILED_LOG))?;
     assert!(
-        log.contains(CRASH_DETAIL),
-        "startup stderr tail missing from error log: {log}"
+        !stored.contains(detail),
+        "{detail:?} of the harness is in the log database: {stored}"
     );
     assert!(
-        !log.contains(FIXTURE_TOKEN),
-        "fixture credential leaked to error log"
+        detailed.contains(detail),
+        "{detail:?} is missing in the detailed log: {detailed}"
     );
+    for secret in [FIXTURE_TOKEN, STRUCTURED_SECRET] {
+        assert!(!stored.contains(secret), "{secret:?} leaked: {stored}");
+        assert!(!detailed.contains(secret), "{secret:?} leaked: {detailed}");
+    }
     Ok(())
 }
 
@@ -126,7 +152,7 @@ async fn rpc_error_preserves_safe_details_and_redacts_credentials() -> anyhow::R
         ),
     });
     world.seed_fake_harness(HARNESS, &scenario);
-    let completed = world.prompt(HARNESS, TASK).await;
+    let completed = prompt_with_detailed_log(&world).await;
     assert_failed_with_detail(&completed, "diag failure detail");
     assert_failed_with_detail(&completed, "diag session setup failure");
     assert!(
@@ -135,26 +161,17 @@ async fn rpc_error_preserves_safe_details_and_redacts_credentials() -> anyhow::R
         "sensitive JSON field leaked to CLI output"
     );
     let rows = db::logged_errors(&world.data_dir).await?;
-    let log = json!(rows).to_string();
-    assert!(
-        !log.contains(FIXTURE_TOKEN),
-        "fixture credential leaked to error log"
-    );
-    assert!(
-        !log.contains(STRUCTURED_SECRET),
-        "sensitive JSON field leaked to error log"
-    );
+    for private in ["diag failure detail", "Invalid params"] {
+        assert_only_in_detailed_log(&world, &rows, private)?;
+    }
     let entry = rows
         .iter()
         .find(|row| row["event"] == "rpc_error")
         .expect("rpc_error log entry");
     assert_eq!(entry["details"]["harness_id"], HARNESS, "{entry}");
     assert!(entry["session_id"].is_string(), "{entry}");
-    let details = entry["details"].to_string();
-    assert!(
-        details.contains("-32602") && details.contains("diag failure detail"),
-        "missing structured RPC details: {entry}"
-    );
+    assert_eq!(entry["details"]["code"], -32602, "{entry}");
+    assert_eq!(entry["details"]["method"], "session/new", "{entry}");
     Ok(())
 }
 

@@ -267,12 +267,15 @@ fn log_unexpected_exit(
         "harness",
         "unexpected_exit",
         exit_message(exit_code),
-        &LogFields::new().details(serde_json::json!({
-            "command": command_label,
-            "exit_code": exit_code,
-            "output_closed": output_closed,
-            "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
-        })),
+        &LogFields::new()
+            .details(serde_json::json!({
+                "command": command_label,
+                "exit_code": exit_code,
+                "output_closed": output_closed,
+            }))
+            .contents(serde_json::json!({
+                "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
+            })),
     );
 }
 
