@@ -2,30 +2,20 @@ use std::path::Path;
 
 use super::support::*;
 
-pub async fn wait_bridge_registration(
-    server: &BridgeServer,
-    count: usize,
-    timeout_secs: u64,
-) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    while Instant::now() < deadline {
-        settle(200).await;
-        if server.count() >= count {
-            return Ok(());
-        }
-    }
-    anyhow::bail!("bridge registrations did not reach {count}")
+async fn wait_bridge_registration(server: &BridgeServer, count: usize) -> anyhow::Result<()> {
+    wait_until(&format!("{count} bridge registrations"), async || {
+        ensure!(server.count() >= count, "{:?}", server.registration_ids());
+        Ok(())
+    })
+    .await
 }
 
-pub async fn wait_bridge_inactive(server: &BridgeServer, timeout_secs: u64) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    while Instant::now() < deadline {
-        settle(200).await;
-        if server.active_count() == 0 {
-            return Ok(());
-        }
-    }
-    anyhow::bail!("bridge websocket still connected")
+async fn wait_bridge_inactive(server: &BridgeServer) -> anyhow::Result<()> {
+    wait_until("the end of the bridge connection", async || {
+        ensure!(server.active_count() == 0, "{}", server.active_count());
+        Ok(())
+    })
+    .await
 }
 
 pub fn spawn_bridge_tui(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
@@ -134,7 +124,7 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, "Remote control · ", 8).await?;
     type_bridge_token(&pty, &origin, token).await?;
-    wait_bridge_registration(&server, 1, 10).await?;
+    wait_bridge_registration(&server, 1).await?;
     exit_bridge_tui(pty, "bridge enable TUI").await?;
 
     ensure!(
@@ -156,44 +146,41 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     assert_bridge_settings_enabled(&world.data_dir, &origin).await?;
     assert_bridge_token_stored_privately(&world.data_dir, token)?;
     let pty = spawn_bridge_tui(&world)?;
-    wait_bridge_registration(&server, 2, 10).await?;
+    wait_bridge_registration(&server, 2).await?;
     let startup_id = server.registration_ids()[1].clone();
     pty.write_str("/new")?;
     pty.write(ENTER)?;
-    wait_bridge_registration(&server, 3, 10).await?;
+    wait_bridge_registration(&server, 3).await?;
     let ids = server.registration_ids();
     ensure!(
         ids[2] != startup_id,
         "/new attach reused the prior session: {ids:?}"
     );
     let new_id = ids[2].clone();
-    settle(400).await;
+    wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("/resume")?;
     pty.write(ENTER)?;
-    settle(600).await;
-    pty.write(DOWN)?;
-    settle(200).await;
-    pty.write(DOWN)?;
-    settle(200).await;
+    wait_screen(&pty, "· open", 10).await?;
+    let title = format!("#{}", first_id.get(..8).context("short id")?);
+    focus_row_down(&pty, &title, 5).await?;
     pty.write(ENTER)?;
-    wait_bridge_registration(&server, 4, 10).await?;
+    wait_bridge_registration(&server, 4).await?;
     let ids = server.registration_ids();
     ensure!(
         ids[3] != new_id,
         "/resume attach kept the /new session: {ids:?}"
     );
     ensure!(
-        ids[3] == first_id || ids[3] == startup_id,
+        ids[3] == first_id,
         "/resume attach registered an unexpected session: {ids:?}"
     );
-    settle(300).await;
+    wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("/remote-control")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Remote control · ", 8).await?;
+    wait_screen(&pty, "Remote control · connected", 8).await?;
     pty.write(RIGHT)?;
-    settle(200).await;
     pty.write(ENTER)?;
-    wait_bridge_inactive(&server, 5).await?;
+    wait_bridge_inactive(&server).await?;
     exit_bridge_tui(pty, "bridge lifecycle TUI").await?;
 
     ensure!(
@@ -205,7 +192,12 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     assert_bridge_settings_disabled(&world).await?;
     let before = server.count();
     let pty = spawn_bridge_tui(&world)?;
-    settle(3000).await;
+    wait_screen(&pty, "Type a message", 10).await?;
+    send_and_wait_for_the_end(&pty, "hello", "echo(model-alpha): hello").await?;
+    pty.write_str("/remote-control\r")?;
+    wait_screen(&pty, "Remote control · off", 10).await?;
+    pty.write(ESC)?;
+    wait_screen_clear(&pty, &["Remote control · "], 10).await?;
     exit_bridge_tui(pty, "disabled bridge TUI").await?;
     ensure!(
         server.count() == before,

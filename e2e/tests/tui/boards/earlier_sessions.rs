@@ -28,6 +28,7 @@ async fn a_reopened_session_shows_its_board_and_a_copy_only_reads_it() -> anyhow
     pty.write(ESC)?;
     wait_screen(&pty, "Enter details", 10).await?;
     pty.write(ESC)?;
+    wait_screen_clear(&pty, &["Enter details"], 10).await?;
     send(&pty, "/fork").await?;
     wait_screen(&pty, ", a copy of the previous one", 20).await?;
     open_first_board(&pty).await?;

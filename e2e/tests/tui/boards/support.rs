@@ -8,8 +8,8 @@ use acpc_e2e::orchestration_support::{
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, RIGHT, UP, assert_screen, assert_screen_absent, click_text, exit_tui, settle,
-    wait_screen, wait_screen_clear,
+    DOWN, ENTER, ESC, RIGHT, UP, assert_screen, assert_screen_absent, click_text, exit_tui,
+    turn_pages_until_shown, wait_screen, wait_screen_clear,
 };
 pub use serde_json::{Value, json};
 
@@ -88,7 +88,6 @@ pub async fn open_tui(
 
 pub async fn send(pty: &PtySessionHandle, line: &str) -> anyhow::Result<()> {
     pty.write_str(line)?;
-    settle(150).await;
     pty.write(ENTER)
 }
 

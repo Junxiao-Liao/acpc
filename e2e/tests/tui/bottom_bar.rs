@@ -3,7 +3,8 @@ use acpc_e2e::fake_acp_spec::{
     CostSpec, FakeModelSpec, PromptScript, Scenario, Step, finish, text,
 };
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
-use acpc_e2e::tui_support::{ENTER, ESC, exit_tui, mouse_click, settle, wait_screen_clear};
+use acpc_e2e::tui_support::{ENTER, ESC, assert_screen, exit_tui, mouse_click, wait_screen_clear};
+use acpc_e2e::waiting::wait_until_a_message_would_be_gone;
 
 const COLS: u16 = 84;
 const ROWS: u16 = 30;
@@ -65,12 +66,13 @@ fn spawn_sized_tui(world: &AcpcWorld, cols: u16, rows: u16) -> anyhow::Result<Pt
     )
 }
 
-fn header(pty: &PtySessionHandle) -> String {
-    pty.screen_text()
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .to_owned()
+async fn wait_for_header(pty: &PtySessionHandle, expected: &str) -> anyhow::Result<String> {
+    let header = |screen: &str| screen.lines().next().unwrap_or_default().to_owned();
+    let awaited = format!("{expected:?} in the header");
+    let screen = pty
+        .wait_until_screen(&awaited, |screen| header(screen).contains(expected))
+        .await?;
+    Ok(header(&screen))
 }
 
 fn bottom_line(pty: &PtySessionHandle) -> String {
@@ -117,14 +119,7 @@ async fn the_header_alone_names_the_harness_and_model_of_every_tier() -> anyhow:
     let pty = spawn_tui(&world)?;
     pty.wait_for_text("Type a message to start the session", 10)
         .await?;
-    settle(400).await;
-    let header = header(&pty);
-    let expected = format!("lead/{SHORT_MODEL} → worker/model-beta");
-    assert!(
-        header.contains(&expected),
-        "expected {expected:?} in the header: {header:?}\n{}",
-        pty.screen_text()
-    );
+    let header = wait_for_header(&pty, &format!("lead/{SHORT_MODEL} → worker/model-beta")).await?;
     let bottom = bottom_line(&pty);
     for forbidden in ["lead", "worker", "[offline]", "[2-tier]", "Tiers", "·"] {
         assert!(
@@ -151,7 +146,7 @@ async fn the_header_alone_names_the_harness_and_model_of_every_tier() -> anyhow:
         pty.screen_text()
     );
     pty.write(ESC)?;
-    settle(300).await;
+    wait_screen_clear(&pty, &["1-tier"], 5).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;
     assert!(
@@ -204,14 +199,8 @@ async fn the_header_keeps_the_order_lead_middle_worker() -> anyhow::Result<()> {
     let pty = spawn_tui(&world)?;
     pty.wait_for_text("Type a message to start the session", 10)
         .await?;
-    settle(400).await;
-    let header = header(&pty);
     let expected = "lead/model-alpha → middle/model-beta → worker/model-gamma";
-    assert!(
-        header.contains(expected),
-        "expected {expected:?} in the header: {header:?}\n{}",
-        pty.screen_text()
-    );
+    wait_for_header(&pty, expected).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;
     assert!(
@@ -322,8 +311,8 @@ async fn a_long_message_hides_nothing_that_needs_attention() -> anyhow::Result<(
         "{}",
         pty.screen_text()
     );
-    settle(4_500).await;
-    pty.wait_for_text("No theme 'rainbow'", 1).await?;
+    wait_until_a_message_would_be_gone().await;
+    assert_screen(&pty, "No theme 'rainbow'");
     pty.write_str("\u{1b}[200~pasted\u{1b}[201~")?;
     wait_screen_clear(&pty, &["No theme 'rainbow'"], 5).await?;
     std::fs::write(&finish_file, "")?;

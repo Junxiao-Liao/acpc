@@ -37,13 +37,10 @@ async fn an_idle_screen_shows_that_the_bridge_is_reconnecting() -> anyhow::Resul
         &[],
         &world.workspace,
     )?;
-    wait_screen(&pty, "Connected to main", 10).await?;
-    wait_screen_clear(&pty, &["Connected to main"], 8).await?;
-    let connected = pty.screen_text();
-    ensure!(
-        connected.contains("remote") && !connected.contains(RECONNECTING),
-        "the connected bridge has no badge:\n{connected}"
-    );
+    wait_until_screen(&pty, "the badge of a connected bridge", |screen| {
+        screen.contains("remote") && !screen.contains("remote: ")
+    })
+    .await?;
 
     host.abort();
     wait_screen(&pty, RECONNECTING, 5).await?;

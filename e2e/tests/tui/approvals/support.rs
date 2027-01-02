@@ -6,14 +6,14 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
     DOWN, END, ENTER, ESC, RIGHT, assert_screen, assert_screen_absent, exit_tui,
-    hold_key_until_seen_repeatedly, settle, wait_screen, wait_screen_clear,
+    hold_key_until_seen_repeatedly, wait_screen, wait_screen_clear,
 };
+use acpc_e2e::waiting::wait_until_early_answers_count;
 pub use serde_json::{Value, json};
 
 pub const NARROW: (u16, u16) = (60, 20);
 pub const WIDE: (u16, u16) = (120, 36);
 pub const LAST_BUTTON: &str = "Esc Cancel";
-const ANSWER_DELAY_MILLIS: u64 = 350;
 
 pub fn permission(id: &str, tool_call: Value, expect_option_id: Option<&str>) -> PermissionStep {
     PermissionStep {
@@ -108,7 +108,7 @@ pub async fn send(pty: &PtySessionHandle, prompt: &str) -> anyhow::Result<()> {
 }
 
 pub async fn press(pty: &PtySessionHandle, key: &[u8]) -> anyhow::Result<()> {
-    settle(ANSWER_DELAY_MILLIS).await;
+    wait_until_early_answers_count().await;
     pty.write(key)
 }
 

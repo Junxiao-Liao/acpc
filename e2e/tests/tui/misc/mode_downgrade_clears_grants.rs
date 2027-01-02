@@ -68,6 +68,11 @@ pub fn downgrade_scenario() -> Scenario {
     scenario
 }
 
+fn mode_is_in_force(screen: &str, mode: &str) -> bool {
+    let bottom = screen.lines().last().unwrap_or_default();
+    bottom.contains(mode) && !bottom.contains(" → ")
+}
+
 #[tokio::test]
 async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -99,23 +104,27 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
         &[],
         &world.workspace,
     )?;
-    settle(800).await;
-    wait_screen(&pty, "Auto", 6).await?;
+    wait_until_screen(&pty, "the mode Auto", |screen| {
+        mode_is_in_force(screen, "Auto")
+    })
+    .await?;
     pty.write_str("hello")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Update alpha notes", 8).await?;
-    settle(350).await;
+    wait_until_early_answers_count().await;
     pty.write(RIGHT)?;
     pty.write(ENTER)?;
     wait_screen(&pty, "stage done", 8).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "Bypass", 6).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "Manual", 6).await?;
+    for mode in ["Bypass", "Manual"] {
+        press_and_wait_until(&pty, SHIFT_TAB, mode, |screen| {
+            mode_is_in_force(screen, mode)
+        })
+        .await?;
+    }
     pty.write_str("again")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Update beta notes", 8).await?;
-    settle(350).await;
+    wait_until_early_answers_count().await;
     pty.write(ENTER)?;
     wait_screen(&pty, "second stage done", 8).await?;
     exit_tui(&pty).await?;

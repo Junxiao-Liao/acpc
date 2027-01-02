@@ -5,16 +5,17 @@ pub use acpc_e2e::fake_acp_spec::{
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, RIGHT, SHIFT_TAB, UP, exit_tui, settle, type_bridge_token, wait_screen,
-    wait_screen_clear,
+    DOWN, ENTER, ESC, RIGHT, SHIFT_TAB, UP, exit_tui, focus_row_down, press_and_wait_until,
+    send_and_wait_for_the_end, type_bridge_token, wait_screen, wait_screen_clear,
+    wait_until_screen,
 };
+pub use acpc_e2e::waiting::{wait_until, wait_until_early_answers_count};
 pub use acpc_e2e::{resolve_acpc_bin, resolve_fake_acp_bin};
 pub use anyhow::{Context, ensure};
 pub use futures_util::{SinkExt, StreamExt};
 pub use serde_json::{Value, json};
 pub use std::sync::atomic::{AtomicIsize, Ordering};
 pub use std::sync::{Arc, Mutex};
-pub use std::time::{Duration, Instant};
 pub use tokio::net::TcpListener;
 pub use tokio::task::JoinHandle;
 pub use tokio_tungstenite::tungstenite::Message;

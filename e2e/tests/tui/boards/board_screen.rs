@@ -106,7 +106,6 @@ async fn the_user_posts_to_everyone_or_to_one_member() -> anyhow::Result<()> {
     let too_long = "x ".repeat(1100);
     pty.write_str(&format!("\x1b[200~{too_long}\x1b[201~"))?;
     wait_screen_clear(&pty, &["Write to the board"], 10).await?;
-    settle(300).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "at most 2048 bytes", 10).await?;
     assert_screen_absent(&pty, "Write to the board");

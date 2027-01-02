@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use acpc_e2e::bridge_host::FakeBridgeHost;
 use acpc_e2e::interactive::InteractiveRun;
-use acpc_e2e::tui_support::{ENTER, ESC, RIGHT, exit_tui, settle, wait_screen, wait_screen_clear};
+use acpc_e2e::tui_support::{
+    ENTER, ESC, RIGHT, exit_tui, wait_screen, wait_screen_clear, wait_until_screen,
+};
+use acpc_e2e::waiting::LONGEST_WAIT;
 use anyhow::ensure;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -13,6 +16,7 @@ use super::support::{open_bridge_screen, seeded_world, spawn_tui};
 const CONNECTING: &str = "remote: connecting";
 const CANNOT_CONNECT: &str = "remote: cannot connect";
 const RECONNECTING: &str = "remote: reconnecting";
+const LONGER_THAN_UNTIL_A_RECONNECTION: Duration = Duration::from_secs(3);
 const CLOSED: &str = "remote: stopped by server";
 
 #[tokio::test]
@@ -32,8 +36,10 @@ async fn a_silent_bridge_host_does_not_block_the_screen() -> anyhow::Result<()> 
     wait_screen(&pty, CONNECTING, 5).await?;
     pty.write_str("typed while connecting")?;
     wait_screen(&pty, "typed while connecting", 3).await?;
-    wait_screen(&pty, CANNOT_CONNECT, 15).await?;
-    wait_screen(&pty, "no answer within 10 seconds", 3).await?;
+    wait_until_screen(&pty, "the reason of the failed connection", |screen| {
+        screen.contains(CANNOT_CONNECT) && screen.contains("no answer within 10 seconds")
+    })
+    .await?;
 
     let work = host.register_work().await?;
     wait_screen_clear(&pty, &[CANNOT_CONNECT], 5).await?;
@@ -69,7 +75,7 @@ async fn disabling_the_bridge_stops_a_connection_attempt() -> anyhow::Result<()>
     pty.write(b"y")?;
     wait_screen_clear(&pty, &[CONNECTING], 5).await?;
     let mut request = Vec::new();
-    timeout(Duration::from_secs(5), silent.read_to_end(&mut request)).await??;
+    timeout(LONGEST_WAIT, silent.read_to_end(&mut request)).await??;
     exit_tui(&pty).await?;
     ensure!(pty.wait_exit(8).await?.status.success());
     Ok(())
@@ -97,8 +103,10 @@ async fn disabling_the_bridge_while_it_registers_leaves_no_work_on_the_host() ->
     }
     wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
     pty.write(ENTER)?;
-    settle(200).await;
-    wait_screen(&pty, "y sign out · n/Esc cancel", 2).await?;
+    pty.write(b"n")?;
+    wait_screen_clear(&pty, &["y sign out"], 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
     pty.write(b"y")?;
     wait_screen(&pty, "Signed out", 5).await?;
     work.confirm_registration().await?;
@@ -145,9 +153,8 @@ async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
     let mut work = host.register_work().await?;
     work.send(json!({"type":"close"})).await?;
     wait_screen(&pty, CLOSED, 5).await?;
-    settle(2_500).await;
     ensure!(
-        timeout(Duration::from_millis(100), host.accept_silently())
+        timeout(LONGER_THAN_UNTIL_A_RECONNECTION, host.accept_silently())
             .await
             .is_err(),
         "a closed bridge connected again"
@@ -260,8 +267,6 @@ async fn bridge_back_navigation_and_sign_out_confirmation() -> anyhow::Result<()
     .await?;
     wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
     pty.write(ENTER)?;
-    settle(200).await;
-    wait_screen(&pty, "y sign out · n/Esc cancel", 2).await?;
     pty.write(b"n")?;
     wait_screen_clear(&pty, &["y sign out"], 5).await?;
     wait_screen(&pty, "Other account", 5).await?;

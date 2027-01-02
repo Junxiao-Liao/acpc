@@ -17,20 +17,7 @@ async fn swarm_is_offered_filled_in_and_asks_for_a_task() -> anyhow::Result<()> 
     send(&pty, "find the port").await?;
     wait_screen(&pty, "› /swarm find the port", 10).await?;
     wait_screen(&pty, "All done.", 20).await?;
-    let mut visible = pty.screen_text().contains("Swarm · 1 worker · 0 posts");
-    for _ in 0..10 {
-        if visible {
-            break;
-        }
-        pty.write(b"\x1b[5~")?;
-        settle(100).await;
-        visible = pty.screen_text().contains("Swarm · 1 worker · 0 posts");
-    }
-    assert!(
-        visible,
-        "missing Swarm · 1 worker · 0 posts:\n{}",
-        pty.screen_text()
-    );
+    turn_pages_until_shown(&pty, b"\x1b[5~", "Swarm · 1 worker · 0 posts").await?;
     close(&world, pty).await
 }
 

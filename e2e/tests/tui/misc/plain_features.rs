@@ -1,46 +1,19 @@
 use super::support::*;
-use acpc_e2e::failure_details::ShownChild;
+use acpc_e2e::failure_details::ShownCommand;
 
-pub fn run_plain(
-    world: &AcpcWorld,
-    input: &str,
-    timeout_secs: u64,
-) -> anyhow::Result<(i32, String, String)> {
-    let mut child = std::process::Command::new(resolve_acpc_bin())
+pub fn run_plain(world: &AcpcWorld, input: &str) -> anyhow::Result<(i32, String, String)> {
+    let output = std::process::Command::new(resolve_acpc_bin())
         .arg("--plain")
         .arg("--cwd")
         .arg(&world.workspace)
         .arg("--data-dir")
         .arg(&world.data_dir)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()?;
-    use std::io::Write;
-    child
-        .stdin
-        .as_mut()
-        .context("plain stdin missing")?
-        .write_all(input.as_bytes())?;
-    drop(child.stdin.take());
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        match child.try_wait()? {
-            Some(_) => {
-                let output = child.shown_wait_with_output()?;
-                return Ok((
-                    output.status.code().unwrap_or(-1),
-                    String::from_utf8_lossy(&output.stdout).into_owned(),
-                    String::from_utf8_lossy(&output.stderr).into_owned(),
-                ));
-            }
-            None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            None => {
-                let _ = child.kill();
-                anyhow::bail!("plain mode did not exit within {timeout_secs}s");
-            }
-        }
-    }
+        .shown_output_with_input(input)?;
+    Ok((
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
 }
 
 #[tokio::test]
@@ -50,7 +23,6 @@ async fn plain_features() -> anyhow::Result<()> {
     let (code, stdout, stderr) = run_plain(
         &world,
         "/model\n/model beta\n/model model-beta\n/login\nping model\n",
-        30,
     )?;
     ensure!(code == 0, "plain feature check failed: {stderr}");
     ensure!(
