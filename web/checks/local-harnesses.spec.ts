@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { expectNoSidewaysScroll } from './support/pageChecks'
+import { test } from './support/test'
 
 const HOUR = 3_600_000
 

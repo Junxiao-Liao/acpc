@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { sendByEnter } from '../../support/actions'
 import { savedTurn, watchCloudChat } from '../../support/cloudChat'
+import { test } from '../../support/test'
 
 const ID = '88888888-8888-4888-8888-888888888888'
 const TITLE = 'Station notes'

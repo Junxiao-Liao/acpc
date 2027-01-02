@@ -1,5 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { runningConversation } from '../../gallery/samples/conversations'
 import { RESEARCH_SESSION, SESSION_IDS } from '../../gallery/samples/desktop'
@@ -8,6 +7,7 @@ import { REPORT_TITLE } from '../../gallery/samples/report'
 import { reportAddress } from '../../gallery/samples/research'
 import { replyTo, sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const PHONE = { width: 390, height: 844 }
 

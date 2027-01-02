@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { sendByEnter } from '../../support/actions'
 import { savedTurn, watchCloudChat } from '../../support/cloudChat'
+import { test } from '../../support/test'
 
 const ID = '89898989-8989-4989-8989-898989898989'
 const TOPIC = 'Which stations changed their codes?'

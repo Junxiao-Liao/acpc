@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openDetails } from '../../support/actions'
 import { answer, eventsAfter, mockApi, sessionEvent } from '../../support/api'
+import { test } from '../../support/test'
 
 const CHAT_ID = '88888888-8888-4888-8888-888888888888'
 

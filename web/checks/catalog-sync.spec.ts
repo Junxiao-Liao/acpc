@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { chooseFromAccountMenu } from './support/actions'
 import { eventStream, mockApi } from './support/api'
 import { expectNothingStored } from './support/pageChecks'
+import { test } from './support/test'
 
 test('synchronizes catalog invalidations across tabs without stream metadata', async ({
   context,

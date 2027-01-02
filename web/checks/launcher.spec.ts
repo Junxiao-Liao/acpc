@@ -1,6 +1,6 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openLauncherPage } from './gallery/launcherPage'
+import { test } from './support/test'
 
 const calls = (page: Page) =>
   page.evaluate(() => (window as unknown as { launcherCalls: unknown[][] }).launcherCalls)

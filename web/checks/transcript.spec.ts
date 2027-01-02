@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openTemporaryChat } from './support/actions'
 import { expectNoSidewaysScroll } from './support/pageChecks'
+import { test } from './support/test'
 
 test('projects activity cards and corrected messages in a secret chat transcript', async ({
   page,

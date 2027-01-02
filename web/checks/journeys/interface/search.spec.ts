@@ -1,8 +1,8 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
+import { test } from '../../support/test'
 
 const models = (page: Page) => page.getByRole('dialog', { name: 'Choose model and effort' })
 const modelSearch = (page: Page) => page.getByLabel('Search models')

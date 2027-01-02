@@ -1,6 +1,6 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { mockApi } from '../../support/api'
+import { test } from '../../support/test'
 
 const FIRST_KEY = 'AQID'
 const NEXT_KEY = 'BAUG'

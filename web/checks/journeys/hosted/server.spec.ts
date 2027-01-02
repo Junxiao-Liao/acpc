@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openHostedPage } from '../../gallery/hostedPage'
+import { test } from '../../support/test'
 
 test('the admin sees what uses the disk and changes the limits', async ({ page }) => {
   await openHostedPage(page, { admin: true }, '/#/settings/server')

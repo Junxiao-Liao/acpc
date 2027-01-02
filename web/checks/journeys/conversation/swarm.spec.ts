@@ -1,5 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { CHAT_IDS, WORK_IDS } from '../../gallery/samples/catalog'
@@ -10,6 +9,7 @@ import { SWARM_POSTS, swarmConversation } from '../../gallery/samples/swarm'
 import { openBoard } from '../../gallery/swarmStates'
 import { sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 import { openWorkerRows } from '../../support/workers'
 
 const TASK = 'Find the cause'

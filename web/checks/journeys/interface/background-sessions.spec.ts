@@ -1,7 +1,7 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
+import { test } from '../../support/test'
 
 type Call = unknown[]
 type Subscription = {

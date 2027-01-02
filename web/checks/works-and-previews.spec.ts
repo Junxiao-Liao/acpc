@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { chooseFromTitleMenu } from './support/actions'
+import { test } from './support/test'
 
 test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates sessions and project notes', async ({
   page,

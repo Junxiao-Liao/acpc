@@ -1,7 +1,7 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openTemporaryChat } from '../../support/actions'
 import { answer, mockTemporaryChat, sessionEvent } from '../../support/api'
+import { test } from '../../support/test'
 
 const CHAT = '7f51986f-3f7d-4d94-b474-1f6d8b3e4a22'
 

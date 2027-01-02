@@ -77,6 +77,26 @@
   },
   "overrides": [
     {
+      "includes": ["web/checks/**", "!web/checks/support/test.ts", "!web/checks/install.spec.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@playwright/test": {
+                    "importNames": ["test"],
+                    "message": "Import test from checks/support/test.ts, which keeps pages whole when the network of the computer changes."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "desktop/scripts/build_installer.ts"
       ],

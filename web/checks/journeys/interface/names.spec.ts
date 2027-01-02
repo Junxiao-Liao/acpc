@@ -1,8 +1,8 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { mockApi } from '../../support/api'
+import { test } from '../../support/test'
 
 const RAW_IDS = /\b(codex|claude|gemini) \/ |gpt-\d|claude-(opus|sonnet|haiku)|mcp__/
 

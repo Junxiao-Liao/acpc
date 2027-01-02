@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openTemporaryChat } from './support/actions'
+import { test } from './support/test'
 
 test('secret chat approvals post decisions and dismiss across tabs', async ({ page }) => {
   const context = page.context()

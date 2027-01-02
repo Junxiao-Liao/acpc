@@ -1,10 +1,10 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
-
+import { expect, type Locator, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { openLauncherPage } from '../../gallery/launcherPage'
 import { CHAT_IDS, PROJECTS, WORK_IDS } from '../../gallery/samples/catalog'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
+import { test } from '../../support/test'
 
 type DialogCase = {
   name: string

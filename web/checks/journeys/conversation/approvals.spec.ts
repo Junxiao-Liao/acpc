@@ -1,5 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { runningConversation } from '../../gallery/samples/conversations'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
@@ -15,6 +14,7 @@ import {
 } from '../../gallery/samples/eventLog'
 import { watchLocalHost } from '../../support/localHost'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
+import { test } from '../../support/test'
 
 const DECISION = 'dddddddd-0000-4000-8000-000000000001'
 

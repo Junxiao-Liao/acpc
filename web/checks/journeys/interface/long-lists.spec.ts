@@ -1,6 +1,6 @@
-import { expect, type Page, type Route, test } from '@playwright/test'
-
+import { expect, type Page, type Route } from '@playwright/test'
 import { mockApi } from '../../support/api'
+import { test } from '../../support/test'
 
 type Item = { id: string; title: string; created_at_ms: number }
 

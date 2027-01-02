@@ -1,6 +1,6 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openHostedPage } from '../../gallery/hostedPage'
+import { test } from '../../support/test'
 
 async function signIn(page: Page, name: string, password: string) {
   await page.getByLabel('Name').fill(name)

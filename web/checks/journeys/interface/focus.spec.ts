@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { SESSION_IDS, SESSIONS } from '../../gallery/samples/desktop'
 import { untilKeysAnswer, watchFocusedFields } from '../../support/actions'
+import { test } from '../../support/test'
 
 const CHAT = 'Compare the two timetables'
 const titleOf = (id: string) => String(SESSIONS.find((session) => session.id === id)?.title)

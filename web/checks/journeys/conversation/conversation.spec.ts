@@ -1,5 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { WORK_IDS } from '../../gallery/samples/catalog'
@@ -23,6 +22,7 @@ import {
 } from '../../gallery/samples/eventLog'
 import { sendByEnter, untilKeysAnswer } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const DECISION = 'dddddddd-0000-4000-8000-000000000001'
 

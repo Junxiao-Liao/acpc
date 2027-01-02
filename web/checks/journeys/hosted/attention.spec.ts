@@ -1,6 +1,6 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { eventsAfter, mockApi, sessionEvent } from '../../support/api'
+import { test } from '../../support/test'
 
 const TEMPORARY_ID = '22222222-2222-4222-8222-222222222222'
 const CHAT_ID = '22222222-2222-4222-8222-222222222224'

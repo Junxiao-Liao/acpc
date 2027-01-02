@@ -1,7 +1,7 @@
-import { expect, type Locator, test } from '@playwright/test'
-
+import { expect, type Locator } from '@playwright/test'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { CHAT_IDS } from '../../gallery/samples/catalog'
+import { test } from '../../support/test'
 
 test('a suggestion fills the message and leaves the cursor at its end', async ({ page }) => {
   await openHostedPage(page)

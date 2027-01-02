@@ -1,10 +1,10 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { agentUpdate, asked, eventLog, finished } from '../../gallery/samples/eventLog'
 import { replyTo, selectText, sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const TURNS = 60
 const TURNS_ON_A_PAGE = 12

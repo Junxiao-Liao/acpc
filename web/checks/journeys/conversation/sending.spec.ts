@@ -1,11 +1,11 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { SECRET_ID, WORK_IDS } from '../../gallery/samples/catalog'
 import { runningConversation } from '../../gallery/samples/conversations'
 import { SESSION_IDS, SESSIONS } from '../../gallery/samples/desktop'
 import { replyTo, sendByEnter } from '../../support/actions'
+import { test } from '../../support/test'
 
 const SENT = 'Is that also true for old files?'
 const NEXT = 'And add a check.'

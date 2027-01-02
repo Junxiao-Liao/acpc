@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { PROJECTS } from '../../gallery/samples/catalog'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
+import { test } from '../../support/test'
 
 const highlighted = (page: Page) => page.locator('[role="menuitemradio"][data-highlighted]')
 

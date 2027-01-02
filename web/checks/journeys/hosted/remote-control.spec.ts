@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage, REMOTE_ADDRESS } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { WORK_IDS } from '../../gallery/samples/catalog'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
+import { test } from '../../support/test'
 
 const NAME = 'reader'
 const PASSWORD = 'a long password'

@@ -1,7 +1,7 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
-
+import { expect, type Locator, type Page } from '@playwright/test'
 import { openTemporaryChat } from './support/actions'
 import { mockTemporaryChat, sessionEvent } from './support/api'
+import { test } from './support/test'
 import { openWorkerRows, workerHistory } from './support/workers'
 
 const ROOT = '8f51986f-3f7d-4d94-b474-1f6d8b3e4a11'

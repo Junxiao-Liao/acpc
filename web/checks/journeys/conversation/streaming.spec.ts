@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { runningConversation } from '../../gallery/samples/conversations'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { answered, eventLog } from '../../gallery/samples/eventLog'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const REPLY = [
   'The **nightly import** drops _renamed_ stations, see `stations.rs`.\n\n',

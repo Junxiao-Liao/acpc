@@ -2,6 +2,8 @@ import { env } from 'node:process'
 
 import { chromium, expect, test } from '@playwright/test'
 
+import { keepPagesWhenTheNetworkChanges } from './support/test'
+
 test('the production build installs and launches as a standalone app', async ({
   baseURL,
 }, testInfo) => {
@@ -18,6 +20,7 @@ test('the production build installs and launches as a standalone app', async ({
     },
   })
   try {
+    await keepPagesWhenTheNetworkChanges(context)
     await context.route('**/api/auth/session', (route) => route.fulfill({ status: 401 }))
     const page = context.pages()[0] ?? (await context.newPage())
     await page.goto(origin)

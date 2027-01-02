@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openTemporaryChat } from './support/actions'
 import { expectNothingStored } from './support/pageChecks'
+import { test } from './support/test'
 
 test('secret chat forms render typed fields and post exact wire values', async ({ page }) => {
   const secret = { id: 'e4f1a2b3-6c7d-4e8f-9a0b-1c2d3e4f5a66' }

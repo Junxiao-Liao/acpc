@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { agentUpdate, asked, eventLog, finished } from '../../gallery/samples/eventLog'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const NOT_SHOWN = 'Part of this conversation could not be shown'
 

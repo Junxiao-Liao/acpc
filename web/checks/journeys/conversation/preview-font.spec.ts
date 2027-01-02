@@ -1,5 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { runningConversation } from '../../gallery/samples/conversations'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
@@ -7,6 +6,7 @@ import { answered, eventLog, finished } from '../../gallery/samples/eventLog'
 import { openTemporaryChat } from '../../support/actions'
 import { answer, mockTemporaryChat, sessionEvent } from '../../support/api'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const CHAT = '5f0f7f0e-52cb-4a0c-8f5e-0c4f3e2f7b61'
 const NOTE = '```markdown\n# Hand-over\n\nThe nightly import runs again.\n```'

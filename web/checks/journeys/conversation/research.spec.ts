@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises'
 
-import { expect, type Locator, type Page, test } from '@playwright/test'
-
+import { expect, type Locator, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { WORK_IDS } from '../../gallery/samples/catalog'
@@ -23,6 +22,7 @@ import {
 } from '../../gallery/samples/research'
 import { sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const TOPIC = 'How do cities measure cycling?'
 const ACCEPTED = { status: 'accepted' }

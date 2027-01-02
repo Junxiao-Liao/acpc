@@ -1,5 +1,4 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
-
+import { expect, type Locator, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { QUESTION_ID } from '../../gallery/samples/catalog'
 import { severalApprovals } from '../../gallery/samples/decisions'
@@ -8,6 +7,7 @@ import { eventLog, permissionResolved } from '../../gallery/samples/eventLog'
 import { untilKeysAnswer } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
+import { test } from '../../support/test'
 
 const waiting = (page: Page) => page.getByRole('region', { name: 'Waiting for your answer' })
 

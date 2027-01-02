@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openHostedPage } from '../../gallery/hostedPage'
+import { test } from '../../support/test'
 
 test('the admin adds a person, sets a new password and removes them', async ({ page }) => {
   await openHostedPage(page, { admin: true }, '/#/settings/people')

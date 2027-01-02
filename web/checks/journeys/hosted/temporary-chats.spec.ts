@@ -1,7 +1,7 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { chooseFromTitleMenu } from '../../support/actions'
 import { answer, eventsAfter, mockApi, sessionEvent } from '../../support/api'
+import { test } from '../../support/test'
 
 const FIRST = '22222222-2222-4222-8222-222222222222'
 const SECOND = '33333333-3333-4333-8333-333333333333'

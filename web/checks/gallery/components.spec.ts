@@ -1,8 +1,8 @@
 import path from 'node:path'
 
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { changeColors, expectAccessible, expectNoSidewaysScroll } from '../support/pageChecks'
+import { test } from '../support/test'
 
 const PICTURES = process.env.ACPC_GALLERY_DIR
 const COLOR_SCHEMES = ['light', 'dark'] as const

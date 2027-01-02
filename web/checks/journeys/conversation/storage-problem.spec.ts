@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 test('a session says while it cannot be saved', async ({ page }) => {
   const id = SESSION_IDS.running

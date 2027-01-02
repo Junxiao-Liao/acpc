@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { MY_MODELS, SHARED_MODELS, WAITING_SIGN_IN } from '../../gallery/samples/serverModels'
+import { test } from '../../support/test'
 
 test('a person adds a key of their own', async ({ page }) => {
   await openHostedPage(page, {}, '/#/settings/my-models')

@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSIONS } from '../../gallery/samples/desktop'
 import { sendByEnter } from '../../support/actions'
 import { mockApi, sessionEvent } from '../../support/api'
+import { test } from '../../support/test'
 
 const TEXT = 'Write the launch note'
 const NEW_ID = '99999999-9999-4999-8999-999999999999'

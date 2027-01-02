@@ -1,7 +1,8 @@
-import { expect, type Request, type Route, test } from '@playwright/test'
+import { expect, type Request, type Route } from '@playwright/test'
 import { sendByEnter } from '../../support/actions'
 import { answer, eventsAfter, mockApi, sessionEvent } from '../../support/api'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
+import { test } from '../../support/test'
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111'
 const TEXT = 'Write the launch note.'

@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { chooseFromTitleMenu, openTemporaryChat } from '../../support/actions'
 import { mockApi, mockTemporaryChat } from '../../support/api'
+import { test } from '../../support/test'
 
 const CHAT_ID = '77777777-7777-4777-8777-777777777777'
 const MINUTE = 60_000

@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { mockApi } from '../../support/api'
+import { test } from '../../support/test'
 
 const PROJECT_ID = '66666666-6666-4666-8666-666666666666'
 const PAGE_LENGTH = 50

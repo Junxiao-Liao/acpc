@@ -1,6 +1,6 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { answer, eventStream, eventsAfter, mockApi, sessionEvent } from '../../support/api'
+import { test } from '../../support/test'
 
 const ID = '44444444-4444-4444-8444-444444444444'
 const RECONNECT_MS = 200

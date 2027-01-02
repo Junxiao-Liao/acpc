@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { WORK_IDS } from '../../gallery/samples/catalog'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { mockApi } from '../../support/api'
+import { test } from '../../support/test'
 
 const LISTS = ['/api/cloud/chats', '/api/cloud/projects', '/api/works']
 

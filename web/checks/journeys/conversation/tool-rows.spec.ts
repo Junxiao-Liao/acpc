@@ -1,8 +1,8 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { asked, eventLog, finished } from '../../gallery/samples/eventLog'
 import { openTemporaryChat } from '../../support/actions'
 import { answer, mockTemporaryChat } from '../../support/api'
+import { test } from '../../support/test'
 
 const CHAT = 'f51986f3-5f7d-4d94-b474-1f6d8b3e4a22'
 const LONG_PATH = `src/${'deeply-nested-folder/'.repeat(12)}the-last-file.ts`

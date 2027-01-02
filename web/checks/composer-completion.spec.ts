@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './support/test'
 
 test('composer slash commands and file completion are fuzzy accessible and dispatch cleanly', async ({
   page,

@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { chooseFromAccountMenu } from './support/actions'
 import { expectNoSidewaysScroll, expectNothingStored } from './support/pageChecks'
+import { test } from './support/test'
 
 test('signs in, continues a durable chat and clears it on sign-out', async ({ page }) => {
   const name = 'reader'

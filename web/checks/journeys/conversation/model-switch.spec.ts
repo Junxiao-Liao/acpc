@@ -1,11 +1,11 @@
-import { expect, type Page, test } from '@playwright/test'
-
+import { expect, type Page } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { runningConversation } from '../../gallery/samples/conversations'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { agentUpdate, eventLog } from '../../gallery/samples/eventLog'
 import { savedTurn, watchCloudChat } from '../../support/cloudChat'
 import { watchLocalHost } from '../../support/localHost'
+import { test } from '../../support/test'
 
 const ID = '99999999-9999-4999-8999-999999999999'
 const TITLE = 'Targeted chat'

@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openTemporaryChat } from './support/actions'
+import { test } from './support/test'
 
 test('secret chat shows queued prompts and stops the active reply', async ({ page }) => {
   const secret = { id: '7b2e0c3f-3c21-4e9f-9a56-2e6f1c5a8b44' }

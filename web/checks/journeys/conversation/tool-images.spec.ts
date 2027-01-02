@@ -1,10 +1,10 @@
-import { expect, type Locator, test } from '@playwright/test'
-
+import { expect, type Locator } from '@playwright/test'
 import { agentUpdate, asked, eventLog, finished } from '../../gallery/samples/eventLog'
 import { openTemporaryChat } from '../../support/actions'
 import { answer, mockTemporaryChat } from '../../support/api'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
 import { pngPicture } from '../../support/picture'
+import { test } from '../../support/test'
 
 const CHAT = 'f51986f3-5f7d-4d94-b474-1f6d8b3e4a33'
 const BLUE = pngPicture(320, 200, [40, 90, 200])

@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-
+import { expect } from '@playwright/test'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { PROJECTS } from '../../gallery/samples/catalog'
+import { test } from '../../support/test'
 
 test('a file opens with its name and a way back before its preview is there', async ({ page }) => {
   let release: () => void = () => {}
@@ -10,7 +10,7 @@ test('a file opens with its name and a way back before its preview is there', as
   })
   await page.route(/ArtifactContent/, async (route) => {
     await released
-    await route.continue()
+    await route.fallback()
   })
   await openHostedPage(page, {}, `/#/project/${PROJECTS[0].id}`)
   await page.getByRole('button', { name: 'station-codes.csv', exact: true }).click()
