@@ -1,5 +1,4 @@
 use acpc_protocol::orchestration::FailureKind;
-use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
@@ -21,6 +20,7 @@ use crate::strings::harness_probe::{
     SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES, SUMMARY_MODEL_COUNT, SUMMARY_ONE_MODEL,
     SUMMARY_PROTOCOL,
 };
+use crate::transport::installed_programs::{find_beside_node, search_path};
 
 const AUTHENTICATION_REQUIRED: &str = "-32000";
 
@@ -106,12 +106,9 @@ impl HarnessProbeResult {
 }
 
 pub fn finds_program(harness: &Harness, local_cwd: &Path) -> bool {
-    let search_path = harness
-        .env
-        .get("PATH")
-        .map(OsString::from)
-        .or_else(|| std::env::var_os("PATH"));
-    which::which_in(&harness.command, search_path, local_cwd).is_ok()
+    let search_path = search_path(harness.env.get("PATH").map(String::as_str));
+    which::which_in(&harness.command, search_path.as_ref(), local_cwd).is_ok()
+        || find_beside_node(&harness.command, search_path.as_deref()).is_some()
 }
 
 pub async fn probe_harness_auto(

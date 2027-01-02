@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use super::incoming_lines::{IncomingLine, read_lines};
+use super::installed_programs::program_to_start;
 use super::process_tree::{own_process_tree, request_termination};
 use super::{CHANNEL_CAPACITY, WireTransport};
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
@@ -44,7 +45,8 @@ pub(crate) fn connect_stdio(
     launch: PreparedLaunch,
     cwd: &Path,
 ) -> anyhow::Result<WireTransport> {
-    let mut process = Command::new(command);
+    let configured_path = launch.env.get("PATH").map(String::as_str);
+    let mut process = Command::new(program_to_start(command, configured_path, cwd));
     process.args(&launch.args).current_dir(cwd);
     for &name in SCRUBBED_ENVIRONMENT {
         process.env_remove(name);

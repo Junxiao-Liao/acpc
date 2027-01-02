@@ -15,6 +15,7 @@ use crate::strings::acp_registry::{
 
 use crate::local_events::LocalEventStore;
 use crate::transport::build_https_client;
+use crate::transport::installed_programs::{find_beside_node, search_path};
 
 mod registry_file;
 
@@ -352,7 +353,9 @@ impl PathIndex {
                 return entry;
             }
         }
-        let resolved = which::which(binary).ok();
+        let resolved = which::which(binary).ok().or_else(|| {
+            find_beside_node(binary, search_path(None).as_deref()).map(|_| PathBuf::from(binary))
+        });
         let mut guard = self
             .entries
             .lock()

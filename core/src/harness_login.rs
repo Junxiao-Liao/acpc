@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use crate::strings::harness_login::{
     LOGIN_CANCELLED, LOGIN_COMMAND_EMPTY, LOGIN_COMPLETED, LOGIN_EXITED_WITH_ERROR,
     LOGIN_EXITED_WITH_LINE, LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED,
 };
+use crate::transport::installed_programs::program_to_start;
 
 const OUTPUT_AFTER_EXIT: Duration = Duration::from_millis(200);
 const MAX_LINE_BYTES: usize = 8 * 1024;
@@ -54,7 +56,11 @@ impl HarnessLoginAttempt {
             !config.command.trim().is_empty(),
             t!(LOGIN_COMMAND_EMPTY).to_string()
         );
-        let mut command = Command::new(&config.command);
+        let mut command = Command::new(program_to_start(
+            &config.command,
+            env.get("PATH").map(String::as_str),
+            Path::new("."),
+        ));
         command.args(&config.args).envs(env);
         Self::run(command, Stdio::null())
     }

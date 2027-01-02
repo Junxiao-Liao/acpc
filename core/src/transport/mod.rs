@@ -12,6 +12,7 @@ pub(crate) use stdio::connect_stdio;
 
 mod https_client;
 mod incoming_lines;
+pub(crate) mod installed_programs;
 mod process_tree;
 mod stdio;
 
