@@ -21,9 +21,7 @@ async fn applying_tiers_keeps_the_saved_mode_and_history_limits() -> anyhow::Res
     world.seed_fake_harness_as("worker", &base_scenario(&world), false);
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    pty.write_str("hello\r")?;
-    wait_screen(&pty, "echo(model-alpha): hello", 10).await?;
-    wait_screen(&pty, COMPOSER, 5).await?;
+    send_and_wait_for_the_end(&pty, "hello", "echo(model-alpha): hello").await?;
     wait_screen(&pty, "Agent", 5).await?;
     let limited = world
         .run(&["config", "storage", "--max-sessions", "1000"], 15)
@@ -32,27 +30,20 @@ async fn applying_tiers_keeps_the_saved_mode_and_history_limits() -> anyhow::Res
 
     pty.write_str("/tiers\r")?;
     wait_screen(&pty, "1-tier (Lead)", 5).await?;
-    pty.write(RIGHT)?;
-    wait_screen(&pty, "2-tier", 5).await?;
-    settle(300).await;
+    press_and_wait_for_text(&pty, RIGHT, "‹2-tier").await?;
     pty.write(b"\x1b")?;
     wait_screen(&pty, COMPOSER, 5).await?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let saved = loop {
-        let settings = db::open_store(&world.data_dir)
-            .await?
-            .load_settings()
-            .await?;
-        if settings.tier_mode == TierMode::TwoTier || std::time::Instant::now() >= deadline {
-            break settings;
-        }
-        settle(100).await;
-    };
-    assert_eq!(
-        saved.tier_mode,
-        TierMode::TwoTier,
-        "the tier edit was not saved"
-    );
+    let saved = wait_until("the saved tier edit", async || {
+        let store = db::open_store(&world.data_dir).await?;
+        let settings = store.load_settings().await?;
+        anyhow::ensure!(
+            settings.tier_mode == TierMode::TwoTier,
+            "the tier edit was not saved: {:?}",
+            settings.tier_mode
+        );
+        Ok(settings)
+    })
+    .await?;
     assert_eq!(
         saved.storage.max_sessions, 1000,
         "applying tiers undid the history limit"

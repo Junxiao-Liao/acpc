@@ -4,6 +4,7 @@ use super::support::*;
 const TOGGLE_FORM: &[u8] = b"\x06";
 const OPEN_FORM: &str = "Ctrl+F hide";
 const HIDDEN_FORM: &str = "Ctrl+F answer";
+const DRAFT: &str = "unsent";
 
 fn deployment_form_scenario(world: &AcpcWorld) -> Scenario {
     let mut scenario = base_scenario(world);
@@ -34,15 +35,16 @@ fn deployment_form_scenario(world: &AcpcWorld) -> Scenario {
 async fn reopen_with_typed_answer(pty: &PtySessionHandle) -> anyhow::Result<()> {
     wait_screen(pty, HIDDEN_FORM, 5).await?;
     wait_screen_clear(pty, &[OPEN_FORM], 5).await?;
-    settle(400).await;
-    assert!(
-        !pty.screen_text().contains(OPEN_FORM),
-        "a hidden form reopened by itself:\n{}",
-        pty.screen_text()
-    );
-    pty.write(TOGGLE_FORM)?;
-    wait_screen(pty, OPEN_FORM, 5).await?;
-    let screen = pty.screen_text();
+    for changed in [
+        type_into_composer(pty, DRAFT).await?,
+        press_and_wait_until_gone(pty, &b"\x7f".repeat(DRAFT.len()), DRAFT).await?,
+    ] {
+        assert!(
+            !changed.contains(OPEN_FORM),
+            "a hidden form reopened by itself:\n{changed}"
+        );
+    }
+    let screen = press_and_wait_for_text(pty, TOGGLE_FORM, OPEN_FORM).await?;
     assert!(
         screen.contains("billing"),
         "hiding the form dropped the typed answer:\n{screen}"
@@ -58,7 +60,6 @@ async fn hidden_form_keeps_its_typed_answers() -> anyhow::Result<()> {
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("form test\r")?;
     wait_screen(&pty, OPEN_FORM, 8).await?;
-    settle(300).await;
     pty.write_str("billing")?;
     wait_screen(&pty, "billing", 5).await?;
 
@@ -69,7 +70,6 @@ async fn hidden_form_keeps_its_typed_answers() -> anyhow::Result<()> {
     pty.write(CTRL_C)?;
     reopen_with_typed_answer(&pty).await?;
 
-    settle(300).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "form accepted", 6).await?;
     exit_tui(&pty).await?;
@@ -99,7 +99,6 @@ async fn a_question_that_came_behind_a_screen_opens_when_the_screen_closes() -> 
     wait_screen(&pty, "Esc close", 5).await?;
     std::fs::write(&question_may_come, "")?;
     wait_screen(&pty, "Question waiting", 5).await?;
-    settle(500).await;
     pty.write(ESC)?;
     wait_screen(&pty, OPEN_FORM, 5).await?;
     exit_tui(&pty).await?;

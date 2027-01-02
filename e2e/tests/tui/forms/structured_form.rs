@@ -45,7 +45,6 @@ async fn structured_form() -> anyhow::Result<()> {
 
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
     pty.write_str("form test\r")?;
     wait_screen(&pty, "Deployment details", 8).await?;
     pty.write(b"\x06")?;
@@ -142,11 +141,11 @@ async fn a_long_question_and_its_answer_stay_together_in_the_conversation() -> a
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
     pty.write_str("choose\r")?;
     wait_screen(&pty, "Plain files", 8).await?;
-    settle(500).await;
-    pty.write_str("2\r")?;
+    wait_until_early_answers_count().await;
+    press_and_wait_for_text(&pty, b"2", "▸ 2 ✓ Plain files").await?;
+    pty.write(ENTER)?;
     wait_screen(&pty, "The store is chosen.", 8).await?;
     let screen = pty.screen_text();
     let rows = screen

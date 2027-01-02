@@ -6,16 +6,20 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::interactive::wait_for_file;
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    CTRL_C, DOWN, ENTER, ESC, LEFT, RIGHT, SHIFT_TAB, TAB, UP, assert_screen, click_right_of,
-    click_text, exit_tui, hold_key_until_seen_repeatedly, plain_text, settle, wait_screen,
-    wait_screen_clear,
+    CTRL_C, DOWN, ENTER, ESC, LEFT, RIGHT, SHIFT_TAB, TAB, UP, assert_screen, clear_composer,
+    click_right_of, click_text, close_overlay_with_esc, exit_tui, hold_key_until_seen_repeatedly,
+    plain_text, press_and_wait_for_text, press_and_wait_until, press_and_wait_until_gone,
+    send_and_wait_for_the_end, type_into_composer, wait_for_composer_text, wait_for_marked_row,
+    wait_screen, wait_screen_clear, wait_until_screen,
 };
+pub use acpc_e2e::waiting::{wait_until, wait_until_early_answers_count};
 pub use serde_json::{Value, json};
 pub use std::collections::BTreeMap;
 pub use std::path::Path;
 pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
+pub const COMPOSER_BEFORE_A_SESSION: &str = "Type a message";
 #[derive(Clone, Copy)]
 pub enum SteerTransport {
     Native,

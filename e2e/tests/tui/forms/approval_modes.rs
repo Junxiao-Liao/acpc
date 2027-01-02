@@ -4,6 +4,7 @@ use acpc_e2e::orchestration_support::read_jsonl;
 
 pub(super) const MANUAL: (&str, &str) = ("manual", "Manual");
 pub(super) const ACCEPT_EDITS: (&str, &str) = ("acceptEdits", "Allow Edits");
+const CHANGES_TO: &str = " → ";
 const MORE_AUTO: (&str, &str) = ("more_auto", "Auto");
 pub(super) const BYPASS_PERMISSIONS: (&str, &str) = ("bypassPermissions", "Bypass");
 
@@ -45,30 +46,56 @@ pub(super) fn mode_records(world: &AcpcWorld) -> Vec<String> {
         .collect()
 }
 
-pub(super) async fn wait_bottom_badge(
+pub(super) fn bottom_row(screen: &str) -> &str {
+    screen.lines().last().unwrap_or_default()
+}
+
+fn mode_is_in_force(screen: &str, mode: &str) -> bool {
+    let bottom = bottom_row(screen);
+    bottom.contains(mode) && !bottom.contains(CHANGES_TO)
+}
+
+pub(super) async fn wait_for_mode(pty: &PtySessionHandle, mode: &str) -> anyhow::Result<String> {
+    wait_until_screen(pty, &format!("the mode {mode:?} in force"), |screen| {
+        mode_is_in_force(screen, mode)
+    })
+    .await
+}
+
+pub(super) async fn step_to_mode(pty: &PtySessionHandle, mode: &str) -> anyhow::Result<String> {
+    let awaited = format!("the mode {mode:?} in force");
+    press_and_wait_until(pty, SHIFT_TAB, &awaited, |screen| {
+        mode_is_in_force(screen, mode)
+    })
+    .await
+}
+
+pub(super) async fn step_to_planned_mode(
     pty: &PtySessionHandle,
-    expected: &str,
-    timeout_secs: u64,
-) -> anyhow::Result<()> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
-    loop {
-        let screen = pty.screen_text();
-        let bottom = screen.lines().last().unwrap_or_default();
-        if bottom.contains(expected) {
-            return Ok(());
-        }
-        if std::time::Instant::now() >= deadline {
-            anyhow::bail!("bottom bar did not show {expected:?} within {timeout_secs}s:\n{screen}");
-        }
-        settle(50).await;
-    }
+    mode: &str,
+) -> anyhow::Result<String> {
+    let planned = format!("{mode}  ");
+    let awaited = format!("the mode {mode:?} as the next one");
+    press_and_wait_until(pty, SHIFT_TAB, &awaited, |screen| {
+        let bottom = bottom_row(screen);
+        let next = bottom.split_once(CHANGES_TO).map(|(_, next)| next);
+        next.is_some_and(|next| next.contains(&planned))
+    })
+    .await
 }
 
 pub(super) async fn connect_with_message(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    wait_screen(pty, "Type a message", 10).await?;
-    pty.write_str("hello\r")?;
-    wait_screen(pty, "echo(model-alpha): hello", 10).await?;
-    wait_screen(pty, COMPOSER, 5).await
+    wait_screen(pty, COMPOSER_BEFORE_A_SESSION, 10).await?;
+    send_and_wait_for_the_end(pty, "hello", "echo(model-alpha): hello").await?;
+    Ok(())
+}
+
+pub(super) async fn allow_the_update(pty: &PtySessionHandle, answer: &str) -> anyhow::Result<()> {
+    wait_screen(pty, "Update notes", 8).await?;
+    wait_until_early_answers_count().await;
+    pty.write(ENTER)?;
+    wait_screen(pty, answer, 8).await?;
+    wait_screen(pty, COMPOSER, 8).await
 }
 
 fn assert_order(values: &[String], expected: &[&str]) {
@@ -98,22 +125,14 @@ async fn unsupported_native_auto_is_skipped_when_cycling() -> anyhow::Result<()>
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
     connect_with_message(&pty).await?;
-    wait_bottom_badge(&pty, "Manual", 5).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_bottom_badge(&pty, "Allow Edits", 5).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_bottom_badge(&pty, "Bypass", 5).await?;
+    wait_for_mode(&pty, "Manual").await?;
+    step_to_mode(&pty, "Allow Edits").await?;
+    let screen = step_to_mode(&pty, "Bypass").await?;
     assert!(
-        !pty.screen_text()
-            .lines()
-            .last()
-            .unwrap_or_default()
-            .contains("Auto"),
-        "auto remained in the cycle without native support:\n{}",
-        pty.screen_text()
+        !bottom_row(&screen).contains("Auto"),
+        "auto remained in the cycle without native support:\n{screen}"
     );
-    pty.write(SHIFT_TAB)?;
-    wait_bottom_badge(&pty, "Manual", 5).await?;
+    step_to_mode(&pty, "Manual").await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(
@@ -151,8 +170,7 @@ async fn quick_presses_step_through_every_mode_in_order() -> anyhow::Result<()> 
     ];
     let presses = cycle.repeat(8);
     for (_, badge) in &presses {
-        pty.write(SHIFT_TAB)?;
-        wait_bottom_badge(&pty, badge, 5).await?;
+        step_to_mode(&pty, badge).await?;
     }
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
@@ -182,11 +200,9 @@ async fn native_auto_alias_is_sent_when_supported() -> anyhow::Result<()> {
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
     connect_with_message(&pty).await?;
-    wait_bottom_badge(&pty, "Manual", 5).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_bottom_badge(&pty, "Allow Edits", 5).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_bottom_badge(&pty, "Auto", 5).await?;
+    wait_for_mode(&pty, "Manual").await?;
+    step_to_mode(&pty, "Allow Edits").await?;
+    step_to_mode(&pty, "Auto").await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(
@@ -219,17 +235,12 @@ async fn persisted_auto_falls_back_to_manual_and_is_shown_as_manual() -> anyhow:
     store.save_settings(&settings).await?;
     drop(store);
     let pty = spawn_tui(&world, &[], ROWS)?;
-    wait_bottom_badge(&pty, "Auto", 10).await?;
+    wait_for_mode(&pty, "Auto").await?;
     connect_with_message(&pty).await?;
-    wait_bottom_badge(&pty, "Manual", 5).await?;
+    let screen = wait_for_mode(&pty, "Manual").await?;
     assert!(
-        !pty.screen_text()
-            .lines()
-            .last()
-            .unwrap_or_default()
-            .contains("Auto"),
-        "unsupported persisted auto was displayed as active:\n{}",
-        pty.screen_text()
+        !bottom_row(&screen).contains("Auto"),
+        "unsupported persisted auto was displayed as active:\n{screen}"
     );
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
@@ -278,21 +289,15 @@ async fn harness_without_a_manual_mode_starts_and_follows_the_client_policy() ->
     scenario.repeat_last_prompt = false;
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
-    wait_bottom_badge(&pty, "Manual", 10).await?;
+    wait_for_mode(&pty, "Manual").await?;
     pty.write_str("ask me\r")?;
-    wait_screen(&pty, "Update notes", 8).await?;
-    settle(350).await;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "asked and answered", 8).await?;
+    allow_the_update(&pty, "asked and answered").await?;
     for badge in ["Allow Edits", "Bypass"] {
-        pty.write(SHIFT_TAB)?;
-        wait_bottom_badge(&pty, badge, 5).await?;
+        step_to_mode(&pty, badge).await?;
     }
-    pty.write_str("go ahead\r")?;
-    wait_screen(&pty, "answered without asking", 8).await?;
+    send_and_wait_for_the_end(&pty, "go ahead", "answered without asking").await?;
     for badge in ["Build", "Plan", "Manual"] {
-        pty.write(SHIFT_TAB)?;
-        wait_bottom_badge(&pty, badge, 5).await?;
+        step_to_mode(&pty, badge).await?;
     }
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
@@ -321,20 +326,13 @@ async fn harness_with_only_looser_modes_is_shown_in_its_own_mode() -> anyhow::Re
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[], ROWS)?;
     connect_with_message(&pty).await?;
-    wait_bottom_badge(&pty, "Agent", 5).await?;
+    let screen = wait_for_mode(&pty, "Agent").await?;
     assert!(
-        !pty.screen_text()
-            .lines()
-            .last()
-            .unwrap_or_default()
-            .contains("Manual"),
-        "a stricter mode than the one in force was displayed:\n{}",
-        pty.screen_text()
+        !bottom_row(&screen).contains("Manual"),
+        "a stricter mode than the one in force was displayed:\n{screen}"
     );
-    pty.write(SHIFT_TAB)?;
-    wait_bottom_badge(&pty, "Full Access", 5).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_bottom_badge(&pty, "Agent", 5).await?;
+    step_to_mode(&pty, "Full Access").await?;
+    step_to_mode(&pty, "Agent").await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(

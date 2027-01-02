@@ -1,4 +1,7 @@
 use super::support::*;
+use acpc_e2e::tui_support::HOME;
+
+const CORRECTION_WAS_SHOWN: &str = "correction-was-shown";
 
 pub fn steering_variant_scenario(
     world: &AcpcWorld,
@@ -35,7 +38,10 @@ pub fn steering_variant_scenario(
                     steps: vec![
                         dispatched,
                         Step::WaitSteer { count: Some(1) },
-                        Step::Delay { ms: 1500 },
+                        Step::WaitFile {
+                            path: world.path(CORRECTION_WAS_SHOWN).display().to_string(),
+                            timeout_ms: None,
+                        },
                         text("steer-echo:mid correction"),
                         finish(),
                     ],
@@ -118,6 +124,31 @@ fn assert_steered_prompt_joined_active_turn(events: &[(String, Value)]) {
     );
 }
 
+async fn check_steered_turn_is_shown_once(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write(HOME)?;
+    let screen = wait_until_screen(pty, "the steered turn from its start", |screen| {
+        screen.contains("› slow steer") && screen.contains("steer-echo:mid correction")
+    })
+    .await?;
+    assert_eq!(
+        screen.matches("› mid correction").count(),
+        1,
+        "steered user prompt rendered zero times or duplicated after replay:\n{screen}"
+    );
+    Ok(())
+}
+
+async fn check_steered_turn_after_a_restart(world: &AcpcWorld) -> anyhow::Result<()> {
+    let pty = spawn_tui(world, &["--continue"], 80)?;
+    wait_screen(&pty, "echo(model-alpha): replay filler 10", 15).await?;
+    wait_screen(&pty, COMPOSER, 15).await?;
+    check_steered_turn_is_shown_once(&pty).await?;
+    exit_tui(&pty).await?;
+    let status = pty.wait_exit(10).await?.status;
+    assert!(status.success(), "continued TUI exited with {status:?}");
+    Ok(())
+}
+
 pub async fn run_mid_turn_steering(variant: SteerTransport) -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let marker = world.path("steer-turn-active");
@@ -126,36 +157,22 @@ pub async fn run_mid_turn_steering(variant: SteerTransport) -> anyhow::Result<()
 
     let pty = spawn_tui(&world, &[], 80)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
     pty.write_str("slow steer\r")?;
     wait_for_file(&marker, 5).await?;
     pty.write_str("mid correction\r")?;
-    wait_screen(&pty, "mid correction", 2).await?;
+    wait_screen(&pty, "› mid correction", 2).await?;
+    std::fs::write(world.path(CORRECTION_WAS_SHOWN), "")?;
     wait_screen(&pty, "steer-echo:mid correction", 6).await?;
+    wait_screen(&pty, COMPOSER, 6).await?;
     for index in 0..11 {
         let prompt = format!("replay filler {index}");
-        pty.write_str(&format!("{prompt}\r"))?;
-        wait_screen(&pty, &format!("echo(model-alpha): {prompt}"), 3).await?;
+        send_and_wait_for_the_end(&pty, &prompt, &format!("echo(model-alpha): {prompt}")).await?;
     }
     pty.write_str("/resume\r")?;
     wait_screen(&pty, "Enter open", 5).await?;
-    settle(300).await;
-    pty.write(DOWN)?;
-    settle(200).await;
-    pty.write_str("\r")?;
-    settle(1200).await;
-    pty.write(b"\x1b[H")?;
-    settle(300).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("slow steer") && screen.contains("mid correction"),
-        "native steering turn incomplete after resume replay:\n{screen}"
-    );
-    assert_eq!(
-        screen.matches("› mid correction").count(),
-        1,
-        "steered user prompt rendered zero times or duplicated after replay:\n{screen}"
-    );
+    wait_for_marked_row(&pty, "slow steer").await?;
+    press_and_wait_until_gone(&pty, ENTER, "Enter open").await?;
+    check_steered_turn_is_shown_once(&pty).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(
@@ -169,6 +186,7 @@ pub async fn run_mid_turn_steering(variant: SteerTransport) -> anyhow::Result<()
         "steered reply missing from output"
     );
 
+    check_steered_turn_after_a_restart(&world).await?;
     let events = session_event_rows(&world.data_dir).await?;
     assert_steered_prompt_joined_active_turn(&events);
     world.assert_clean_fixture();

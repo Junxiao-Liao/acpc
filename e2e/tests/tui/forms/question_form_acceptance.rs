@@ -42,10 +42,10 @@ async fn complete_single_question(pty: &PtySessionHandle) -> anyhow::Result<()> 
         !screen.contains("[ ] Q1") && !screen.contains("✓ Submit"),
         "single-question form still shows redundant tabs:\n{screen}"
     );
-    settle(300).await;
-    pty.write_str("\r")?;
+    wait_until_early_answers_count().await;
+    pty.write(ENTER)?;
     wait_screen(pty, "one:alpha", 6).await?;
-    Ok(())
+    wait_screen(pty, COMPOSER, 6).await
 }
 
 async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> anyhow::Result<()> {
@@ -61,6 +61,7 @@ async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> a
         screen.contains("1/2"),
         "multi-question progress missing:\n{screen}"
     );
+    wait_until_early_answers_count().await;
     pty.write_str("n")?;
     pty.write_str("storage note")?;
     wait_screen(pty, "Note: storage note", 5).await?;
@@ -159,14 +160,14 @@ async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
         screen.contains("custom storage"),
         "custom Other missing from review:\n{screen}"
     );
-    settle(300).await;
-    pty.write_str("\r")?;
+    pty.write(ENTER)?;
     wait_screen(
         pty,
         "q:custom storage:storage note:linux,macos:platform note",
         6,
     )
     .await?;
+    wait_screen(pty, COMPOSER, 6).await?;
     assert_custom_answers_summarized(pty);
     Ok(())
 }
@@ -193,13 +194,13 @@ async fn exercise_cancel_confirmation(pty: &PtySessionHandle) -> anyhow::Result<
     wait_screen(pty, "Cancel without answering?", 5).await?;
     pty.write_str("\r")?;
     wait_screen(pty, "Cancelled · ", 4).await?;
-    settle(1000).await;
-    let screen = pty.screen_text();
+    wait_screen(pty, COMPOSER, 4).await?;
+    let screen = type_into_composer(pty, "typed after the form").await?;
     assert!(
         !screen.contains(OPEN_FORM),
         "cancelled form re-opened while resolution was in flight:\n{screen}"
     );
-    Ok(())
+    clear_composer(pty, "typed after the form").await
 }
 
 #[tokio::test]
@@ -262,7 +263,6 @@ async fn question_form_acceptance() -> anyhow::Result<()> {
 
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
 
     complete_single_question(&pty).await?;
     complete_multi_question(&pty).await?;

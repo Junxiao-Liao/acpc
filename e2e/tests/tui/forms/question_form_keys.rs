@@ -55,8 +55,8 @@ async fn finish_session(pty: PtySessionHandle, world: &AcpcWorld) -> anyhow::Res
 }
 
 async fn press(pty: &PtySessionHandle, key: &[u8], expected: &str) -> anyhow::Result<()> {
-    pty.write(key)?;
-    wait_screen(pty, expected, 5).await
+    press_and_wait_for_text(pty, key, expected).await?;
+    Ok(())
 }
 
 fn row_with(pty: &PtySessionHandle, needle: &str) -> usize {
@@ -99,7 +99,7 @@ async fn a_narrow_terminal_shows_the_question_with_its_options_and_true_keys() -
     );
     wait_screen(&pty, "1/4", 5).await?;
     wait_screen(&pty, "▸ 1   SQLite", 5).await?;
-    settle(300).await;
+    wait_until_early_answers_count().await;
 
     press(&pty, DOWN, "▸ 2   PostgreSQL").await?;
     press(&pty, DOWN, "▸ 3   Plain files").await?;
@@ -113,7 +113,8 @@ async fn a_narrow_terminal_shows_the_question_with_its_options_and_true_keys() -
     press(&pty, ENTER, "Enter next · Esc back to options").await?;
     pty.write_str("leveldb")?;
     wait_screen(&pty, "Other: leveldb", 5).await?;
-    press(&pty, ESC, "4 ✓ Other: leveldb").await?;
+    press(&pty, ESC, "Enter write · ←→/Tab questions · Esc cancel").await?;
+    wait_screen(&pty, "4 ✓ Other: leveldb", 5).await?;
     press(&pty, UP, "▸ 3   Plain files").await?;
     press(&pty, UP, "▸ 2   PostgreSQL").await?;
     wait_screen(&pty, "Enter choose · ←→/Tab questions · Esc cancel", 5).await?;
@@ -165,10 +166,11 @@ async fn a_missing_answer_leads_back_to_its_question() -> anyhow::Result<()> {
     );
     let pty = ask(&world, NARROW).await?;
     wait_screen(&pty, "Enter choose", 10).await?;
-    settle(300).await;
+    wait_until_early_answers_count().await;
     press(&pty, b"3", "Name of the store?").await?;
     press(&pty, SHIFT_TAB, "3 ✓ Plain files").await?;
-    press(&pty, SHIFT_TAB, "Which storage engine").await?;
+    wait_screen(&pty, "Which storage engine", 5).await?;
+    pty.write(SHIFT_TAB)?;
     for expected in [
         "Name of the",
         "Compress old",
@@ -226,9 +228,8 @@ async fn a_form_waits_while_a_message_is_being_written() -> anyhow::Result<()> {
     assert!(!pty.screen_text().contains("Keep the old sessions?"));
 
     press(&pty, TOGGLE_FORM, "Keep the old sessions?").await?;
-    settle(300).await;
     click_right_of(&pty, "2   delete")?;
-    settle(300).await;
+    press(&pty, DOWN, "▸ 2   delete").await?;
     assert_screen(&pty, "Keep the old sessions?");
     click_text(&pty, "2   delete")?;
     wait_screen(&pty, "form answered", 8).await?;
@@ -261,7 +262,7 @@ async fn a_key_that_is_held_down_never_submits_a_form() -> anyhow::Result<()> {
     seed_one_question(&world);
     let pty = ask(&world, NARROW).await?;
     hold_key_until_seen_repeatedly(&pty, ENTER, "Keep the old sessions?").await?;
-    settle(300).await;
+    wait_until_early_answers_count().await;
     press(&pty, DOWN, "▸ 2   keep").await?;
     pty.write(ENTER)?;
     finish_session(pty, &world).await
@@ -273,11 +274,11 @@ async fn a_number_marks_an_answer_and_enter_sends_it() -> anyhow::Result<()> {
     seed_one_question(&world);
     let pty = ask(&world, NARROW).await?;
     wait_screen(&pty, "Keep the old sessions?", 10).await?;
-    settle(300).await;
+    wait_until_early_answers_count().await;
     press(&pty, b"1", "▸ 1 ✓ delete").await?;
     press(&pty, b"2", "▸ 2 ✓ keep").await?;
-    settle(400).await;
-    assert!(pty.screen_text().contains("▸ 2 ✓ keep"));
+    press(&pty, b"1", "▸ 1 ✓ delete").await?;
+    press(&pty, b"2", "▸ 2 ✓ keep").await?;
     pty.write(ENTER)?;
     finish_session(pty, &world).await
 }
@@ -302,7 +303,7 @@ async fn typing_on_the_row_of_the_own_answer_writes_it() -> anyhow::Result<()> {
     );
     let pty = ask(&world, NARROW).await?;
     wait_screen(&pty, "Which database?", 10).await?;
-    settle(300).await;
+    wait_until_early_answers_count().await;
     press(&pty, DOWN, "▸ 2   postgres").await?;
     press(&pty, DOWN, "▸ 3   Other: ").await?;
     pty.write_str("2nd node")?;
@@ -328,7 +329,7 @@ async fn a_form_without_fields_is_accepted_or_declined() -> anyhow::Result<()> {
     let pty = ask(&world, NARROW).await?;
     wait_screen(&pty, "Start the migration now?", 10).await?;
     wait_screen(&pty, "Enter submit · Ctrl+D decline · Esc cancel", 5).await?;
-    settle(300).await;
+    wait_until_early_answers_count().await;
     pty.write(ENTER)?;
     finish_session(pty, &world).await
 }

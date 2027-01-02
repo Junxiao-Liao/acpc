@@ -1,3 +1,4 @@
+use super::approval_modes::{bottom_row, step_to_mode};
 use super::support::*;
 
 fn seed_ux_scenario(world: &AcpcWorld) -> anyhow::Result<()> {
@@ -55,43 +56,22 @@ fn seed_ux_scenario(world: &AcpcWorld) -> anyhow::Result<()> {
 }
 
 async fn complete_file_path_and_slash_command(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    pty.write_str("@READ")?;
-    wait_screen(pty, "README.md", 4).await?;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains(" Files "),
-        "file completion popup missing:\n{screen}"
-    );
+    type_into_composer(pty, "@READ").await?;
+    wait_until_screen(pty, "the list of files with README.md", |screen| {
+        screen.contains(" Files ") && screen.contains("README.md")
+    })
+    .await?;
     pty.write(DOWN)?;
-    settle(100).await;
     pty.write(TAB)?;
-    settle(300).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("@README.md"),
-        "accept did not insert the completed path:\n{screen}"
-    );
-    for _ in 0..11 {
-        pty.write(b"\x7f")?;
-        settle(20).await;
-    }
-    settle(200).await;
+    wait_for_composer_text(pty, "@README.md").await?;
+    clear_composer(pty, "@README.md ").await?;
 
     pty.write_str("/th")?;
     wait_screen(pty, "Change the colors", 5).await?;
     pty.write(TAB)?;
-    settle(300).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("/theme"),
-        "Tab did not complete the slash command:\n{screen}"
-    );
-    for _ in 0..8 {
-        pty.write(b"\x7f")?;
-        settle(30).await;
-    }
-
-    Ok(())
+    wait_for_composer_text(pty, "/theme").await?;
+    clear_composer(pty, "/theme ").await?;
+    wait_screen(pty, COMPOSER, 5).await
 }
 
 async fn answer_questions_with_note(pty: &PtySessionHandle) -> anyhow::Result<()> {
@@ -102,20 +82,15 @@ async fn answer_questions_with_note(pty: &PtySessionHandle) -> anyhow::Result<()
         screen.contains("SQLite") && screen.contains("Embedded file database"),
         "question options or descriptions missing:\n{screen}"
     );
-    settle(300).await;
-    pty.write_str("n")?;
-    settle(80).await;
-    pty.write_str("fast path\r")?;
-    settle(100).await;
-    pty.write_str("2")?;
-    wait_screen(pty, "Target platforms?", 5).await?;
-    pty.write_str("1")?;
-    settle(80).await;
-    pty.write_str("2")?;
-    settle(80).await;
-    pty.write(TAB)?;
-    wait_screen(pty, "Review answers", 5).await?;
-    pty.write_str("\r")?;
+    wait_until_early_answers_count().await;
+    press_and_wait_until_gone(pty, b"n", "Enter choose").await?;
+    press_and_wait_for_text(pty, b"fast path", "Note: fast path").await?;
+    press_and_wait_for_text(pty, ENTER, "Enter choose").await?;
+    press_and_wait_for_text(pty, b"2", "Target platforms?").await?;
+    press_and_wait_for_text(pty, b"1", "1 [✓]").await?;
+    press_and_wait_for_text(pty, b"2", "2 [✓]").await?;
+    press_and_wait_for_text(pty, TAB, "Review answers").await?;
+    pty.write(ENTER)?;
     wait_screen(pty, "q:postgres:fast path:linux,macos", 6).await?;
     Ok(())
 }
@@ -127,34 +102,23 @@ async fn interactive_ux_upgrades() -> anyhow::Result<()> {
 
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
-    pty.write_str("alpha beta")?;
-    settle(80).await;
+    type_into_composer(&pty, "alpha beta").await?;
     pty.write(b"\x1b[1;5D")?;
-    settle(80).await;
-    pty.write_str("mid \r")?;
-    wait_screen(&pty, "echo(model-alpha): alpha mid beta", 6).await?;
-    let screen = pty.screen_text();
+    pty.write_str("mid ")?;
+    wait_for_composer_text(&pty, "alpha mid beta").await?;
+    let screen = send_and_wait_for_the_end(&pty, "", "echo(model-alpha): alpha mid beta").await?;
     assert!(
         screen.contains("main/model-alpha"),
         "harness/model attribution missing:\n{screen}"
     );
 
-    pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "Allow Edits", 5).await?;
-    pty.write(SHIFT_TAB)?;
-    wait_screen(&pty, "Bypass", 5).await?;
+    step_to_mode(&pty, "Allow Edits").await?;
+    let screen = step_to_mode(&pty, "Bypass").await?;
     assert!(
-        !pty.screen_text()
-            .lines()
-            .last()
-            .unwrap_or_default()
-            .contains("Auto"),
-        "unsupported native auto mode was offered:\n{}",
-        pty.screen_text()
+        !bottom_row(&screen).contains("Auto"),
+        "unsupported native auto mode was offered:\n{screen}"
     );
-    pty.write_str("approval keep\r")?;
-    wait_screen(&pty, "approval done", 6).await?;
+    send_and_wait_for_the_end(&pty, "approval keep", "approval done").await?;
 
     complete_file_path_and_slash_command(&pty).await?;
     let pasted = (0..30)
@@ -162,14 +126,8 @@ async fn interactive_ux_upgrades() -> anyhow::Result<()> {
         .collect::<Vec<_>>()
         .join("\n");
     pty.write_str(&format!("\x1b[200~{pasted}\x1b[201~"))?;
-    settle(500).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("[Pasted 30 lines]"),
-        "large paste did not collapse into a chip:\n{screen}"
-    );
-    pty.write_str(" chip probe\r")?;
-    wait_screen(&pty, "line 5", 5).await?;
+    wait_screen(&pty, "[Pasted 30 lines]", 5).await?;
+    send_and_wait_for_the_end(&pty, " chip probe", "line 5").await?;
 
     answer_questions_with_note(&pty).await?;
     exit_tui(&pty).await?;

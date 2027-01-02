@@ -29,11 +29,16 @@ async fn mid_turn_idle_requeue() -> anyhow::Result<()> {
 
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
     pty.write_str("slow steer\r")?;
     wait_for_file(&marker, 5).await?;
     pty.write_str("first idle\r")?;
-    settle(150).await;
+    let steered_texts = world.path("steer-idle-texts");
+    wait_until("the first steered text at the harness", async || {
+        let texts = std::fs::read_to_string(&steered_texts)?;
+        anyhow::ensure!(texts.lines().any(|line| line == "first idle"), "{texts:?}");
+        Ok(())
+    })
+    .await?;
     pty.write_str("second idle\r")?;
     wait_screen(&pty, "steer-echo:missing", 5).await?;
     wait_screen(&pty, "echo(model-alpha): first idle", 5).await?;

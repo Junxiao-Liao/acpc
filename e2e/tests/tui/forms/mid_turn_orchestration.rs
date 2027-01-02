@@ -4,6 +4,7 @@ use super::support::*;
 async fn mid_turn_orchestration() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let marker = world.path("orch-steer-turn-active");
+    let correction_was_shown = world.path("correction-was-shown");
     let mut lead = base_scenario(&world);
     lead.capabilities.mid_turn_steer = true;
     lead.capabilities.system_prompt = true;
@@ -21,7 +22,10 @@ async fn mid_turn_orchestration() -> anyhow::Result<()> {
                 content: "dispatched".into(),
             },
             Step::WaitSteer { count: Some(1) },
-            Step::Delay { ms: 1500 },
+            Step::WaitFile {
+                path: correction_was_shown.display().to_string(),
+                timeout_ms: None,
+            },
             text("steer-echo:mid correction"),
             finish(),
         ],
@@ -42,11 +46,11 @@ async fn mid_turn_orchestration() -> anyhow::Result<()> {
         ROWS,
     )?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
     pty.write_str("slow steer\r")?;
     wait_for_file(&marker, 5).await?;
     pty.write_str("mid correction\r")?;
-    wait_screen(&pty, "mid correction", 2).await?;
+    wait_screen(&pty, "› mid correction", 2).await?;
+    std::fs::write(&correction_was_shown, "")?;
     wait_screen(&pty, "steer-echo:mid correction", 6).await?;
     wait_screen(&pty, COMPOSER, 4).await?;
     exit_tui(&pty).await?;

@@ -4,6 +4,7 @@ use super::support::*;
 async fn mid_turn_cancel_fallback() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let marker = world.path("cancel-turn-active");
+    let cancelling_was_shown = world.path("cancelling-was-shown");
     let mut scenario = base_scenario(&world);
     scenario.prompts = vec![
         PromptScript {
@@ -15,7 +16,10 @@ async fn mid_turn_cancel_fallback() -> anyhow::Result<()> {
                     content: "dispatched".into(),
                 },
                 Step::WaitCancel,
-                Step::Delay { ms: 700 },
+                Step::WaitFile {
+                    path: cancelling_was_shown.display().to_string(),
+                    timeout_ms: None,
+                },
                 Step::Finish {
                     stop_reason: Some("cancelled".into()),
                 },
@@ -28,11 +32,11 @@ async fn mid_turn_cancel_fallback() -> anyhow::Result<()> {
 
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
-    settle(800).await;
     pty.write_str("slow cancel\r")?;
     wait_for_file(&marker, 5).await?;
     pty.write_str("follow up\r")?;
     wait_screen(&pty, "cancelling", 2).await?;
+    std::fs::write(&cancelling_was_shown, "")?;
     wait_screen(&pty, "echo(model-alpha): follow up", 5).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
