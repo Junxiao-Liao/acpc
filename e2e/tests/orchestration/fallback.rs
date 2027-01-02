@@ -16,6 +16,7 @@ fn capture_prompt(marker: &str, kind: &str) -> Vec<Step> {
         Step::ExpectPromptContains {
             text: marker.into(),
         },
+        Step::GoOnWhenEveryAgentReported,
         Step::ExtractPrompt(ExtractPromptStep {
             pointer: "/".into(),
             save_as: "payload".into(),

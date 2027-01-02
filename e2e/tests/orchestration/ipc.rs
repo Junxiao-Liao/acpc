@@ -5,7 +5,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, prompt_file,
-    read_jsonl, simple_join_worker, wait_until_workers_reported,
+    read_jsonl, simple_join_worker, wait_until_workers_answered,
 };
 use serde_json::{Value, json};
 
@@ -80,7 +80,7 @@ fn ipc_lead_steps(gate: &std::path::Path) -> Vec<Step> {
             content: "release".into(),
         },
     ];
-    steps.extend(wait_until_workers_reported(gate, &["alpha task"]));
+    steps.extend(wait_until_workers_answered(gate, &["alpha task"]));
     steps.extend([
         Step::Text {
             text: "Delegation started.\n".into(),
@@ -95,6 +95,7 @@ fn ipc_join_prompt() -> PromptScript {
         expect_text: None,
         ack: None,
         steps: vec![
+            Step::GoOnWhenEveryAgentReported,
             Step::ExtractPrompt(ExtractPromptStep {
                 pointer: "/".into(),
                 save_as: "join_payload".into(),

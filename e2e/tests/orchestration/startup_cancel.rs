@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use acpc_e2e::waiting::LONGEST_WAIT;
+
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
 };
@@ -67,6 +69,7 @@ fn cancel_lead_prompts(
             expect_text: None,
             ack: None,
             steps: vec![
+                Step::GoOnWhenEveryAgentReported,
                 Step::ExtractPrompt(ExtractPromptStep {
                     pointer: "/".into(),
                     save_as: "join".into(),
@@ -119,7 +122,7 @@ async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::
         &["--worker", "worker", "--allow-automated-workers"],
     );
     let gate = async {
-        let (mut stream, _) = timeout(Duration::from_secs(8), listener.accept())
+        let (mut stream, _) = timeout(LONGEST_WAIT, listener.accept())
             .await
             .context("worker did not reach session/new")??;
         assert!(
@@ -128,7 +131,7 @@ async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::
                 .any(|row| row["kind"] == "session_new")
         );
         std::fs::write(&arrived, [])?;
-        timeout(Duration::from_secs(4), async {
+        timeout(LONGEST_WAIT, async {
             while !requested.exists() {
                 sleep(Duration::from_millis(10)).await;
             }

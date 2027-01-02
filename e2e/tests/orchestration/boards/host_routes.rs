@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::Duration;
 
 use acpc_e2e::acpc_world::AcpcWorld;
@@ -28,7 +29,7 @@ async fn wait_event(
     session: &str,
     wanted: impl Fn(&Value) -> bool,
 ) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + LONGEST_WAIT;
     loop {
         let page = client.events(session, Some(0)).await?;
         let events = page.body.as_array().context("event list")?;

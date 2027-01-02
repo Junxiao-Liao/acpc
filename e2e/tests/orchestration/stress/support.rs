@@ -12,6 +12,7 @@ pub use acpc_e2e::{
     interactive::wait_for_file,
     process::{CliSession, wait_for_pid_exit},
     process_alive,
+    waiting::at_least_the_longest_wait,
 };
 pub use acpc_protocol::orchestration::{
     AssignmentOutcomeStatus, DelegateOutput, SubagentOutcome, SubagentReview,
@@ -106,7 +107,7 @@ pub fn live_environ_pids(needle: &str) -> Vec<u32> {
         .collect()
 }
 pub async fn wait_no_environ_pids(needle: &str, timeout_secs: u64) -> Vec<u32> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    let deadline = std::time::Instant::now() + at_least_the_longest_wait(timeout_secs);
     loop {
         let pids = live_environ_pids(needle);
         if pids.is_empty() || std::time::Instant::now() >= deadline {

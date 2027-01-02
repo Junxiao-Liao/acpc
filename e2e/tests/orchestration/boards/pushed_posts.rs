@@ -4,8 +4,7 @@ use anyhow::Context;
 use serde_json::{Value, json};
 
 use super::*;
-
-const TIME_TO_FINISH_MS: u64 = if cfg!(windows) { 3_000 } else { 1_000 };
+use acpc_e2e::orchestration_support::wait_until_agent_is;
 
 fn both_members() -> Vec<Step> {
     vec![
@@ -44,9 +43,7 @@ fn sharing_workers(world: &AcpcWorld) -> Scripts {
         refused("delegate", json!({"tasks":[{"task":"more"}]}), "delegates"),
         mark(&posted),
         wait(&beta_done),
-        Step::Delay {
-            ms: TIME_TO_FINISH_MS,
-        },
+        wait_until_agent_is(world, "beta", "state.state", "idle"),
         call("post", json!({"text":"too late","to":["beta"]}), "late"),
         text("alpha is done"),
         finish(),
@@ -190,9 +187,7 @@ async fn a_pushed_post_arrives_during_the_turn_when_the_harness_accepts_it() -> 
     let beta = script(vec![
         mark(&beta_started),
         Step::WaitSteer { count: Some(1) },
-        Step::Delay {
-            ms: TIME_TO_FINISH_MS,
-        },
+        wait_until_received(&world, "beta"),
         text("beta is done"),
         finish(),
     ]);

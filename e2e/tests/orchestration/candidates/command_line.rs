@@ -4,7 +4,7 @@ use acpc_e2e::acpc_world::{AcpcWorld, Completed};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{FakeVersion, Step, finish, text};
 use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_capability_scenario, wait_until_workers_reported,
+    assert_logs_clean, orchestration_capability_scenario, wait_until_workers_answered,
 };
 use futures_util::future::join_all;
 use serde_json::json;
@@ -196,7 +196,7 @@ fn lead_steps(gate: &Path) -> Vec<Step> {
             content: "release".into(),
         },
     ];
-    steps.extend(wait_until_workers_reported(gate, &["beta task"]));
+    steps.extend(wait_until_workers_answered(gate, &["beta task"]));
     steps.extend([text("waiting"), finish()]);
     steps
 }

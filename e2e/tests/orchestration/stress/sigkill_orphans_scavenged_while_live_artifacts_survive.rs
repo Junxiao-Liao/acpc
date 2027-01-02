@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 pub fn artifact_entries(tmp_dir: &Path, prefix: &str) -> Vec<String> {
     let mut matching: Vec<String> = tmp_leftovers(tmp_dir)
@@ -15,7 +16,7 @@ pub fn pid_tag(tmp_dir: &Path, name: &str) -> Option<u32> {
 }
 
 pub async fn wait_for_artifacts(tmp_dir: &Path) -> anyhow::Result<(Vec<String>, Vec<String>)> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let deadline = std::time::Instant::now() + LONGEST_WAIT;
     loop {
         let shims = artifact_entries(tmp_dir, "acpc-worker-bin-");
         let sockets = artifact_entries(tmp_dir, "acpc-subagent-");

@@ -3,7 +3,7 @@ use std::path::Path;
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{FakeVersion, McpCallStep, Step, VarExtraction, finish};
 use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths, wait_until_workers_reported,
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths, wait_until_workers_answered,
 };
 use acpc_e2e::process::wait_for_path;
 use serde_json::{Value, json};
@@ -18,7 +18,7 @@ fn release(gate: &Path, tasks: &[&str]) -> Vec<Step> {
         path: gate.display().to_string(),
         content: "release".into(),
     }];
-    steps.extend(wait_until_workers_reported(gate, tasks));
+    steps.extend(wait_until_workers_answered(gate, tasks));
     steps.push(finish());
     steps
 }
@@ -159,7 +159,6 @@ async fn a_limit_of_one_runs_agents_strictly_one_after_the_other() -> anyhow::Re
                 ]}),
                 "batch",
             ),
-            Step::Delay { ms: 2_500 },
             finish(),
         ]),
         join_and_finish(),
@@ -300,7 +299,6 @@ async fn a_limit_saved_by_another_process_lets_a_queued_agent_start() -> anyhow:
             .await;
         assert!(raised.success(), "{}", raised.stderr);
         wait_for_path(&world.path("beta-here"), 10).await?;
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         std::fs::write(world.path("both"), "here")?;
         anyhow::Ok(())
     };

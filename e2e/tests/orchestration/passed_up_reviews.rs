@@ -8,6 +8,7 @@ use acpc_e2e::orchestration_support::{
     assert_logs_clean, offer_native_auto_mode, orchestration_scenario, read_jsonl,
 };
 use acpc_e2e::process::wait_for_path;
+use acpc_e2e::waiting::wait_until;
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
@@ -71,13 +72,12 @@ fn state_of_asking_agent(records: &Path, kind: &str) -> Value {
 }
 
 async fn wait_for_record(records: &Path, kind: &str) -> anyhow::Result<()> {
-    for _ in 0..400 {
-        if read_jsonl(records).iter().any(|row| row["kind"] == kind) {
-            return Ok(());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    anyhow::bail!("{kind} was never recorded")
+    wait_until(&format!("the record {kind}"), async || {
+        let rows = read_jsonl(records);
+        anyhow::ensure!(rows.iter().any(|row| row["kind"] == kind), "{rows:#?}");
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]

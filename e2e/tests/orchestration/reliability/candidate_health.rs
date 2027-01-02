@@ -109,7 +109,7 @@ fn text_of(row: &Value) -> String {
 async fn rate_limited_candidate_is_passed_over_until_its_limit_ends() -> anyhow::Result<()> {
     let (world, rows) = Box::pin(run(
         offered_workers(),
-        refusing(rate_limit(8_000)),
+        refusing(rate_limit(20_000)),
         vec![
             first_delegation(Some(SMALL)),
             after_update(vec![
@@ -117,7 +117,7 @@ async fn rate_limited_candidate_is_passed_over_until_its_limit_ends() -> anyhow:
                 delegate(json!({"tasks":[task("second", Some(SMALL))]}), "second"),
             ]),
             after_update(vec![
-                Step::Delay { ms: 8_500 },
+                Step::Delay { ms: 20_500 },
                 delegate(json!({"tasks":[task("third", Some(SMALL))]}), "third"),
             ]),
             join_and_finish(),

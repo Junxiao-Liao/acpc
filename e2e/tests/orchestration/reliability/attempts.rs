@@ -5,7 +5,7 @@ use acpc_e2e::fake_acp_spec::{
     text,
 };
 use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths, wait_until_agent_is,
 };
 use serde_json::{Value, json};
 
@@ -62,7 +62,7 @@ impl Run {
 
 async fn run(
     seats: &[&str],
-    after_delegation: Vec<Step>,
+    after_delegation: impl Fn(&AcpcWorld) -> Vec<Step>,
     configure: impl Fn(&str, &mut Scenario),
 ) -> anyhow::Result<Run> {
     let world = AcpcWorld::new();
@@ -78,7 +78,7 @@ async fn run(
             "first",
         )];
     }
-    first.extend(after_delegation);
+    first.extend(after_delegation(&world));
     first.push(finish());
     lead.prompts = vec![script(first), join_and_finish()];
     world.seed_fake_harness_as("lead", &lead, true);
@@ -139,11 +139,15 @@ fn working_then(steps: Vec<Step>) -> PromptScript {
 
 #[tokio::test]
 async fn work_moves_to_another_candidate_when_a_long_limit_begins() -> anyhow::Result<()> {
-    let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
-        if seat == "first" {
-            worker.prompts = vec![working_then(vec![limit(4_425_000)])];
-        }
-    }))
+    let run = Box::pin(run(
+        &["first", "second"],
+        |_| Vec::new(),
+        |seat, worker| {
+            if seat == "first" {
+                worker.prompts = vec![working_then(vec![limit(4_425_000)])];
+            }
+        },
+    ))
     .await?;
     assert_eq!(run.outcomes.len(), 1, "{:?}", run.outcomes);
     let outcome = &run.outcomes[0];
@@ -187,11 +191,15 @@ async fn work_moves_to_another_candidate_when_a_long_limit_begins() -> anyhow::R
 #[tokio::test]
 async fn the_last_characters_before_a_failure_reach_the_next_candidate() -> anyhow::Result<()> {
     let last_words = "the lexer is fine, now src/";
-    let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
-        if seat == "first" {
-            worker.prompts = vec![script(vec![text(last_words), limit(4_425_000)])];
-        }
-    }))
+    let run = Box::pin(run(
+        &["first", "second"],
+        |_| Vec::new(),
+        |seat, worker| {
+            if seat == "first" {
+                worker.prompts = vec![script(vec![text(last_words), limit(4_425_000)])];
+            }
+        },
+    ))
     .await?;
     let told = run.told("second");
     assert!(told.contains(last_words), "{told}");
@@ -202,17 +210,21 @@ async fn the_last_characters_before_a_failure_reach_the_next_candidate() -> anyh
 #[tokio::test]
 async fn a_task_that_no_work_was_done_for_moves_with_its_own_words() -> anyhow::Result<()> {
     for refusal in ["prompt", "session"] {
-        let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
-            if seat == "first" && refusal == "prompt" {
-                worker.prompts = vec![script(vec![limit(4_425_000)])];
-            } else if seat == "first" {
-                worker.session_new_error = Some(RpcErrorSpec {
-                    code: -32603,
-                    message: "Internal error".into(),
-                    data: None,
-                });
-            }
-        }))
+        let run = Box::pin(run(
+            &["first", "second"],
+            |_| Vec::new(),
+            |seat, worker| {
+                if seat == "first" && refusal == "prompt" {
+                    worker.prompts = vec![script(vec![limit(4_425_000)])];
+                } else if seat == "first" {
+                    worker.session_new_error = Some(RpcErrorSpec {
+                        code: -32603,
+                        message: "Internal error".into(),
+                        data: None,
+                    });
+                }
+            },
+        ))
         .await?;
         assert_eq!(run.outcomes[0]["status"], "done", "{:?}", run.outcomes);
         assert_eq!(
@@ -231,18 +243,22 @@ async fn a_task_that_no_work_was_done_for_moves_with_its_own_words() -> anyhow::
 
 #[tokio::test]
 async fn a_worker_waits_for_a_limit_that_is_shorter_than_its_work() -> anyhow::Result<()> {
-    let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
-        if seat == "first" {
-            worker.prompts = vec![working_then(vec![Step::Delay { ms: 2_500 }, limit(1_500)])];
-            worker.prompts_by_task = [(
-                "Resume the interrupted assignment using the recovered context.\n\n\
+    let run = Box::pin(run(
+        &["first", "second"],
+        |_| Vec::new(),
+        |seat, worker| {
+            if seat == "first" {
+                worker.prompts = vec![working_then(vec![Step::Delay { ms: 2_500 }, limit(1_500)])];
+                worker.prompts_by_task = [(
+                    "Resume the interrupted assignment using the recovered context.\n\n\
                  Continue from current workspace state; keep completed work."
-                    .to_owned(),
-                vec![script(vec![text("the parser is fine"), finish()])],
-            )]
-            .into();
-        }
-    }))
+                        .to_owned(),
+                    vec![script(vec![text("the parser is fine"), finish()])],
+                )]
+                .into();
+            }
+        },
+    ))
     .await?;
     let outcome = &run.outcomes[0];
     assert_eq!(outcome["status"], "done", "{outcome}");
@@ -267,9 +283,13 @@ async fn a_worker_waits_for_a_limit_that_is_shorter_than_its_work() -> anyhow::R
 
 #[tokio::test]
 async fn limits_of_all_candidates_end_in_one_report() -> anyhow::Result<()> {
-    let run = Box::pin(run(&["first", "second"], Vec::new(), |_, worker| {
-        worker.prompts = vec![script(vec![limit(1_200)])];
-    }))
+    let run = Box::pin(run(
+        &["first", "second"],
+        |_| Vec::new(),
+        |_, worker| {
+            worker.prompts = vec![script(vec![limit(1_200)])];
+        },
+    ))
     .await?;
     assert_eq!(run.outcomes.len(), 1, "{:?}", run.outcomes);
     let outcome = &run.outcomes[0];
@@ -299,17 +319,19 @@ async fn limits_of_all_candidates_end_in_one_report() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_message_sent_while_a_worker_waits_arrives_with_the_next_attempt() -> anyhow::Result<()> {
     let message = "also check the comments";
-    let after = vec![
-        Step::Delay { ms: 1_500 },
-        Step::McpCall(McpCallStep {
-            tool: "message_subagent".into(),
-            arguments: json!({"handle": "helper", "message": message}),
-            record_as: Some("sent".into()),
-            ..McpCallStep::default()
-        }),
-    ];
+    let after = |world: &AcpcWorld| {
+        vec![
+            wait_until_agent_is(world, "helper", "state.reason", "limit_reached"),
+            Step::McpCall(McpCallStep {
+                tool: "message_subagent".into(),
+                arguments: json!({"handle": "helper", "message": message}),
+                record_as: Some("sent".into()),
+                ..McpCallStep::default()
+            }),
+        ]
+    };
     let run = Box::pin(run(&["first"], after, |_, worker| {
-        worker.prompts = vec![script(vec![limit(4_000)])];
+        worker.prompts = vec![script(vec![limit(10_000)])];
     }))
     .await?;
     let prompts = run.prompts_of("first");
@@ -321,10 +343,14 @@ async fn a_message_sent_while_a_worker_waits_arrives_with_the_next_attempt() -> 
 #[tokio::test]
 async fn an_agent_that_only_says_it_is_at_its_limit_is_not_asked_without_end() -> anyhow::Result<()>
 {
-    let run = Box::pin(run(&["first"], Vec::new(), |_, worker| {
-        let refused = script(vec![text("You have reached your limit."), limit(300)]);
-        worker.prompts = vec![refused; 12];
-    }))
+    let run = Box::pin(run(
+        &["first"],
+        |_| Vec::new(),
+        |_, worker| {
+            let refused = script(vec![text("You have reached your limit."), limit(300)]);
+            worker.prompts = vec![refused; 12];
+        },
+    ))
     .await?;
     let outcome = &run.outcomes[0];
     assert_eq!(outcome["status"], "failed", "{outcome}");
@@ -337,20 +363,27 @@ async fn an_agent_that_only_says_it_is_at_its_limit_is_not_asked_without_end() -
 #[tokio::test]
 async fn a_task_is_cancelled_once_while_it_waits_or_moves() -> anyhow::Result<()> {
     for seats in [&["first"][..], &["first", "second"]] {
-        let after = vec![
-            Step::Delay { ms: 1_500 },
-            Step::McpCall(McpCallStep {
-                tool: "cancel_subagent".into(),
-                arguments: json!({"handle": "helper"}),
-                record_as: Some("cancelled".into()),
-                ..McpCallStep::default()
-            }),
-        ];
+        let waits_or_moves = match seats {
+            [_] => ("state.reason", "limit_reached"),
+            _ => ("harness_id", "second"),
+        };
+        let after = |world: &AcpcWorld| {
+            let (field, value) = waits_or_moves;
+            vec![
+                wait_until_agent_is(world, "helper", field, value),
+                Step::McpCall(McpCallStep {
+                    tool: "cancel_subagent".into(),
+                    arguments: json!({"handle": "helper"}),
+                    record_as: Some("cancelled".into()),
+                    ..McpCallStep::default()
+                }),
+            ]
+        };
         let run = Box::pin(run(seats, after, |seat, worker| {
             if seat == "first" {
                 worker.prompts = vec![script(vec![limit(4_425_000)])];
             } else {
-                worker.open_delay_ms = 6_000;
+                worker.open_delay_ms = 10_000;
             }
         }))
         .await?;

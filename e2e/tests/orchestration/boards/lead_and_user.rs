@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::Duration;
 
 use acpc_core::orchestration::open_lead_connection;
@@ -102,7 +103,7 @@ async fn live_session(
 }
 
 async fn finish_turn(live: &LiveSession) -> anyhow::Result<()> {
-    timeout(Duration::from_secs(30), async {
+    timeout(LONGEST_WAIT, async {
         while !live.is_idle().await {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }

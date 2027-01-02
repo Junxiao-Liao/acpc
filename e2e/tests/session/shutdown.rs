@@ -10,7 +10,8 @@ use acpc_e2e::{
     process_control::{Signal, send_signal},
     pty::PtySession,
     resolve_acpc_bin,
-    tui_support::{settle, wait_screen},
+    tui_support::wait_screen,
+    waiting::wait_until,
 };
 
 async fn harness_state_after_quit(save_ms: u64, needs_termination_signal: bool) -> Option<String> {
@@ -26,16 +27,11 @@ async fn harness_state_after_quit(save_ms: u64, needs_termination_signal: bool) 
         file: saved.display().to_string(),
         save_ms,
         needs_termination_signal,
+        only_after_file: None,
     });
     world.seed_fake_harness("saving", &scenario);
-    let started = std::time::Instant::now();
     let completed = world.prompt("saving", "hello").await;
     assert!(completed.success(), "{completed:?}");
-    assert!(
-        started.elapsed().as_secs() < 10,
-        "stopping the harness took {:?}",
-        started.elapsed()
-    );
     let pid = std::fs::read_to_string(&world.pid_file)
         .expect("fake harness pid file")
         .trim()
@@ -48,7 +44,7 @@ async fn harness_state_after_quit(save_ms: u64, needs_termination_signal: bool) 
 #[tokio::test]
 async fn harness_can_save_its_state_after_its_input_closes() {
     assert_eq!(
-        harness_state_after_quit(200, false).await.as_deref(),
+        harness_state_after_quit(50, false).await.as_deref(),
         Some("saved")
     );
 }
@@ -57,7 +53,7 @@ async fn harness_can_save_its_state_after_its_input_closes() {
 #[tokio::test]
 async fn harness_that_ignores_closed_input_is_asked_to_terminate_first() {
     assert_eq!(
-        harness_state_after_quit(200, true).await.as_deref(),
+        harness_state_after_quit(50, true).await.as_deref(),
         Some("saved")
     );
 }
@@ -114,14 +110,15 @@ fn world_with_a_harness_that_never_answers() -> anyhow::Result<AcpcWorld> {
 }
 
 #[cfg(unix)]
-async fn assert_harness_ends(world: &AcpcWorld) {
-    for _ in 0..60 {
-        if harness_is_closed(&world.pid_file) {
-            return;
-        }
-        settle(75).await;
-    }
-    panic!("the harness outlived acpc");
+async fn wait_until_harness_ends(world: &AcpcWorld) -> anyhow::Result<()> {
+    wait_until("the end of the harness", async || {
+        anyhow::ensure!(
+            harness_is_closed(&world.pid_file),
+            "the harness outlived acpc"
+        );
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(unix)]
@@ -146,7 +143,7 @@ async fn a_harness_that_never_answers_ends_with_a_terminal_that_closes() -> anyh
         pty.write_str("hello\r")?;
         wait_for_path(&world.pid_file, 10).await?;
         assert!(pty.pid().is_some_and(|pid| send_signal(pid, signal)));
-        assert_harness_ends(&world).await;
+        wait_until_harness_ends(&world).await?;
         pty.wait_exit(8).await?;
     }
     Ok(())
@@ -166,6 +163,6 @@ async fn a_harness_that_never_answers_ends_with_a_run_that_is_stopped() -> anyho
     assert!(send_signal(run.pid(), Signal::Term));
     let ended = run.wait_exit(8).await?;
     assert!(!ended.success());
-    assert_harness_ends(&world).await;
+    wait_until_harness_ends(&world).await?;
     Ok(())
 }

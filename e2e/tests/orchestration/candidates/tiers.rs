@@ -2,7 +2,7 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{FakeVersion, finish};
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, simple_join_worker,
-    wait_until_workers_reported,
+    wait_until_workers_answered,
 };
 use serde_json::json;
 
@@ -85,7 +85,7 @@ async fn a_candidate_model_named_default_is_not_the_default_of_the_harness() -> 
         ]}),
         "delegated",
     )];
-    delegation.extend(wait_until_workers_reported(
+    delegation.extend(wait_until_workers_answered(
         &gate,
         &["alpha task", "beta task"],
     ));

@@ -4,11 +4,11 @@ mod lh_catalog;
 mod lh_provider;
 mod resource_sample;
 
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use acpc_e2e::{
@@ -58,7 +58,7 @@ async fn completion(
         return Err(StatusCode::BAD_REQUEST);
     };
     state.1.lock().await.push((*label).into());
-    timeout(Duration::from_secs(15), state.0.wait())
+    timeout(LONGEST_WAIT, state.0.wait())
         .await
         .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?;
     let first = json!({"choices":[{"delta":{"content":format!("released lh {label} reply")},"finish_reason":null}]});
@@ -94,6 +94,7 @@ fn lead_scenario(world: &AcpcWorld) -> Scenario {
             expect_text: None,
             ack: None,
             steps: vec![
+                Step::GoOnWhenEveryAgentReported,
                 Step::ExtractPrompt(ExtractPromptStep {
                     pointer: "/".into(),
                     save_as: "join".into(),

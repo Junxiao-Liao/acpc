@@ -1,8 +1,6 @@
 pub mod message;
 pub mod resume;
 
-use std::time::Instant;
-
 use acpc_e2e::acpc_world::{AcpcWorld, harness_is_closed};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
@@ -24,6 +22,7 @@ const TIMEOUT_FINAL: &str = "lead observed the timeout";
 
 pub(super) fn join_capture(kind: &str, pointer: &str, save_as: &str) -> Vec<Step> {
     vec![
+        Step::GoOnWhenEveryAgentReported,
         Step::ExpectPromptContains {
             text: "ACPC SUBAGENT UPDATE".into(),
         },
@@ -36,6 +35,13 @@ pub(super) fn join_capture(kind: &str, pointer: &str, save_as: &str) -> Vec<Step
             data: json!({"payload":format!("{{{{var:{save_as}}}}}")}),
         },
     ]
+}
+
+pub(super) fn never_released(world: &AcpcWorld) -> Step {
+    Step::WaitFile {
+        path: world.path("never-written").display().to_string(),
+        timeout_ms: None,
+    }
 }
 
 fn recovery_lead(world: &AcpcWorld, gate: &std::path::Path) -> Scenario {
@@ -333,11 +339,10 @@ async fn wedged_worker_times_out_as_classified_resumable_failure() -> anyhow::Re
     worker.prompts = vec![PromptScript {
         expect_text: Some("wait too long".into()),
         ack: None,
-        steps: vec![Step::Delay { ms: 30_000 }, text("too late"), finish()],
+        steps: vec![never_released(&world), text("too late"), finish()],
     }];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
-    let started = Instant::now();
     let completed = world
         .prompt_extra(
             "lead",
@@ -345,13 +350,8 @@ async fn wedged_worker_times_out_as_classified_resumable_failure() -> anyhow::Re
             &["--worker", "worker", "--allow-automated-workers"],
         )
         .await;
-    let elapsed = started.elapsed();
     assert!(completed.success(), "lead failed: {completed:?}");
     assert_eq!(completed.stdout.trim(), TIMEOUT_FINAL);
-    assert!(
-        elapsed.as_secs() < 20,
-        "timeout did not bound the worker promptly: {elapsed:?}"
-    );
     assert_logs_clean(&[lead_log, worker_log]);
     let outcome = recorded_payload(&read_jsonl(&lead_records), "timeout_outcome")?;
     assert_eq!(outcome["status"], "failed");

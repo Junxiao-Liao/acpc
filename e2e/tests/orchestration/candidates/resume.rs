@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Instant;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
@@ -6,7 +7,7 @@ use acpc_e2e::fake_acp_spec::{
     Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths, wait_until_agent_is,
 };
 use serde_json::{Value, json};
 
@@ -111,7 +112,7 @@ fn middle_that_crashes_after_its_workers_reported(world: &AcpcWorld, done: &str)
                 path: format!("{done}-hard work"),
                 timeout_ms: Some(10_000),
             },
-            Step::Delay { ms: 500 },
+            wait_until_agent_is(world, "helper", "state.state", "idle"),
             Step::Exit { code: 9 },
         ])],
     )]
@@ -153,7 +154,7 @@ async fn a_resumed_middle_agent_learns_who_did_the_work_and_how_long_it_took() -
     seed_offered_workers(
         &world,
         &script(vec![
-            Step::Delay { ms: 1_500 },
+            Step::Delay { ms: 3_000 },
             text("the work is done"),
             Step::WriteFile {
                 path: format!("{done}-{{{{task}}}}"),
@@ -169,7 +170,9 @@ async fn a_resumed_middle_agent_learns_who_did_the_work_and_how_long_it_took() -
     )
     .await?;
     save_limits(&world, vec![limit("worker", None, 1)]).await?;
+    let started = Instant::now();
     let completed = run_lead(&world).await;
+    let whole_time = started.elapsed().as_millis();
     assert!(completed.success(), "{}", completed.stderr);
     assert_logs_clean(&[lead_log]);
     let rows = read_jsonl(&role_paths(&world, "middle").1);
@@ -186,9 +189,9 @@ async fn a_resumed_middle_agent_learns_who_did_the_work_and_how_long_it_took() -
         outcome["elapsed_ms"].as_u64().unwrap_or_default()
     };
     let (first, queued) = (working_time("first"), working_time("helper"));
-    assert!(first >= 1_500 && queued >= 1_500, "{outcomes:?}");
+    assert!(first >= 3_000 && queued >= 3_000, "{outcomes:?}");
     assert!(
-        queued < first + 1_500,
+        u128::from(first + queued) <= whole_time,
         "the time in the queue counts as working time: {outcomes:?}"
     );
     Ok(())

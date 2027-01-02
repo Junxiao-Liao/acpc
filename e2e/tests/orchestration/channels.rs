@@ -7,7 +7,7 @@ use acpc_e2e::fake_acp_spec::{
 use acpc_e2e::orchestration_support::surface::{assert_mcp_surface, surface_request};
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
-    simple_join_worker, wait_until_workers_reported,
+    simple_join_worker, wait_until_workers_answered,
 };
 use serde_json::{Value, json};
 
@@ -39,7 +39,7 @@ fn delegate_batch_steps(gate: &Path) -> Vec<Step> {
             content: "release".into(),
         },
     ];
-    steps.extend(wait_until_workers_reported(gate, &["alpha task"]));
+    steps.extend(wait_until_workers_answered(gate, &["alpha task"]));
     steps.push(finish());
     steps
 }
@@ -49,6 +49,7 @@ fn join_prompt() -> PromptScript {
         expect_text: None,
         ack: None,
         steps: vec![
+            Step::GoOnWhenEveryAgentReported,
             Step::ExtractPrompt(ExtractPromptStep {
                 pointer: "/".into(),
                 save_as: "join_payload".into(),

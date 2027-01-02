@@ -111,6 +111,7 @@ async fn a_denied_tool_is_refused_even_when_the_user_allowed_it() {
 
 fn resume_after_failure() -> PromptScript {
     script(vec![
+        Step::GoOnWhenEveryAgentReported,
         Step::ExtractPrompt(ExtractPromptStep {
             pointer: "/outcomes".into(),
             save_as: "outcomes".into(),

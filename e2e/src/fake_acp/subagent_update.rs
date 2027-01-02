@@ -1,4 +1,9 @@
+use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
+
 use serde_json::{Value, json};
+
+use crate::fake_acp_runtime::Shared;
 
 pub(crate) fn extract_subagent_update(text: &str) -> Option<Value> {
     let rest = text
@@ -298,4 +303,47 @@ fn parse_running(lines: &[&str]) -> Vec<Value> {
             Some(value)
         })
         .collect()
+}
+
+fn list<'a>(update: &'a Value, name: &str) -> &'a [Value] {
+    update[name].as_array().map_or(&[], Vec::as_slice)
+}
+
+pub(crate) fn keep_early_outcomes(shared: &Shared, prompt_text: &str) -> bool {
+    let Some(update) = extract_subagent_update(prompt_text) else {
+        return false;
+    };
+    if list(&update, "still_running").is_empty() || !list(&update, "reviews").is_empty() {
+        return false;
+    }
+    shared
+        .early_outcomes
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend_from_slice(list(&update, "outcomes"));
+    shared.early_updates.fetch_add(1, Ordering::SeqCst);
+    true
+}
+
+pub(crate) fn with_early_outcomes(shared: &Shared, mut update: Value) -> Value {
+    let early = shared
+        .early_outcomes
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if !early.is_empty() {
+        update["outcomes"] = early
+            .iter()
+            .chain(list(&update, "outcomes"))
+            .cloned()
+            .collect();
+    }
+    update
+}
+
+pub(crate) fn forget_early_outcomes(shared: &Shared) {
+    shared
+        .early_outcomes
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
 }

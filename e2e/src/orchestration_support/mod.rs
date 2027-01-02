@@ -133,21 +133,46 @@ pub fn simple_join_worker(gate: &std::path::Path) -> crate::fake_acp_spec::Promp
     }
 }
 
-const TIME_TO_RECORD_A_REPORT_MS: u64 = if cfg!(windows) { 3_000 } else { 1_000 };
-
-pub fn wait_until_workers_reported(gate: &Path, tasks: &[&str]) -> Vec<Step> {
+pub fn wait_until_workers_answered(gate: &Path, tasks: &[&str]) -> Vec<Step> {
     tasks
         .iter()
         .map(|task| Step::WaitFile {
             path: finished_worker_file(gate, task),
             timeout_ms: Some(10_000),
         })
-        .chain([Step::Delay {
-            ms: TIME_TO_RECORD_A_REPORT_MS,
-        }])
         .collect()
 }
 
 fn finished_worker_file(gate: &Path, task: &str) -> String {
     format!("{}-finished-{task}", gate.display())
+}
+
+pub fn wait_until_stored(world: &AcpcWorld, number_query: String) -> Step {
+    Step::WaitUntilStored {
+        database: world.data_dir.join("acpc.db").display().to_string(),
+        number_query,
+    }
+}
+
+pub fn wait_until_agent_is(world: &AcpcWorld, label: &str, field: &str, value: &str) -> Step {
+    wait_until_stored(
+        world,
+        format!(
+            "SELECT COUNT(*) FROM session_events
+            WHERE json_extract(payload, '$.update.sessionUpdate') = 'subagent_update'
+                AND json_extract(payload, '$.update.title') = '{label}'
+                AND json_extract(payload, '$.update.{field}') = '{value}'"
+        ),
+    )
+}
+
+pub fn wait_until_agents_ended(world: &AcpcWorld, count: usize) -> Step {
+    wait_until_stored(
+        world,
+        format!(
+            "SELECT COUNT(*) >= {count} FROM session_events
+            WHERE json_extract(payload, '$.update.sessionUpdate') = 'subagent_update'
+                AND json_extract(payload, '$.update.state.state') = 'idle'"
+        ),
+    )
 }

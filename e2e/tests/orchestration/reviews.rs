@@ -40,6 +40,7 @@ fn capture_review(kind: &str) -> Vec<Step> {
             pointer: "/reviews/0/ticket".into(),
             save_as: "ticket".into(),
         }),
+        Step::GoOnWhenEveryAgentReported,
         Step::ExtractPrompt(ExtractPromptStep {
             pointer: "/".into(),
             save_as: "join".into(),
@@ -268,6 +269,7 @@ async fn auto_worker_permission_and_typed_question_resolve_at_the_parent() -> an
         script(
             None,
             vec![
+                Step::GoOnWhenEveryAgentReported,
                 Step::ExtractPrompt(ExtractPromptStep {
                     pointer: "/".into(),
                     save_as: "join".into(),

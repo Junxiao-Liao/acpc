@@ -190,6 +190,8 @@ pub(crate) struct Shared {
     pub(crate) steer_count: AtomicUsize,
     pub(crate) steer_watch: watch::Sender<u64>,
     pub(crate) in_flight: AtomicUsize,
+    pub(crate) early_updates: AtomicUsize,
+    pub(crate) early_outcomes: Mutex<Vec<Value>>,
     pub(crate) vars: Mutex<HashMap<String, Value>>,
     pub(crate) control_state: Mutex<ControlRuntime>,
     pub(crate) mcp_servers: Mutex<Vec<Value>>,
@@ -344,6 +346,8 @@ pub async fn run(scenario: Scenario) {
         steer_count: AtomicUsize::new(0),
         steer_watch: watch::channel(0u64).0,
         in_flight: AtomicUsize::new(0),
+        early_updates: AtomicUsize::new(0),
+        early_outcomes: Mutex::new(Vec::new()),
         vars: Mutex::new(HashMap::new()),
         control_state: Mutex::new(control_runtime),
         mcp_servers: Mutex::new(Vec::new()),
@@ -421,6 +425,17 @@ async fn save_before_exit(save: &SaveOnStop) {
         crate::process_control::termination_signal().await;
     }
     tokio::time::sleep(std::time::Duration::from_millis(save.save_ms)).await;
+    if let Some(path) = &save.only_after_file {
+        let _ = wait_at_most(
+            LONGER_THAN_A_TEST_WAITS,
+            "the file before the save",
+            async || {
+                anyhow::ensure!(std::path::Path::new(path).exists(), "{path} is missing");
+                Ok(())
+            },
+        )
+        .await;
+    }
     let _ = std::fs::write(&save.file, "saved");
 }
 

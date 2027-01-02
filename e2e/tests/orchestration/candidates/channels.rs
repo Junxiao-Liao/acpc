@@ -4,7 +4,7 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Step, WorkerCommandStep, finish, text};
 use acpc_e2e::orchestration_support::surface::surface_request;
 use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_capability_scenario, read_jsonl, wait_until_workers_reported,
+    assert_logs_clean, orchestration_capability_scenario, read_jsonl, wait_until_workers_answered,
 };
 use serde_json::{Value, json};
 
@@ -32,7 +32,7 @@ fn release_and_wait(gate: &Path) -> Vec<Step> {
         path: gate.display().to_string(),
         content: "release".into(),
     }];
-    steps.extend(wait_until_workers_reported(
+    steps.extend(wait_until_workers_answered(
         gate,
         &["alpha task", "beta task", "gamma task"],
     ));

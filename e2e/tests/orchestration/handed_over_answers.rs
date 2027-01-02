@@ -13,6 +13,15 @@ async fn an_answer_is_handed_over_before_the_agent_has_stopped() -> anyhow::Resu
     let world = AcpcWorld::new();
     let saved = world.path("worker-state.txt");
     let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V1, true);
+    let answer_arrived = world.path("answer-arrived").display().to_string();
+    let mut joined = join_and_finish();
+    joined.steps.insert(
+        0,
+        Step::WriteFile {
+            path: answer_arrived.clone(),
+            content: "arrived".into(),
+        },
+    );
     lead.prompts = vec![
         script(vec![
             delegate(
@@ -21,15 +30,16 @@ async fn an_answer_is_handed_over_before_the_agent_has_stopped() -> anyhow::Resu
             ),
             finish(),
         ]),
-        join_and_finish(),
+        joined,
     ];
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.prompts = vec![script(vec![text("answered"), finish()])];
     worker.save_on_stop = Some(SaveOnStop {
         file: saved.display().to_string(),
-        save_ms: 1_200,
+        save_ms: 0,
         needs_termination_signal: cfg!(unix),
+        only_after_file: Some(answer_arrived),
     });
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
@@ -42,12 +52,12 @@ async fn an_answer_is_handed_over_before_the_agent_has_stopped() -> anyhow::Resu
     session.wait_session_id(10).await?;
     session.send_line(ROOT).await?;
     session.wait_stdout(FINAL, 1, 15).await?;
-    assert!(
-        !saved.exists(),
+    assert!(session.wait_exit(15).await?.success());
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap_or_default(),
+        "saved",
         "the answer waited until the agent had stopped"
     );
-    assert!(session.wait_exit(15).await?.success());
-    assert_eq!(std::fs::read_to_string(&saved)?, "saved");
     assert_logs_clean(&[lead_log, worker_log]);
     Ok(())
 }

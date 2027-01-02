@@ -1,6 +1,8 @@
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Step, finish, text};
-use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl};
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_scenario, read_jsonl, wait_until_agent_is,
+};
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
@@ -53,7 +55,7 @@ fn lead_waits_for_all(world: &AcpcWorld, tasks: &Value) -> Vec<PromptScript> {
     });
     let steps = std::iter::once(delegate(json!({ "tasks": tasks }), "delegated"))
         .chain(reports)
-        .chain([Step::Delay { ms: 1_500 }, finish()])
+        .chain([finish()])
         .collect();
     vec![script(steps), join_and_finish()]
 }
@@ -67,7 +69,7 @@ async fn waiting_in_the_queue_does_not_use_up_the_time_limit() -> anyhow::Result
         &world,
         &json!([
             {"label":"alpha","task":"alpha task"},
-            {"label":"beta","task":"beta task","timeout_secs":4},
+            {"label":"beta","task":"beta task","timeout_secs":8},
         ]),
     );
     let (mut worker, worker_log, _) =
@@ -75,7 +77,7 @@ async fn waiting_in_the_queue_does_not_use_up_the_time_limit() -> anyhow::Result
     worker.prompts_by_task = [
         (
             "alpha task".to_owned(),
-            vec![answer_after(4_600, reported_file(&world, "alpha"))],
+            vec![answer_after(8_600, reported_file(&world, "alpha"))],
         ),
         (
             "beta task".to_owned(),
@@ -94,7 +96,7 @@ async fn waiting_in_the_queue_does_not_use_up_the_time_limit() -> anyhow::Result
         .find(|outcome| outcome["label"] == "beta")
         .expect("beta outcome");
     assert!(
-        beta["elapsed_ms"].as_u64().unwrap_or(u64::MAX) < 4_000,
+        beta["elapsed_ms"].as_u64().unwrap_or(u64::MAX) < 8_000,
         "{beta}"
     );
     Ok(())
@@ -109,27 +111,38 @@ async fn a_middle_agent_is_not_timed_while_all_its_workers_are_queued() -> anyho
         &world,
         &json!([
             {"label":"first","task":"first part"},
-            {"label":"second","task":"second part","timeout_secs":4},
+            {"label":"second","task":"second part","timeout_secs":8},
         ]),
     );
     let (mut middle, middle_log, _) =
         orchestration_scenario(&world, "middle", FakeVersion::V1, true);
-    let part = |label: &str, task: &str, delay_ms: u64| {
+    let slow_started = wait_until_agent_is(&world, "worker", "state.state", "running");
+    let part = |label: &str, task: &str, before: Vec<Step>| {
         vec![
-            script(vec![
-                Step::Delay { ms: delay_ms },
-                delegate(
-                    json!({"tasks":[{"label":"worker","task":task}]}),
-                    "delegated",
-                ),
-                finish(),
-            ]),
+            script(
+                before
+                    .into_iter()
+                    .chain([
+                        delegate(
+                            json!({"tasks":[{"label":"worker","task":task}]}),
+                            "delegated",
+                        ),
+                        finish(),
+                    ])
+                    .collect(),
+            ),
             answer_after(0, reported_file(&world, label)),
         ]
     };
     middle.prompts_by_task = [
-        ("first part".to_owned(), part("first", "slow task", 0)),
-        ("second part".to_owned(), part("second", "quick task", 500)),
+        (
+            "first part".to_owned(),
+            part("first", "slow task", Vec::new()),
+        ),
+        (
+            "second part".to_owned(),
+            part("second", "quick task", vec![slow_started]),
+        ),
     ]
     .into();
     let (mut worker, worker_log, _) =
@@ -137,7 +150,7 @@ async fn a_middle_agent_is_not_timed_while_all_its_workers_are_queued() -> anyho
     worker.prompts_by_task = [
         (
             "slow task".to_owned(),
-            vec![answer_after(4_600, reported_file(&world, "slow"))],
+            vec![answer_after(8_600, reported_file(&world, "slow"))],
         ),
         (
             "quick task".to_owned(),

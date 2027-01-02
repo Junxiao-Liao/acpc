@@ -384,6 +384,7 @@ pub enum Step {
     McpRequest(McpRequestStep),
     McpHttpProbe(McpHttpProbeStep),
     AllowReviews,
+    GoOnWhenEveryAgentReported,
     WorkerCommand(WorkerCommandStep),
     ExtractPrompt(ExtractPromptStep),
     ExpectPromptContains {
@@ -399,8 +400,11 @@ pub enum Step {
     },
     WaitFile {
         path: String,
-        #[serde(default)]
         timeout_ms: Option<u64>,
+    },
+    WaitUntilStored {
+        database: String,
+        number_query: String,
     },
     TextUntilFile {
         text: String,
@@ -408,7 +412,6 @@ pub enum Step {
     },
     WaitCancel,
     WaitSteer {
-        #[serde(default)]
         count: Option<usize>,
     },
     Stderr {
@@ -496,6 +499,7 @@ pub struct SaveOnStop {
     pub file: String,
     pub save_ms: u64,
     pub needs_termination_signal: bool,
+    pub only_after_file: Option<String>,
 }
 
 impl Default for Scenario {

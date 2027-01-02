@@ -1,5 +1,5 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use acpc_core::ConcurrencyLimit;
 use acpc_e2e::fake_acp_spec::AttachScript;
@@ -147,7 +147,7 @@ async fn run_until(moment: Moment) -> anyhow::Result<Running> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     agent.session_new_gate = Some(listener.local_addr()?);
     let (world, tmp_dir, session) = start(agent, world, Vec::new()).await?;
-    let held_open = tokio::time::timeout(Duration::from_secs(20), async {
+    let held_open = tokio::time::timeout(LONGEST_WAIT, async {
         for _ in 0..sessions {
             listener.accept().await?.0.write_u8(1).await?;
         }

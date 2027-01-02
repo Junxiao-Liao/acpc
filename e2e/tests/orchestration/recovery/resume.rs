@@ -6,7 +6,9 @@ use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario,
 use anyhow::Context;
 use serde_json::{Value, json};
 
-use crate::recovery::{FINAL, RECOVERED, assignment_rows, join_capture, recorded_payload};
+use crate::recovery::{
+    FINAL, RECOVERED, assignment_rows, join_capture, never_released, recorded_payload,
+};
 
 fn timeout_resume_lead_prompts(
     gate: &std::path::Path,
@@ -54,7 +56,7 @@ fn timeout_resume_lead_prompts(
                         "tasks":[{
                             "label":"Impl LH UI",
                             "task":"slow then fast",
-                            "timeout_secs":1,
+                            "timeout_secs":5,
                         }],
                     }),
                     record_as: Some("initial_delegate".into()),
@@ -98,7 +100,7 @@ async fn run_timeout_then_resume(
         vec![PromptScript {
             expect_text: None,
             ack: None,
-            steps: vec![Step::Delay { ms: 30_000 }, text("too late"), finish()],
+            steps: vec![never_released(&world), text("too late"), finish()],
         }],
     );
     worker.prompts = vec![PromptScript {
@@ -258,7 +260,7 @@ fn markdown_update_lead_prompts(gate: &std::path::Path) -> Vec<PromptScript> {
             arguments: json!({
                 "tasks":[{
                     "resume_handle":"{{var:handle}}",
-                    "timeout_secs":1,
+                    "timeout_secs":5,
                 }],
             }),
             record_as: Some("resumed_delegate".into()),
@@ -279,7 +281,7 @@ fn markdown_update_lead_prompts(gate: &std::path::Path) -> Vec<PromptScript> {
                         "tasks":[{
                             "label":"helper",
                             "task":"long work",
-                            "timeout_secs":1,
+                            "timeout_secs":5,
                         }],
                     }),
                     record_as: Some("initial_delegate".into()),
@@ -382,7 +384,7 @@ async fn subagent_update_uses_markdown_and_cancellation_digest_does_not_nest() -
                     }),
                 },
                 text("attempt one partial"),
-                Step::Delay { ms: 30_000 },
+                never_released(&world),
                 finish(),
             ],
         }],
@@ -390,7 +392,7 @@ async fn subagent_update_uses_markdown_and_cancellation_digest_does_not_nest() -
     worker.prompts = vec![PromptScript {
         expect_text: None,
         ack: None,
-        steps: vec![Step::Delay { ms: 30_000 }, finish()],
+        steps: vec![never_released(&world), finish()],
     }];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);

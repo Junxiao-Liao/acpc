@@ -1,20 +1,10 @@
 use crate::candidates::support::{limit, save_limits};
 use acpc_e2e::orchestration_support::research::*;
+use acpc_e2e::orchestration_support::wait_until_agents_ended;
 
-fn finished_file(world: &AcpcWorld, task: &str) -> String {
-    world
-        .path(&format!("finished {task}"))
-        .display()
-        .to_string()
-}
-
-fn quick_researcher(world: &AcpcWorld, task: &str) -> Vec<PromptScript> {
+fn quick_researcher(task: &str) -> Vec<PromptScript> {
     vec![script(vec![
         text(format!("{task} has an answer")),
-        Step::WriteFile {
-            path: finished_file(world, task),
-            content: "answered".into(),
-        },
         finish(),
     ])]
 }
@@ -22,17 +12,6 @@ fn quick_researcher(world: &AcpcWorld, task: &str) -> Vec<PromptScript> {
 fn batch(tasks: &[String]) -> Value {
     let tasks: Vec<_> = tasks.iter().map(|task| json!({"task":task})).collect();
     json!({"tasks":tasks})
-}
-
-fn after_all_finished(world: &AcpcWorld, tasks: &[String]) -> Vec<Step> {
-    tasks
-        .iter()
-        .map(|task| Step::WaitFile {
-            path: finished_file(world, task),
-            timeout_ms: Some(10_000),
-        })
-        .chain([Step::Delay { ms: 1_000 }])
-        .collect()
 }
 
 #[tokio::test]
@@ -45,9 +24,11 @@ async fn a_run_has_three_workers_at_once_and_eight_in_total() {
         save(PAGE, FACT),
         refused_call("delegate", batch(&tasks[..4]), "refused"),
     ];
+    let mut ended = 0;
     for round in tasks.chunks(3) {
+        ended += round.len();
         first.push(call("delegate", batch(round), "delegate"));
-        first.extend(after_all_finished(&world, round));
+        first.push(wait_until_agents_ended(&world, ended));
     }
     first.extend([
         refused_call(
@@ -65,7 +46,7 @@ async fn a_run_has_three_workers_at_once_and_eight_in_total() {
         ],
     );
     for task in &tasks {
-        researcher(&mut agent, task, quick_researcher(&world, task));
+        researcher(&mut agent, task, quick_researcher(task));
     }
     world.seed_fake_harness_as("lead", &agent, true);
 
@@ -169,7 +150,7 @@ async fn new_work_stops_before_the_run_ends() {
     let completed = research_with_times(
         &world,
         &["--allow-web"],
-        &[("ACPC_RESEARCH_NEW_WORK_SECS", "3")],
+        &[("ACPC_RESEARCH_NEW_WORK_SECS", "10")],
     )
     .await;
 
@@ -190,7 +171,7 @@ async fn run_into_the_end(steps: Vec<Step>) -> (Completed, Vec<Value>) {
     research_lead(&mut agent, vec![script(first)]);
     world.seed_fake_harness_as("lead", &agent, true);
     let completed =
-        research_with_times(&world, &["--allow-web"], &[("ACPC_RESEARCH_END_SECS", "2")]).await;
+        research_with_times(&world, &["--allow-web"], &[("ACPC_RESEARCH_END_SECS", "8")]).await;
     assert_logs_clean(&[role_paths(&world, "lead").0]);
     let events = events(&world, &completed).await;
     (completed, events)
@@ -269,8 +250,8 @@ async fn a_worker_that_had_to_wait_still_gets_its_whole_time() -> anyhow::Result
                 call("delegate", batch(&tasks), "delegate"),
                 finish(),
             ]),
-            script(vec![finish()]),
             script(vec![
+                Step::GoOnWhenEveryAgentReported,
                 Step::ExpectPromptContains {
                     text: "the late answer".into(),
                 },
@@ -281,10 +262,10 @@ async fn a_worker_that_had_to_wait_still_gets_its_whole_time() -> anyhow::Result
     );
     let [first, second, last] = &tasks;
     for task in [first, second] {
-        let steps = vec![Step::Delay { ms: 3_000 }, text("no answer"), finish()];
+        let steps = vec![Step::Delay { ms: 6_000 }, text("no answer"), finish()];
         researcher(&mut agent, task, vec![script(steps)]);
     }
-    let late = vec![Step::Delay { ms: 3_000 }, text("the late answer"), finish()];
+    let late = vec![Step::Delay { ms: 6_000 }, text("the late answer"), finish()];
     researcher(&mut agent, last, vec![script(late)]);
     world.seed_fake_harness_as("lead", &agent, true);
     save_limits(&world, vec![limit("lead", None, 2)]).await?;
@@ -293,8 +274,8 @@ async fn a_worker_that_had_to_wait_still_gets_its_whole_time() -> anyhow::Result
         &world,
         &["--allow-web"],
         &[
-            ("ACPC_RESEARCH_NEW_WORK_SECS", "5"),
-            ("ACPC_RESEARCH_END_SECS", "30"),
+            ("ACPC_RESEARCH_NEW_WORK_SECS", "10"),
+            ("ACPC_RESEARCH_END_SECS", "60"),
         ],
     )
     .await;

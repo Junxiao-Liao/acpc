@@ -53,6 +53,7 @@ fn accept_result(usage_step: Step, report: &str) -> PromptScript {
             Step::ExpectPromptContains {
                 text: "ACPC SUBAGENT UPDATE".into(),
             },
+            Step::GoOnWhenEveryAgentReported,
             Step::ExtractPrompt(ExtractPromptStep {
                 pointer: "/".into(),
                 save_as: "join".into(),

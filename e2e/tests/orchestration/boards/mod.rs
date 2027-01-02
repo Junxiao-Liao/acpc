@@ -15,7 +15,7 @@ use acpc_e2e::fake_acp_spec::{
     FakeVersion, McpCallStep, PromptScript, Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_capability_scenario, read_jsonl, role_paths,
+    assert_logs_clean, orchestration_capability_scenario, read_jsonl, role_paths, wait_until_stored,
 };
 use serde_json::{Value, json};
 
@@ -60,6 +60,13 @@ pub(super) fn wait(path: &Path) -> Step {
         path: path.display().to_string(),
         timeout_ms: Some(20_000),
     }
+}
+
+pub(super) fn wait_until_received(world: &AcpcWorld, member: &str) -> Step {
+    wait_until_stored(
+        world,
+        format!("SELECT COUNT(*) FROM board_post_recipients WHERE member = '{member}' AND pushed"),
+    )
 }
 
 pub(super) fn member(name: &str) -> Value {

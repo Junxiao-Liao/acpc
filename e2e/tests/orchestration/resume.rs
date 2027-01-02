@@ -89,6 +89,7 @@ fn ipc_lead_prompts(version: FakeVersion) -> Vec<PromptScript> {
             expect_text: None,
             ack: None,
             steps: vec![
+                Step::GoOnWhenEveryAgentReported,
                 Step::ExtractPrompt(ExtractPromptStep {
                     pointer: "/outcomes".into(),
                     save_as: "outcomes".into(),

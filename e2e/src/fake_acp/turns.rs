@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::fake_acp_controls::session_result_fields;
 use crate::fake_acp_runtime::{Shared, StepContext, extract_task};
 use crate::fake_acp_spec::{FakeVersion, PromptScript, RpcErrorSpec, Step, finish};
+use crate::fake_acp_subagent_update::{forget_early_outcomes, keep_early_outcomes};
 
 pub(crate) fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let count = shared.steer_count.fetch_add(1, Ordering::SeqCst) + 1;
@@ -144,7 +145,7 @@ fn prompt_script(shared: &Shared, count: usize, text: &str) -> Option<PromptScri
         .get(task)
         .unwrap_or(&shared.scenario.prompts);
     scripts
-        .get(count - 1)
+        .get(count - 1 - shared.early_updates.load(Ordering::SeqCst))
         .or_else(|| {
             shared
                 .scenario
@@ -260,8 +261,19 @@ pub(crate) async fn run_steps(
     outcome: AttachOutcome,
     cancel_baseline: u64,
 ) {
+    let reads_early_outcomes = steps
+        .iter()
+        .any(|step| matches!(step, Step::GoOnWhenEveryAgentReported));
     for step in steps {
-        if matches!(step, Step::Finish { .. }) {
+        if matches!(step, Step::GoOnWhenEveryAgentReported)
+            && keep_early_outcomes(&shared, &context.prompt_text)
+        {
+            finish_turn(&shared, &outcome, &context, &finish());
+            return;
+        } else if matches!(step, Step::Finish { .. }) {
+            if reads_early_outcomes {
+                forget_early_outcomes(&shared);
+            }
             finish_turn(&shared, &outcome, &context, &step);
         } else if let (Step::Refuse(error), AttachOutcome::Prompt { request_id, .. }) =
             (&step, &outcome)

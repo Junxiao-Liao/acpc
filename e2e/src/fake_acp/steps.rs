@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,8 @@ use crate::fake_acp_steps_updates::{
     send_chunks, send_notice, send_snapshot, send_state, send_text, send_usage,
 };
 use crate::fake_acp_steps_worker::run_worker_command;
-use crate::fake_acp_subagent_update::extract_subagent_update;
+use crate::fake_acp_subagent_update::{extract_subagent_update, with_early_outcomes};
+use crate::sqlite::{OutsideAccess, OutsideReader};
 use crate::waiting::LONGER_THAN_A_TEST_WAITS;
 
 pub(crate) async fn run_step(
@@ -60,6 +62,10 @@ pub(crate) async fn run_step(
         Step::WaitFile { path, timeout_ms } => {
             wait_for_file(shared, context, path, timeout_ms.unwrap_or(15_000)).await;
         }
+        Step::WaitUntilStored {
+            database,
+            number_query,
+        } => wait_until_stored(shared, database, number_query).await,
         Step::TextUntilFile { text, path } => {
             send_text_until_file(shared, context, text, path).await;
         }
@@ -82,7 +88,10 @@ pub(crate) async fn run_step(
         ),
         Step::Exit { code } => shared.request_exit(*code),
         Step::CloseStdout => crate::fake_acp_runtime::close_stdout_now(),
-        Step::Finish { .. } | Step::Refuse(_) | Step::RefuseIfFileMissing { .. } => {}
+        Step::GoOnWhenEveryAgentReported
+        | Step::Finish { .. }
+        | Step::Refuse(_)
+        | Step::RefuseIfFileMissing { .. } => {}
     }
 }
 
@@ -122,6 +131,25 @@ async fn wait_for_file(shared: &Shared, context: &StepContext, path: &str, timeo
         }
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
+}
+
+async fn wait_until_stored(shared: &Shared, database: &str, number_query: &str) {
+    let start = std::time::Instant::now();
+    loop {
+        let stored = stored_number(Path::new(database), number_query);
+        if stored.as_ref().is_ok_and(|number| *number > 0) {
+            return;
+        }
+        if start.elapsed() > LONGER_THAN_A_TEST_WAITS {
+            shared.violation(format!("never stored: {number_query}: {stored:?}"));
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn stored_number(database: &Path, number_query: &str) -> anyhow::Result<i64> {
+    OutsideReader::open(database, OutsideAccess::ReadOnly)?.number(number_query)
 }
 
 async fn send_text_until_file(shared: &Shared, context: &StepContext, text: &str, path: &str) {
@@ -199,6 +227,7 @@ pub(crate) fn extract_vars(
 
 fn run_extract_prompt(shared: &Arc<Shared>, spec: &ExtractPromptStep, context: &StepContext) {
     let Some(payload) = extract_subagent_update(&context.prompt_text)
+        .map(|update| with_early_outcomes(shared, update))
         .or_else(|| extract_embedded_json(&context.prompt_text))
     else {
         shared.violation("prompt did not contain an embedded JSON payload");

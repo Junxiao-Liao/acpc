@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 pub fn operation_text<'a>(rows: &'a [Value], kind: &str) -> anyhow::Result<&'a str> {
     let row = record(rows, kind)?;
@@ -242,7 +243,7 @@ async fn eight_parallel_workers_cancel_mid_flight_reaping_everything() -> anyhow
     let cli_pid = session.pid();
     let id = session.wait_session_id(10).await?.to_string();
     session.send_line(ROOT).await?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + LONGEST_WAIT;
     let mut observed = observed_cancel_labels(&read_jsonl(&lead_records));
     while observed != ["review-1", "review-2", "review-3"] && std::time::Instant::now() < deadline {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;

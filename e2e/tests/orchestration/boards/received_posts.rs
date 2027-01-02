@@ -68,8 +68,8 @@ async fn read_after_a_cancelled_run(steering: Steering) -> Vec<Value> {
         ]),
     );
     let mut alpha = vec![wait(&started), post_to_beta()];
-    if !matches!(steering, Steering::NotOffered) {
-        alpha.push(Step::Delay { ms: 1_000 });
+    if matches!(steering, Steering::Accepted) {
+        alpha.push(wait_until_received(&world, "beta"));
     }
     alpha.extend([
         mark(&posted),
@@ -273,7 +273,7 @@ async fn a_pushed_post_says_how_many_others_are_unread() -> anyhow::Result<()> {
         let mut first = vec![mark(&started), wait_for_post];
         let mut beta = Vec::new();
         if steered {
-            first.push(Step::Delay { ms: 1_000 });
+            first.push(wait_until_received(&world, "beta"));
             first.extend(read);
         } else {
             first.push(finish());

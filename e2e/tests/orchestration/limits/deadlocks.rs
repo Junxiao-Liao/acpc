@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
@@ -8,7 +7,9 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, offer_native_auto_mode, orchestration_scenario, read_jsonl, role_paths,
+    wait_until_agent_is,
 };
+use acpc_e2e::waiting::wait_until;
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
@@ -129,14 +130,14 @@ async fn an_agent_waiting_for_a_review_lets_the_next_one_run() -> anyhow::Result
         path: beta_done.clone(),
         timeout_ms: Some(10_000),
     }];
-    review.push(Step::Delay { ms: 3_500 });
+    review.push(Step::Delay { ms: 8_500 });
     review.extend(allow_the_pending_review());
-    review.extend([Step::Delay { ms: 1_000 }, finish()]);
+    review.push(finish());
     lead.prompts = vec![
         script(vec![
             delegate(
                 json!({"tasks":[
-                    {"label":"alpha","task":"alpha task","timeout_secs":3},
+                    {"label":"alpha","task":"alpha task","timeout_secs":8},
                     {"label":"beta","task":"beta task"},
                 ]}),
                 "delegated",
@@ -230,17 +231,12 @@ fn reported_outcomes(records: &Path) -> Vec<(String, String)> {
 }
 
 async fn wait_for_outcomes(records: &Path, count: usize) -> anyhow::Result<Vec<(String, String)>> {
-    for _ in 0..400 {
+    wait_until(&format!("the reports of {count} agents"), async || {
         let outcomes = reported_outcomes(records);
-        if outcomes.len() >= count {
-            return Ok(outcomes);
-        }
-        tokio::time::sleep(Duration::from_millis(75)).await;
-    }
-    anyhow::bail!(
-        "only {:?} of {count} agents reported",
-        reported_outcomes(records)
-    )
+        anyhow::ensure!(outcomes.len() >= count, "{outcomes:?}");
+        Ok(outcomes)
+    })
+    .await
 }
 
 fn labelled_tasks(labels: &[&str]) -> Value {
@@ -332,13 +328,12 @@ async fn an_agent_cancelled_while_it_waits_to_go_on_keeps_no_slot() -> anyhow::R
                 timeout_ms: Some(10_000),
             },
             Step::AllowReviews,
-            Step::Delay { ms: 400 },
+            wait_until_agent_is(&world, "alpha", "state.state", "queued"),
             Step::McpCall(McpCallStep {
                 tool: "cancel_subagent".into(),
                 arguments: json!({"handle":"{{var:alpha}}"}),
                 ..McpCallStep::default()
             }),
-            Step::Delay { ms: 400 },
             Step::WriteFile {
                 path: gate.clone(),
                 content: "open".into(),

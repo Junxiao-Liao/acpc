@@ -180,7 +180,7 @@ fn http_batch_lead_prompts(gate: &Path, beta_ready: &Path) -> Vec<PromptScript> 
                 http_boundary_steps(),
                 surface_validation_steps(),
                 delegate_and_cancel_steps(gate, beta_ready),
-                wait_until_workers_reported(gate, &["alpha task", "gamma task"]),
+                wait_until_workers_answered(gate, &["alpha task", "gamma task"]),
                 vec![finish()],
             ]
             .concat(),
@@ -189,6 +189,7 @@ fn http_batch_lead_prompts(gate: &Path, beta_ready: &Path) -> Vec<PromptScript> 
             expect_text: None,
             ack: None,
             steps: vec![
+                Step::GoOnWhenEveryAgentReported,
                 Step::ExtractPrompt(ExtractPromptStep {
                     pointer: "/".into(),
                     save_as: "join_payload".into(),

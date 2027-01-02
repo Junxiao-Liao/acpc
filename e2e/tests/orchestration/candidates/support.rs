@@ -126,6 +126,7 @@ pub fn join_and_finish() -> PromptScript {
         Step::ExpectPromptContains {
             text: "ACPC SUBAGENT UPDATE".into(),
         },
+        Step::GoOnWhenEveryAgentReported,
         Step::ExtractPrompt(ExtractPromptStep {
             pointer: "/outcomes".into(),
             save_as: "outcomes".into(),
