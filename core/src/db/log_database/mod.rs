@@ -58,9 +58,7 @@ async fn write(db: &mut toasty::Db, records: &LogRecords<'_>) -> anyhow::Result<
     for error in records.errors {
         rows::save_error(&mut transaction, &records.run.id, error).await?;
     }
-    for timing in records.hourly_timings {
-        rows::save_hourly_timing(&mut transaction, &records.run.id, timing).await?;
-    }
+    rows::save_hourly_timings(&mut transaction, &records.run.id, records.hourly_timings).await?;
     for operation in records.slow_operations {
         rows::save_slow_operation(&mut transaction, &records.run.id, operation).await?;
     }

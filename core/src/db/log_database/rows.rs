@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use toasty::Executor;
 use toasty::stmt::Value;
 use toasty_core::schema::db::Type;
@@ -5,7 +7,7 @@ use toasty_core::schema::db::Type;
 use super::records::{
     CpuProfile, ErrorRecord, HourlyTiming, LogRecords, SlowOperation, TimingTotals,
 };
-use crate::db::value_as_i64;
+use crate::db::{value_as_i64, value_as_string};
 
 pub(super) async fn save_run(
     executor: &mut dyn Executor,
@@ -80,45 +82,72 @@ pub(super) async fn save_error(
     Ok(())
 }
 
-pub(super) async fn save_hourly_timing(
+pub(super) async fn save_hourly_timings(
     executor: &mut dyn Executor,
     run_id: &str,
-    timing: &HourlyTiming,
+    timings: &[HourlyTiming],
 ) -> anyhow::Result<()> {
-    let known = toasty::sql::query(
-        "SELECT times, failures, total_us, longest_us FROM hourly_timings
-        WHERE run_id = ?1 AND hour_start_ms = ?2 AND operation = ?3",
+    let Some(first_hour_ms) = timings.iter().map(|timing| timing.hour_start_ms).min() else {
+        return Ok(());
+    };
+    let earlier = hourly_totals_from(executor, run_id, first_hour_ms).await?;
+    let rows = vec!["(?, ?, ?, ?, ?, ?, ?)"; timings.len()].join(", ");
+    let replacement = toasty::sql::statement(format!(
+        "INSERT OR REPLACE INTO hourly_timings (
+            run_id, hour_start_ms, operation, times, failures, total_us, longest_us
+        ) VALUES {rows}"
+    ));
+    timings
+        .iter()
+        .fold(replacement, |replacement, timing| {
+            let totals = earlier
+                .get(&(timing.hour_start_ms, timing.operation.to_owned()))
+                .copied()
+                .unwrap_or_default()
+                .with(timing.totals);
+            replacement
+                .bind(run_id)
+                .bind(timing.hour_start_ms)
+                .bind(timing.operation)
+                .bind(totals.times)
+                .bind(totals.failures)
+                .bind(totals.total_us)
+                .bind(totals.longest_us)
+        })
+        .exec(executor)
+        .await?;
+    Ok(())
+}
+
+async fn hourly_totals_from(
+    executor: &mut dyn Executor,
+    run_id: &str,
+    first_hour_ms: i64,
+) -> anyhow::Result<HashMap<(i64, String), TimingTotals>> {
+    let rows = toasty::sql::query(
+        "SELECT operation, hour_start_ms, times, failures, total_us, longest_us
+        FROM hourly_timings WHERE run_id = ?1 AND hour_start_ms >= ?2",
     )
     .bind(run_id)
-    .bind(timing.hour_start_ms)
-    .bind(timing.operation)
+    .bind(first_hour_ms)
     .exec(executor)
     .await?;
-    let earlier = known.first().and_then(numbers).map_or_else(
-        TimingTotals::default,
-        |[times, failures, total_us, longest_us]| TimingTotals {
+    Ok(rows.iter().filter_map(hourly_total).collect())
+}
+
+fn hourly_total(row: &Value) -> Option<((i64, String), TimingTotals)> {
+    let (operation, numbers) = row.as_record()?.fields.split_first()?;
+    let numbers: Vec<i64> = numbers.iter().map(value_as_i64).collect::<Option<_>>()?;
+    let [hour_start_ms, times, failures, total_us, longest_us] = numbers.try_into().ok()?;
+    Some((
+        (hour_start_ms, value_as_string(operation)?),
+        TimingTotals {
             times,
             failures,
             total_us,
             longest_us,
         },
-    );
-    let totals = earlier.with(timing.totals);
-    toasty::sql::statement(
-        "INSERT OR REPLACE INTO hourly_timings (
-            run_id, hour_start_ms, operation, times, failures, total_us, longest_us
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    )
-    .bind(run_id)
-    .bind(timing.hour_start_ms)
-    .bind(timing.operation)
-    .bind(totals.times)
-    .bind(totals.failures)
-    .bind(totals.total_us)
-    .bind(totals.longest_us)
-    .exec(executor)
-    .await?;
-    Ok(())
+    ))
 }
 
 pub(super) async fn save_slow_operation(

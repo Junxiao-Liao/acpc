@@ -2,6 +2,7 @@ use toasty::Executor;
 
 use super::rows::numbers;
 use crate::db::driver::LOG_PAGES;
+use crate::db::value_as_i64;
 
 const NEARLY_FULL_PAGES: i64 = LOG_PAGES / 10 * 9;
 const PAGES_AFTER_MAKING_ROOM: i64 = LOG_PAGES / 10 * 8;
@@ -31,9 +32,14 @@ pub(super) async fn make_room(
     now_ms: Option<i64>,
 ) -> anyhow::Result<bool> {
     let mut removed = match now_ms {
-        Some(now_ms) => remove_until(executor, start_of_days_kept(now_ms) - 1).await?,
+        Some(now_ms) => remove_expired(executor, start_of_days_kept(now_ms)).await?,
         None => false,
     };
+    if room == RoomToMake::WhenNearlyFull
+        && number(executor, "PRAGMA page_count").await? <= NEARLY_FULL_PAGES
+    {
+        return Ok(removed);
+    }
     let used = used_pages(executor).await?;
     let most = match room {
         RoomToMake::WhenNearlyFull if used <= NEARLY_FULL_PAGES => return Ok(removed),
@@ -55,6 +61,25 @@ pub(super) async fn make_room(
 
 const fn start_of_days_kept(now_ms: i64) -> i64 {
     (now_ms / DAY_MS - DAYS_KEPT) * DAY_MS
+}
+
+async fn remove_expired(executor: &mut dyn Executor, kept_from_ms: i64) -> anyhow::Result<bool> {
+    let oldest_times = TABLES_BY_TIME
+        .map(|(table, time)| format!("(SELECT MIN({time}) FROM {table})"))
+        .join(", ");
+    let rows = toasty::sql::query(format!("SELECT {oldest_times}"))
+        .exec(executor)
+        .await?;
+    let some_expired = rows
+        .iter()
+        .filter_map(|row| row.as_record())
+        .flat_map(|row| row.fields.iter().filter_map(value_as_i64))
+        .any(|oldest| oldest < kept_from_ms);
+    if some_expired {
+        remove_until(executor, kept_from_ms - 1).await
+    } else {
+        Ok(false)
+    }
 }
 
 async fn used_pages(executor: &mut dyn Executor) -> anyhow::Result<i64> {
