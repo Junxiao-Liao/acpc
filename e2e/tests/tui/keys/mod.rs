@@ -11,6 +11,8 @@ pub mod selection_without_colors;
 pub mod setup_model_picker_per_model_effort;
 pub mod setup_split_mouse_selection;
 pub mod support;
+#[cfg(unix)]
+pub mod typing_after_quitting;
 pub mod typing_while_resizing;
 pub mod welcome_and_header;
 pub mod welcome_command_chips;

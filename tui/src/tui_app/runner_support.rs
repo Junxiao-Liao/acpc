@@ -13,7 +13,7 @@ use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{ToastKind, TuiState};
-use crate::tui_app::terminal_events::push_coalesced;
+use crate::tui_app::terminal_events::{WAITING_EVENTS, push_coalesced};
 
 pub(super) fn drain_and_coalesce_events(
     first: TermEvent,
@@ -21,7 +21,7 @@ pub(super) fn drain_and_coalesce_events(
 ) -> Vec<TermEvent> {
     let mut batch = Vec::with_capacity(8);
     push_coalesced(&mut batch, first);
-    while batch.len() < 64 {
+    while batch.len() < WAITING_EVENTS {
         let Ok(next) = events.try_recv() else {
             break;
         };

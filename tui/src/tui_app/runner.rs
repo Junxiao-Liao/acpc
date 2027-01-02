@@ -47,7 +47,7 @@ use crate::tui_app::session_ops::{
 };
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::{RenderMetrics, TuiState};
-use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
+use crate::tui_app::terminal_events::{next_terminal_event, start_terminal_event_reader};
 use crate::tui_app::terminal_guard::{
     AppTerminal, TerminalGuard, create_terminal, draw_synchronized,
 };
@@ -90,19 +90,17 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
 
     let guard = TerminalGuard::enter()?;
     let mut terminal = create_terminal()?;
-    let (event_tx, mut event_rx) = mpsc::channel(256);
-    let input_cancel = CancellationToken::new();
-    spawn_terminal_event_reader(event_tx, input_cancel.clone());
+    let (event_reader, mut terminal_events) = start_terminal_event_reader()?;
     let quitting = event_loop.quitting.clone();
     tokio::spawn(async move {
         termination_requested().await;
         quitting.cancel();
     });
 
-    let result = Box::pin(event_loop.run(&mut terminal, &mut event_rx)).await;
+    let result = Box::pin(event_loop.run(&mut terminal, &mut terminal_events)).await;
 
+    event_reader.stop(terminal_events);
     drop(guard);
-    input_cancel.cancel();
     Box::pin(event_loop.shut_down()).await;
     hand_over_os_clipboard();
     result
