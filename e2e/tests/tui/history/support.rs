@@ -5,11 +5,12 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
     CTRL_C, END, ENTER, ESC, assert_screen, assert_screen_absent, exit_tui, focus_row_down,
-    mouse_click, plain_output, plain_text, settle, wait_screen, wait_screen_clear,
+    mouse_click, plain_output, plain_text, press_and_wait_until, turn_pages_until_shown,
+    type_into_composer, wait_for_marked_row, wait_screen, wait_screen_clear, wait_until_screen,
 };
+pub use acpc_e2e::waiting::{wait_until, wait_until_a_message_would_be_gone};
 pub use serde_json::{Value, json};
-pub use std::path::Path;
-pub use std::time::{Duration, Instant};
+pub use std::path::{Path, PathBuf};
 pub use uuid::Uuid;
 pub const ALT_WORKERS: &[u8] = b"\x1bw";
 pub const PAGE_UP: &[u8] = b"\x1b[5~";
@@ -77,25 +78,16 @@ pub fn tail_slice(text: &str, len: usize) -> &str {
     }
     &text[start..]
 }
-pub async fn wait_output(
-    pty: &PtySessionHandle,
-    needle: &str,
-    timeout_secs: u64,
-) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        let output = plain_output(pty);
-        if output.contains(needle) {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            anyhow::bail!(
-                "timed out waiting for output {needle:?}; screen:\n{}",
-                pty.screen_text()
-            );
-        }
-        settle(50).await;
-    }
+pub async fn wait_output(pty: &PtySessionHandle, needle: &str) -> anyhow::Result<()> {
+    wait_until(&format!("output {needle:?}"), async || {
+        anyhow::ensure!(
+            plain_output(pty).contains(needle),
+            "{}",
+            pty.diagnostic_report()
+        );
+        Ok(())
+    })
+    .await
 }
 pub fn agent_update(update: &Value) -> Value {
     json!({"kind": "agent_update", "update": update})
@@ -200,28 +192,8 @@ pub async fn seed_turn_history(
     }
     insert_seed(data_dir, &session_id, cwd, now_ms(), events).await
 }
-pub async fn page_until_visible(
-    pty: &PtySessionHandle,
-    needle: &str,
-    timeout_secs: u64,
-    interval_ms: u64,
-) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    while !pty.screen_text().contains(needle) && Instant::now() < deadline {
-        pty.write(PAGE_UP)?;
-        settle(interval_ms).await;
-    }
-    if pty.screen_text().contains(needle) {
-        return Ok(());
-    }
-    anyhow::bail!(
-        "paging never revealed {needle:?}; screen:\n{}",
-        pty.screen_text()
-    );
-}
-
-pub fn ends_before_opening(after_ms: u64, code: i32) -> Scenario {
-    let mut scenario = Scenario::v1();
-    scenario.startup = vec![Step::Delay { ms: after_ms }, Step::Exit { code }];
+pub fn ends_once_file_exists(gate: &Path, code: i32) -> Scenario {
+    let mut scenario = Scenario::v1().opens_once_file_exists(gate);
+    scenario.startup.push(Step::Exit { code });
     scenario
 }

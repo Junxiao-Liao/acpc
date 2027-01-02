@@ -3,8 +3,9 @@ use acpc_e2e::fake_acp_spec::RpcErrorSpec;
 
 const OPEN_ELSEWHERE: &str = "open in another acpc";
 
-async fn seed_session_of_stopped_harness(world: &AcpcWorld) -> anyhow::Result<()> {
-    world.seed_fake_harness_as("gone", &ends_before_opening(2_000, 7), false);
+async fn seed_session_of_stopped_harness(world: &AcpcWorld) -> anyhow::Result<PathBuf> {
+    let gate = world.path("end-the-start");
+    world.seed_fake_harness_as("gone", &ends_once_file_exists(&gate, 7), false);
     let events = vec![
         json!({"kind": "session_created"}),
         json!({
@@ -17,10 +18,11 @@ async fn seed_session_of_stopped_harness(world: &AcpcWorld) -> anyhow::Result<()
     ];
     let id = Uuid::new_v4().to_string();
     let workspace = canonical_workspace(world);
-    insert_seed(&world.data_dir, &id, &workspace, now_ms(), events).await
+    insert_seed(&world.data_dir, &id, &workspace, now_ms(), events).await?;
+    Ok(gate)
 }
 
-fn gated(world: &AcpcWorld) -> (Scenario, std::path::PathBuf) {
+fn gated(world: &AcpcWorld) -> (Scenario, PathBuf) {
     let gate = world.path("answer-the-resume");
     let mut scenario = resume_scenario(world);
     if let Some(attach) = scenario.attach.as_mut() {
@@ -37,7 +39,7 @@ fn gated(world: &AcpcWorld) -> (Scenario, std::path::PathBuf) {
 
 async fn resume_first(pty: &PtySessionHandle, title: &str) -> anyhow::Result<()> {
     pty.write_str("/resume\r")?;
-    wait_screen(pty, title, 10).await?;
+    wait_for_marked_row(pty, title).await?;
     pty.write(ENTER)
 }
 
@@ -78,7 +80,8 @@ async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
     let mut scenario = echo_scenario(&world);
     scenario.prompts.extend(scenario.prompts.clone());
     world.seed_fake_harness("main", &scenario);
-    seed_session_of_stopped_harness(&world).await?;
+    let gate = seed_session_of_stopped_harness(&world).await?;
+    std::fs::write(&gate, "")?;
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("before\r")?;
@@ -88,6 +91,7 @@ async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
     wait_screen(&pty, "· open", 10).await?;
     pty.write_str("another")?;
     wait_screen_clear(&pty, &["· open"], 5).await?;
+    wait_for_marked_row(&pty, "work of another agent").await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "The session could not start", 15).await?;
     assert_screen(&pty, "code 7");
@@ -103,18 +107,21 @@ async fn a_saved_conversation_is_shown_before_and_without_its_harness() -> anyho
     let mut scenario = echo_scenario(&world);
     scenario.prompts.extend(scenario.prompts.clone());
     world.seed_fake_harness("main", &scenario);
-    seed_session_of_stopped_harness(&world).await?;
+    let gate = seed_session_of_stopped_harness(&world).await?;
     let pty = spawn_tui(&world, &["-c"])?;
     wait_screen(&pty, "› work of another agent", 10).await?;
     assert_screen(&pty, "Opening the session");
     let header = |screen: String| screen.lines().next().unwrap_or_default().to_owned();
     assert!(header(pty.screen_text()).contains("gone"));
+    std::fs::write(&gate, "")?;
     wait_screen(&pty, "The session could not start", 15).await?;
     assert_screen(&pty, "› work of another agent");
     assert!(header(pty.screen_text()).contains("gone"));
 
+    std::fs::remove_file(&gate)?;
     pty.write_str("try again\r")?;
     wait_screen(&pty, "◌ try again", 5).await?;
+    std::fs::write(&gate, "")?;
     wait_screen_clear(&pty, &["◌ try again"], 10).await?;
     assert_screen(&pty, "▸ try again");
 
@@ -128,15 +135,14 @@ async fn a_saved_conversation_is_shown_before_and_without_its_harness() -> anyho
     wait_screen(&pty, "Type a message", 5).await?;
     pty.write_str("go on elsewhere\r")?;
     wait_screen(&pty, "</earlier_conversation>", 15).await?;
-    page_until_visible(&pty, "› work of another agent", 5, 100).await?;
+    turn_pages_until_shown(&pty, PAGE_UP, "› work of another agent").await?;
     close(pty).await
 }
 
 #[tokio::test]
 async fn texts_of_cancelled_starts_come_back_as_typed() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let mut scenario = echo_scenario(&world);
-    scenario.open_delay_ms = 20_000;
+    let scenario = echo_scenario(&world).opens_once_file_exists(&world.path("never-written"));
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
@@ -174,7 +180,7 @@ async fn a_harness_that_wants_a_login_says_where_to_log_in() -> anyhow::Result<(
     wait_screen(&pty, "Authentication required", 10).await?;
     assert_screen(&pty, "open /connect and press l");
     assert_screen(&pty, "keep this");
-    settle(5_000).await;
+    wait_until_a_message_would_be_gone().await;
     assert_screen(&pty, "open /connect and press l");
     close(pty).await
 }
@@ -182,8 +188,8 @@ async fn a_harness_that_wants_a_login_says_where_to_log_in() -> anyhow::Result<(
 #[tokio::test]
 async fn a_new_conversation_stops_the_launch_and_returns_what_was_typed() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let mut scenario = echo_scenario(&world);
-    scenario.open_delay_ms = 4_000;
+    let gate = world.path("open-the-session");
+    let scenario = echo_scenario(&world).opens_once_file_exists(&gate);
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
@@ -196,12 +202,13 @@ async fn a_new_conversation_stops_the_launch_and_returns_what_was_typed() -> any
     for text in ["first request", "second request"] {
         wait_screen(&pty, text, 5).await?;
     }
-    settle(4_500).await;
-    assert_screen_absent(&pty, "echo(model-alpha)");
+    std::fs::write(&gate, "")?;
     pty.write(CTRL_C)?;
     wait_screen_clear(&pty, &["second request"], 5).await?;
     pty.write_str("third request\r")?;
     wait_screen(&pty, "echo(model-alpha): third request", 15).await?;
+    wait_screen(&pty, "Type a message · ", 10).await?;
+    assert_eq!(pty.screen_text().matches("echo(model-alpha)").count(), 1);
     close(pty).await?;
     let sessions = world.run(&["sessions"], 15).await;
     assert_eq!(sessions.stdout.lines().count(), 1, "{}", sessions.stdout);
@@ -211,14 +218,16 @@ async fn a_new_conversation_stops_the_launch_and_returns_what_was_typed() -> any
 #[tokio::test]
 async fn messages_typed_during_the_start_are_answered_together() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let mut scenario = echo_scenario(&world);
-    scenario.open_delay_ms = 3_000;
+    let gate = world.path("open-the-session");
+    let scenario = echo_scenario(&world).opens_once_file_exists(&gate);
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("fix the parser\r")?;
     wait_screen(&pty, "Connecting", 5).await?;
     pty.write_str("and add a test\r")?;
+    wait_screen(&pty, "2 queued", 5).await?;
+    std::fs::write(&gate, "")?;
     wait_screen(&pty, "echo(model-alpha): fix the parser", 15).await?;
     wait_screen_clear(&pty, &["working"], 10).await?;
     let screen = pty.screen_text();
@@ -230,8 +239,7 @@ async fn messages_typed_during_the_start_are_answered_together() -> anyhow::Resu
 #[tokio::test]
 async fn a_harness_chosen_during_the_start_gets_the_message() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let mut slow = resume_scenario(&world);
-    slow.open_delay_ms = 20_000;
+    let slow = resume_scenario(&world).opens_once_file_exists(&world.path("never-written"));
     world.seed_fake_harness("slow", &slow);
     world.seed_fake_harness_as("quick", &echo_scenario(&world), false);
     let pty = spawn_tui(&world, &[])?;
@@ -249,8 +257,8 @@ async fn a_harness_chosen_during_the_start_gets_the_message() -> anyhow::Result<
 #[tokio::test]
 async fn leaving_a_screen_does_not_stop_the_start_behind_it() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let mut scenario = echo_scenario(&world);
-    scenario.open_delay_ms = 6_000;
+    let gate = world.path("open-the-session");
+    let scenario = echo_scenario(&world).opens_once_file_exists(&gate);
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
@@ -267,6 +275,7 @@ async fn leaving_a_screen_does_not_stop_the_start_behind_it() -> anyhow::Result<
         wait_screen_clear(&pty, &[shown], 5).await?;
         wait_screen(&pty, "Connecting to main", 5).await?;
     }
+    std::fs::write(&gate, "")?;
     wait_screen(&pty, "echo(model-alpha): first request", 15).await?;
     close(pty).await
 }
@@ -319,7 +328,7 @@ async fn messages_that_waited_when_acpc_ended_are_typed_in_again() -> anyhow::Re
     close(pty).await
 }
 
-fn working_scenario(world: &AcpcWorld) -> (Scenario, std::path::PathBuf) {
+fn working_scenario(world: &AcpcWorld) -> (Scenario, PathBuf) {
     let (mut scenario, resume_gate) = gated(world);
     scenario.capabilities.mid_turn_prompts = false;
     scenario.capabilities.mid_turn_steer = false;
@@ -377,12 +386,11 @@ async fn a_session_that_works_is_left_on_the_second_enter() -> anyhow::Result<()
     keep_it_busy(&pty).await?;
     resume_first(&pty, "question-0").await?;
     wait_screen(&pty, "Still working: long work · Enter again stops it", 5).await?;
-    settle(300).await;
     assert_screen_absent(&pty, "Opening the session");
     pty.write(ENTER)?;
     wait_screen(&pty, "Opening the session", 5).await?;
     assert_screen(&pty, "half an answer");
-    pty.write_str("a draft")?;
+    type_into_composer(&pty, "a draft").await?;
     std::fs::write(&resume_gate, "")?;
     wait_screen(&pty, "answer-0", 10).await?;
     wait_screen(&pty, "stopped: long work", 5).await?;

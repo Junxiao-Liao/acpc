@@ -82,7 +82,7 @@ async fn resumed_session(
 
     let pty = spawn_tui(&world, &["--continue"])?;
     wait_screen(&pty, "Worker · helper · done", 10).await?;
-    settle(300).await;
+    wait_screen_clear(&pty, &["Opening the session"], 10).await?;
     let conversation = pty.screen_text();
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;

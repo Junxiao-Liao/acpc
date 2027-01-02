@@ -52,7 +52,7 @@ async fn large_history_paging_and_checkpoint() -> anyhow::Result<()> {
     seed_turn_history(&world.data_dir, &cwd, 13, true, false).await?;
 
     let pty = spawn_tui(&world, &["--continue"])?;
-    wait_output(&pty, "answer-12", 20).await?;
+    wait_output(&pty, "answer-12").await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(
@@ -73,7 +73,7 @@ async fn large_history_paging_and_checkpoint() -> anyhow::Result<()> {
     let original_checksum = corrupt_checkpoint(&world.data_dir).await?;
 
     let pty = spawn_tui(&world, &["--continue"])?;
-    wait_output(&pty, "answer-12", 20).await?;
+    wait_output(&pty, "answer-12").await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(
@@ -95,7 +95,7 @@ async fn large_history_paging_and_checkpoint() -> anyhow::Result<()> {
         !screen.contains("answer-0"),
         "older turn visible before paging"
     );
-    page_until_visible(&pty, "answer-0", 15, 80).await?;
+    turn_pages_until_shown(&pty, PAGE_UP, "answer-0").await?;
     let final_screen = pty.screen_text();
     assert!(
         final_screen.contains("answer-0"),
@@ -161,15 +161,19 @@ async fn a_conversation_read_from_its_beginning_has_no_gap() -> anyhow::Result<(
     pty.write(&mouse_click(8, last_thought.0 as u16 + 1))?;
     wait_screen(&pty, "thought-69.", 5).await?;
 
-    page_until_visible(&pty, "question-0.", 30, 40).await?;
+    turn_pages_until_shown(&pty, PAGE_UP, "question-0.").await?;
     let mut missing: Vec<i64> = (0..TURNS).collect();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !missing.is_empty() && Instant::now() < deadline {
-        let screen = pty.screen_text();
+    let mut screen = pty.screen_text();
+    missing.retain(|turn| !screen.contains(&format!("answer-{turn}.")));
+    while !screen.contains("thought-69.") {
+        let before = screen;
+        screen =
+            press_and_wait_until(&pty, PAGE_DOWN, "the next page", |now| now != before).await?;
         missing.retain(|turn| !screen.contains(&format!("answer-{turn}.")));
-        pty.write(PAGE_DOWN)?;
-        settle(60).await;
     }
+    pty.write(END)?;
+    screen = wait_until_screen(&pty, "the last answer", |now| now.contains("answer-69.")).await?;
+    missing.retain(|turn| !screen.contains(&format!("answer-{turn}.")));
     assert!(missing.is_empty(), "turns {missing:?} are gone");
     wait_screen(&pty, "thought-69.", 5).await?;
     exit_tui(&pty).await?;

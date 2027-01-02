@@ -100,10 +100,12 @@ async fn sessions_stand_in_the_order_of_their_last_activity() -> anyhow::Result<
         let line = screen.lines().nth(row(title)).unwrap_or_default();
         assert!(line.contains(detail), "{detail}: {line}\n{screen}");
     }
+    wait_for_marked_row(&pty, "begun long ago").await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "answer to begun long ago", 10).await?;
     pty.write_str("/resume\r")?;
     wait_screen(&pty, "main · open", 10).await?;
+    wait_for_marked_row(&pty, "begun yesterday").await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "answer to begun yesterday", 10).await?;
     exit_tui(&pty).await?;
@@ -122,6 +124,7 @@ async fn a_pasted_title_finds_its_session() -> anyhow::Result<()> {
     wait_screen(&pty, "begun yesterday", 10).await?;
     pty.write_str("\u{1b}[200~begun yesterday\n\u{1b}[201~")?;
     wait_screen_clear(&pty, &["begun long ago", "other folder"], 5).await?;
+    wait_for_marked_row(&pty, "begun yesterday").await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "answer to begun yesterday", 10).await?;
     exit_tui(&pty).await?;
@@ -151,14 +154,11 @@ async fn a_chosen_session_stays_chosen_when_the_list_is_renewed() -> anyhow::Res
     pty.write_str("begun just now\r")?;
     wait_screen(&pty, "echo(model-alpha): begun just now", 10).await?;
     pty.write_str("/resume\r\u{1b}[B")?;
-    wait_screen(&pty, "main · open", 10).await?;
-    let screen = pty.screen_text();
-    assert!(
-        screen
-            .lines()
-            .any(|line| line.trim_start().starts_with("▸ begun yesterday")),
-        "{screen}"
-    );
+    wait_until_screen(&pty, "the renewed list with the chosen session", |screen| {
+        let is_chosen = |line: &str| line.trim_start().starts_with("▸ begun yesterday");
+        screen.contains("main · open") && screen.lines().any(is_chosen)
+    })
+    .await?;
     pty.write(ESC)?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
@@ -194,11 +194,20 @@ async fn every_session_is_found_however_many_there_are() -> anyhow::Result<()> {
     pty.write_str("/resume\r")?;
     wait_screen(&pty, "number 149", 10).await?;
     pty.write_str("very first")?;
-    wait_screen(&pty, "the very first one", 10).await?;
+    wait_for_marked_row(&pty, "the very first one").await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "answer to the very first one", 10).await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}
+
+async fn refuse_the_question_after_enter(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write(ENTER)?;
+    pty.write_str("n")?;
+    wait_screen_clear(pty, &["Delete session begun long ago?"], 5).await?;
+    assert_screen(pty, "begun long ago");
+    assert_screen_absent(pty, "Deleted session");
     Ok(())
 }
 
@@ -214,24 +223,20 @@ async fn deleting_inactive_and_active_sessions_requires_y() -> anyhow::Result<()
 
     pty.write_str("/resume\r")?;
     wait_screen(&pty, "begun yesterday", 10).await?;
+    wait_for_marked_row(&pty, "begun long ago").await?;
     wait_screen(&pty, "Del delete", 5).await?;
     pty.write(DELETE_KEY)?;
     wait_screen(&pty, "Delete session begun long ago?", 5).await?;
     wait_screen(&pty, "y delete · n/Esc cancel", 5).await?;
-    pty.write(ENTER)?;
-    settle(150).await;
-    assert_screen(&pty, "Delete session begun long ago?");
-    pty.write_str("n")?;
-    wait_screen_clear(&pty, &["Delete session begun long ago?"], 5).await?;
-    assert_screen(&pty, "begun long ago");
+    refuse_the_question_after_enter(&pty).await?;
 
     pty.write_str("long ago")?;
     wait_screen(&pty, "Ctrl+D delete", 5).await?;
     pty.write(CTRL_D)?;
     wait_screen(&pty, "Delete session begun long ago?", 5).await?;
-    pty.write(ENTER)?;
-    settle(150).await;
-    assert_screen(&pty, "Delete session begun long ago?");
+    refuse_the_question_after_enter(&pty).await?;
+    pty.write(CTRL_D)?;
+    wait_screen(&pty, "Delete session begun long ago?", 5).await?;
     pty.write_str("y")?;
     wait_screen(&pty, "Deleted session #", 5).await?;
     wait_screen_clear(&pty, &["begun long ago"], 5).await?;

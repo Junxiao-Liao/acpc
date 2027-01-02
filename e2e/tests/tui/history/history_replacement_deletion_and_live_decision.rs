@@ -75,7 +75,7 @@ async fn history_replacement_deletion_and_live_decision() -> anyhow::Result<()> 
     }
     pty.write_str("approval keep\r")?;
     wait_screen(&pty, "live approval survives paging", 6).await?;
-    page_until_visible(&pty, "answer-0", 10, 100).await?;
+    turn_pages_until_shown(&pty, PAGE_UP, "answer-0").await?;
     let screen = pty.screen_text();
     assert!(
         screen.contains("live approval survives paging"),

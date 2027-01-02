@@ -26,7 +26,6 @@ async fn history_commit_failure() -> anyhow::Result<()> {
     drop(connection);
 
     let pty = spawn_tui(&world, &[])?;
-    settle(800).await;
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("trigger write failure\r")?;
     wait_screen(&pty, "working", 10).await?;
@@ -39,22 +38,16 @@ async fn history_commit_failure() -> anyhow::Result<()> {
     }
     pty.write_str("my draft")?;
     std::fs::write(&gate, "")?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
+    wait_until("the failure to save", async || {
         let output = plain_output(&pty);
-        if output.contains("forced history failure") || output.contains("The session stopped") {
-            break;
-        }
-        if Instant::now() >= deadline {
-            let tail = plain_output(&pty);
-            anyhow::bail!(
-                "commit failure was not surfaced; screen:\n{}\noutput tail:\n{}",
-                pty.screen_text(),
-                tail_slice(&tail, 2000)
-            );
-        }
-        settle(100).await;
-    }
+        anyhow::ensure!(
+            output.contains("forced history failure") || output.contains("The session stopped"),
+            "{}",
+            pty.diagnostic_report()
+        );
+        Ok(())
+    })
+    .await?;
     wait_screen_clear(&pty, &["2 queued"], 10).await?;
     let screen = pty.screen_text();
     let places = ["first waiting", "/deep-research second waiting", "my draft"]

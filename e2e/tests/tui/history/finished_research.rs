@@ -80,7 +80,7 @@ async fn a_report_can_be_read_exported_and_forked_later() -> anyhow::Result<()> 
     pty.write(b"/fork")?;
     pty.write(ENTER)?;
     wait_screen(&pty, ", a copy of the previous one", 6).await?;
-    settle(800).await;
+    type_into_composer(&pty, "a later text").await?;
     assert_screen(&pty, "It is 330 metres tall [1].");
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());

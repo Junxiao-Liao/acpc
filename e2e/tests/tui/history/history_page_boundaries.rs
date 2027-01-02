@@ -26,7 +26,7 @@ async fn history_page_boundaries() -> anyhow::Result<()> {
     for count in [255i64, 256, 257, 513] {
         seed_history_boundary(&world.data_dir, &cwd, count).await?;
         let pty = spawn_tui(&world, &["--continue"])?;
-        wait_output(&pty, &format!("boundary-{count}"), 6).await?;
+        wait_output(&pty, &format!("boundary-{count}")).await?;
         exit_tui(&pty).await?;
         let outcome = pty.wait_exit(10).await?;
         assert!(

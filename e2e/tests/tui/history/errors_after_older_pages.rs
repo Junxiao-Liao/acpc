@@ -1,7 +1,6 @@
 use super::support::*;
 
 const EXPORT_FAILED: &str = "Not exported";
-const MESSAGE_LIFETIME: Duration = Duration::from_secs(5);
 
 #[tokio::test]
 async fn an_error_stays_in_its_place_when_older_pages_are_read() -> anyhow::Result<()> {
@@ -13,9 +12,8 @@ async fn an_error_stays_in_its_place_when_older_pages_are_read() -> anyhow::Resu
     wait_screen(&pty, "answer-119", 10).await?;
     pty.write_str("/export missing/folder/chat.md\r")?;
     wait_screen(&pty, EXPORT_FAILED, 5).await?;
-    tokio::time::sleep(MESSAGE_LIFETIME).await;
-    page_until_visible(&pty, "answer-3 ", 30, 60).await?;
-    assert_screen_absent(&pty, EXPORT_FAILED);
+    turn_pages_until_shown(&pty, PAGE_UP, "answer-3 ").await?;
+    wait_screen_clear(&pty, &[EXPORT_FAILED], 10).await?;
     pty.write(END)?;
     wait_screen(&pty, "answer-119", 5).await?;
     let screen = pty.screen_text();

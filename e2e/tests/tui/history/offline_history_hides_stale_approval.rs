@@ -7,7 +7,7 @@ async fn offline_history_hides_stale_approval() -> anyhow::Result<()> {
     let cwd = canonical_workspace(&world);
     seed_turn_history(&world.data_dir, &cwd, 13, false, true).await?;
     let pty = spawn_tui(&world, &["--continue"])?;
-    wait_output(&pty, "answer-12", 6).await?;
+    wait_output(&pty, "answer-12").await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;
     assert!(
