@@ -299,7 +299,10 @@ impl DecisionBroker {
 
     pub(super) async fn wait_until_announced_requests_can_be_answered(&self) {
         let mut being_announced = self.requests_being_announced.subscribe();
-        let _ = being_announced.wait_for(|count| *count == 0).await;
+        tokio::select! {
+            _ = being_announced.wait_for(|count| *count == 0) => {}
+            () = self.store.wait_for_storage_problem() => {}
+        }
     }
 
     pub(super) fn announce_request(&self) -> RequestAnnouncement {
