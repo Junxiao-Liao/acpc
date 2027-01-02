@@ -2,7 +2,9 @@ pub use crate::onboarding::support::*;
 pub use std::sync::Arc;
 pub use std::sync::atomic::{AtomicUsize, Ordering};
 
+use acpc_e2e::waiting::wait_until;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+pub use tokio::sync::Notify;
 
 pub enum ChunkedBody {
     Bytes(Vec<u8>),
@@ -22,7 +24,7 @@ pub struct ChunkedRoute {
     pub path: String,
     pub body: ChunkedBody,
     pub chunk_size: usize,
-    pub chunk_delay_ms: u64,
+    pub second_half_gate: Option<Arc<Notify>>,
     pub send_content_length: bool,
 }
 
@@ -30,6 +32,7 @@ pub struct ChunkedHttpServer {
     pub url: String,
     task: tokio::task::JoinHandle<()>,
     written: Arc<AtomicUsize>,
+    ended_bodies: Arc<AtomicUsize>,
 }
 
 impl ChunkedHttpServer {
@@ -44,6 +47,8 @@ impl ChunkedHttpServer {
         );
         let written = Arc::new(AtomicUsize::new(0));
         let server_written = Arc::clone(&written);
+        let ended_bodies = Arc::new(AtomicUsize::new(0));
+        let server_ended_bodies = Arc::clone(&ended_bodies);
         let task = tokio::spawn(async move {
             loop {
                 let accepted = listener.accept().await;
@@ -52,6 +57,7 @@ impl ChunkedHttpServer {
                 };
                 let routes = Arc::clone(&routes);
                 let written = Arc::clone(&server_written);
+                let ended_bodies = Arc::clone(&server_ended_bodies);
                 tokio::spawn(async move {
                     let mut head = Vec::new();
                     let mut byte = [0u8; 1];
@@ -95,6 +101,7 @@ impl ChunkedHttpServer {
                         return;
                     }
                     write_chunked_body(&mut stream, route, written).await;
+                    ended_bodies.fetch_add(1, Ordering::SeqCst);
                     let _ = stream.shutdown().await;
                 });
             }
@@ -103,11 +110,17 @@ impl ChunkedHttpServer {
             url: format!("http://127.0.0.1:{port}"),
             task,
             written,
+            ended_bodies,
         })
     }
 
-    pub fn written_bytes(&self) -> usize {
-        self.written.load(Ordering::SeqCst)
+    pub async fn written_bytes_once_a_body_ended(&self) -> anyhow::Result<usize> {
+        wait_until("the end of the answer of the download server", async || {
+            let ended = self.ended_bodies.load(Ordering::SeqCst);
+            anyhow::ensure!(ended > 0, "no answer ended");
+            Ok(self.written.load(Ordering::SeqCst))
+        })
+        .await
     }
 }
 
@@ -125,7 +138,14 @@ async fn write_chunked_body(
     let chunk_size = route.chunk_size.clamp(1, 1024 * 1024);
     let zeroes = vec![0u8; chunk_size];
     let mut offset = 0usize;
+    let half = route.body.len() / 2;
+    let mut closed_gate = route.second_half_gate.as_ref();
     while offset < route.body.len() {
+        if offset >= half
+            && let Some(gate) = closed_gate.take()
+        {
+            gate.notified().await;
+        }
         let end = (offset + chunk_size).min(route.body.len());
         let result = match &route.body {
             ChunkedBody::Bytes(bytes) => stream.write_all(&bytes[offset..end]).await,
@@ -139,9 +159,6 @@ async fn write_chunked_body(
         }
         written.fetch_add(end - offset, Ordering::SeqCst);
         offset = end;
-        if route.chunk_delay_ms > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(route.chunk_delay_ms)).await;
-        }
     }
 }
 
@@ -149,7 +166,7 @@ pub fn release_routes(
     asset_name: &str,
     archive_bytes: Vec<u8>,
     chunk_size: usize,
-    chunk_delay_ms: u64,
+    second_half_gate: Option<Arc<Notify>>,
 ) -> Vec<ChunkedRoute> {
     let digest = sha256_hex(&archive_bytes);
     vec![
@@ -157,14 +174,14 @@ pub fn release_routes(
             path: format!("/download/9.9.9-test/{asset_name}"),
             body: ChunkedBody::Bytes(archive_bytes),
             chunk_size,
-            chunk_delay_ms,
+            second_half_gate,
             send_content_length: true,
         },
         ChunkedRoute {
             path: "/download/9.9.9-test/SHA256SUMS.txt".into(),
             body: ChunkedBody::Bytes(format!("{digest}  {asset_name}\n").into_bytes()),
             chunk_size: 1024,
-            chunk_delay_ms: 0,
+            second_half_gate: None,
             send_content_length: true,
         },
     ]
@@ -176,6 +193,16 @@ pub fn install_script_path(name: &str) -> std::path::PathBuf {
         .expect("workspace root")
         .join("scripts/install")
         .join(name)
+}
+
+pub async fn let_the_download_end_once_it_shows_a_percentage(
+    pty: &acpc_e2e::pty::PtySessionHandle,
+    second_half_gate: &Notify,
+) -> anyhow::Result<()> {
+    pty.wait_until_screen("a percentage below 100", percent_below_100)
+        .await?;
+    second_half_gate.notify_one();
+    Ok(())
 }
 
 pub fn percent_below_100(output: &str) -> bool {

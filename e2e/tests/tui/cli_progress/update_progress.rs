@@ -29,8 +29,14 @@ async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Resu
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "tty-update-bin")?;
     let archive_bytes = noisy_update_archive(&world, asset_name, 512 * 1024)?;
-    let server =
-        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 20)).await?;
+    let second_half_gate = Arc::new(Notify::new());
+    let server = ChunkedHttpServer::start(release_routes(
+        asset_name,
+        archive_bytes,
+        16 * 1024,
+        Some(Arc::clone(&second_half_gate)),
+    ))
+    .await?;
     let env = update_env(&server);
     let args = vec![
         "update".to_owned(),
@@ -45,6 +51,7 @@ async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Resu
         110,
         32,
     )?;
+    let_the_download_end_once_it_shows_a_percentage(&pty, &second_half_gate).await?;
     let outcome = pty.wait_exit(20).await?;
     let raw = String::from_utf8_lossy(&outcome.output).into_owned();
     assert!(
@@ -96,7 +103,8 @@ async fn update_tty_no_color_disables_redraws() -> anyhow::Result<()> {
     let copied = copied_update_binary(&world, "no-color-update-bin")?;
     let archive_bytes = noisy_update_archive(&world, asset_name, 64 * 1024)?;
     let server =
-        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
+        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, None))
+            .await?;
     let mut env = update_env(&server);
     env.push(("NO_COLOR".into(), "1".into()));
     let args = vec![
@@ -140,7 +148,8 @@ async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
     let copied = copied_update_binary(&world, "piped-update-bin")?;
     let archive_bytes = noisy_update_archive(&world, asset_name, 64 * 1024)?;
     let server =
-        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, 2)).await?;
+        ChunkedHttpServer::start(release_routes(asset_name, archive_bytes, 16 * 1024, None))
+            .await?;
     let mut command = tokio::process::Command::new(&copied);
     command
         .arg("update")
@@ -196,7 +205,7 @@ async fn update_refuses_an_archive_that_says_it_is_too_large() -> anyhow::Result
         path: format!("/download/9.9.9-test/{asset_name}"),
         body: ChunkedBody::Zeros { len: total },
         chunk_size: 128 * 1024,
-        chunk_delay_ms: 2,
+        second_half_gate: None,
         send_content_length: true,
     }])
     .await?;
@@ -227,8 +236,7 @@ async fn update_refuses_an_archive_that_says_it_is_too_large() -> anyhow::Result
         "oversized archive error missing size-limit detail:\n{}",
         updated.stderr
     );
-    settle(150).await;
-    let written = server.written_bytes();
+    let written = server.written_bytes_once_a_body_ended().await?;
     assert!(
         written < total,
         "client consumed the whole oversized archive before failing: {written} bytes written"
