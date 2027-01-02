@@ -26,7 +26,6 @@ async fn up_recalls_the_first_of_many_prompts() -> anyhow::Result<()> {
     wait_screen(&pty, "old prompt 250", 5).await?;
     for _ in 1..EARLIER_PROMPTS {
         pty.write(UP)?;
-        settle(10).await;
     }
     wait_screen(&pty, "old prompt 001", 10).await?;
     exit_success(pty, "prompt history TUI").await?;

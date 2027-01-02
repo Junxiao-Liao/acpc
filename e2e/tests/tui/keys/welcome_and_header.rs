@@ -90,22 +90,22 @@ async fn welcome_card_shows_workspace_roster_and_header_replaces_plus_counts() -
     );
 
     pty.resize(60, 20)?;
-    settle(250).await;
-    let narrow = pty.screen_text();
-    assert_ne!(
-        screen_row(&narrow, "/connect").expect("/connect row narrow"),
-        screen_row(&narrow, "/resume").expect("/resume row narrow"),
-        "narrow welcome card should stack actions in 1 column:\n{narrow}"
-    );
-    for command in ["/connect", "/tiers", "/resume", "/help"] {
-        assert!(
-            narrow.contains(command),
-            "missing {command:?} at 60x20:\n{narrow}"
-        );
-    }
+    let commands = ["/connect", "/tiers", "/resume", "/help"];
+    wait_until_screen(
+        &pty,
+        "a narrow card with its actions in 1 column",
+        |narrow| {
+            commands.iter().all(|command| narrow.contains(command))
+                && screen_row(narrow, "/connect") != screen_row(narrow, "/resume")
+        },
+    )
+    .await?;
 
     pty.resize(120, 36)?;
-    settle(200).await;
+    wait_until_screen(&pty, "a wide card with its actions in 2 columns", |wide| {
+        wide.contains("/connect") && screen_row(wide, "/connect") == screen_row(wide, "/resume")
+    })
+    .await?;
     click_text(&pty, "/tiers")?;
     wait_screen(&pty, TIERS_SCREEN, 5).await?;
     pty.write(ESC)?;

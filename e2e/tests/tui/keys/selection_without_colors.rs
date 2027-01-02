@@ -37,7 +37,7 @@ async fn the_selected_value_is_marked_without_colors() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, "1-tier", 5).await?;
-    settle(200).await;
+    wait_screen_clear(&pty, &["Loading"], 5).await?;
 
     let mut parser = vt100::Parser::new(terminal_nonzero(ROWS), terminal_nonzero(COLS), 0);
     parser.process(&pty.captured_output());

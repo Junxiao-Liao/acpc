@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::waiting::wait_until;
 
 pub fn terminal_nonzero(value: u16) -> NonZero<u16> {
     NonZero::new(value.max(1)).expect("terminal dimension")
@@ -36,20 +37,24 @@ async fn hover_highlight() -> anyhow::Result<()> {
     seed_python_trio(&world, &scenario).await?;
     let pty = spawn_tui(&world, ROWS)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
-    type_line(&pty, "detail test").await?;
-    wait_screen(&pty, "detail done", 8).await?;
-    settle(300).await;
+    send_and_wait_for_the_end(&pty, "detail test", "detail done").await?;
     let row_zero = pty
         .screen_text()
         .lines()
         .position(|line| line.contains("▸ Thought"))
         .expect("thinking fold row before hover");
     pty.write(&mouse_move(12, row_zero as u16 + 1))?;
-    settle(350).await;
-
-    let capture = pty.captured_output();
-    let mut parser = vt100::Parser::new(terminal_nonzero(ROWS), terminal_nonzero(COLS), 0);
-    parser.process(&capture);
+    let parser = wait_until("an underlined row under the pointer", async || {
+        pty.finish_drawing().await;
+        let mut parser = vt100::Parser::new(terminal_nonzero(ROWS), terminal_nonzero(COLS), 0);
+        parser.process(&pty.captured_output());
+        let is_underlined = (0..COLS)
+            .filter_map(|column| parser.screen().cell(row_zero as u16, column))
+            .any(vt100::Cell::underline);
+        anyhow::ensure!(is_underlined, "{}", pty.diagnostic_report());
+        Ok(parser)
+    })
+    .await?;
     let screen = parser.screen();
     let contents = screen.contents();
     let lines: Vec<&str> = contents.lines().collect();

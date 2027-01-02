@@ -1,6 +1,6 @@
 use super::support::*;
 
-const LEAVES_THE_SCREEN: &[u8] = b"\x1b[?1049l";
+const BETWEEN_TWO_TYPED_LETTERS: Duration = Duration::from_millis(10);
 const THEN_READ_A_LINE: &str = "\"$0\" \"$@\"; read -r line; echo \"the shell read: $line\"";
 
 #[tokio::test]
@@ -39,23 +39,10 @@ async fn keys_typed_after_quitting_reach_the_next_program() -> anyhow::Result<()
     wait_screen(&pty, "cancelling", 5).await?;
     pty.write(CTRL_C)?;
     wait_screen(&pty, "Ctrl+C again to exit", 5).await?;
-    pty.write(CTRL_C)?;
-    let quitting = Instant::now();
-    while !pty
-        .captured_output()
-        .windows(LEAVES_THE_SCREEN.len())
-        .any(|bytes| bytes == LEAVES_THE_SCREEN)
-    {
-        assert!(
-            quitting.elapsed() < Duration::from_secs(5),
-            "the app keeps the screen: {}",
-            pty.diagnostic_report()
-        );
-        tokio::time::sleep(Duration::from_millis(2)).await;
-    }
+    exit_tui(&pty).await?;
     for letter in "echo next".chars() {
         pty.write_str(&letter.to_string())?;
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(BETWEEN_TWO_TYPED_LETTERS).await;
     }
     pty.write(ENTER)?;
     wait_screen(&pty, "the shell read: echo next", 10).await?;

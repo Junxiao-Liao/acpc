@@ -99,43 +99,34 @@ pub fn echo_count(screen: &str) -> usize {
     screen.matches("echo(model-alpha):").count()
 }
 
-pub async fn wait_echo_increase(
+async fn send_keys_and_wait_for_the_echo(
     pty: &PtySessionHandle,
-    before: usize,
-    timeout_secs: u64,
-) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        let screen = pty.screen_text();
-        if echo_count(&screen) > before {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            anyhow::bail!("echo did not arrive; screen:\n{screen}");
-        }
-        settle(50).await;
+    keys: &[&[u8]],
+) -> anyhow::Result<String> {
+    let echoes = echo_count(&pty.screen_text()) + 1;
+    for chunk in keys {
+        pty.write(chunk)?;
     }
+    pty.write(ENTER)?;
+    wait_until_screen(
+        pty,
+        &format!("echo {echoes} and the end of the turn"),
+        |screen| echo_count(screen) == echoes && screen.contains(COMPOSER),
+    )
+    .await
 }
 
-pub async fn keyboard_stage(
+async fn keyboard_stage(
     pty: &PtySessionHandle,
     label: &str,
     keys: &[&[u8]],
     expected: &str,
 ) -> anyhow::Result<()> {
-    let before = echo_count(&pty.screen_text());
-    for chunk in keys {
-        pty.write(chunk)?;
-        settle(150).await;
-    }
-    pty.write(ENTER)?;
-    wait_echo_increase(pty, before, 6).await?;
-    let screen = pty.screen_text();
-    let lines: Vec<&str> = screen
+    let screen = send_keys_and_wait_for_the_echo(pty, keys).await?;
+    let last = screen
         .lines()
-        .filter(|line| line.contains("echo(model-alpha)"))
-        .collect();
-    let last = lines.last().copied().unwrap_or_default();
+        .rfind(|line| line.contains("echo(model-alpha)"))
+        .unwrap_or_default();
     anyhow::ensure!(
         last.contains(expected),
         "{label}: expected {expected:?} in echo {last:?}; screen:\n{screen}"
@@ -144,8 +135,7 @@ pub async fn keyboard_stage(
 }
 
 async fn exercise_multiline_editing(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    let before = echo_count(&pty.screen_text());
-    for chunk in [
+    let keys = [
         &b"l1"[..],
         b"\x1b\r",
         b"l2",
@@ -153,22 +143,13 @@ async fn exercise_multiline_editing(pty: &PtySessionHandle) -> anyhow::Result<()
         b"S",
         b"\x1b[1;5F",
         b"E",
-    ] {
-        pty.write(chunk)?;
-        settle(150).await;
-    }
-    pty.write(ENTER)?;
-    wait_echo_increase(pty, before, 6).await?;
+    ];
+    send_keys_and_wait_for_the_echo(pty, &keys).await?;
     assert_screen(pty, "Sl1");
     assert_screen(pty, "l2E");
 
-    let before = echo_count(&pty.screen_text());
-    for chunk in [&b"k1"[..], b"\x1b\r", b"k2", b"\x1b[H", b"X"] {
-        pty.write(chunk)?;
-        settle(150).await;
-    }
-    pty.write(ENTER)?;
-    wait_echo_increase(pty, before, 6).await?;
+    let keys = [&b"k1"[..], b"\x1b\r", b"k2", b"\x1b[H", b"X"];
+    send_keys_and_wait_for_the_echo(pty, &keys).await?;
     assert_screen(pty, "Xk2");
     Ok(())
 }
@@ -176,34 +157,20 @@ async fn exercise_multiline_editing(pty: &PtySessionHandle) -> anyhow::Result<()
 async fn exercise_resume_filter_editing(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/resume").await?;
     wait_screen(pty, "Enter open", 5).await?;
-    pty.write_str("alpha beta")?;
-    settle(300).await;
-    pty.write(b"\x1b[127;5u")?;
-    settle(300).await;
-    pty.write_str("gamma")?;
-    settle(300).await;
-    assert_screen(pty, "alpha gamma");
-    pty.write(b"\x17")?;
-    settle(300).await;
-    pty.write_str("delta")?;
-    settle(300).await;
-    pty.write(b"\x08")?;
-    settle(300).await;
+    press_and_wait_for_text(pty, b"alpha beta", "alpha beta").await?;
+    press_and_wait_until_gone(pty, b"\x1b[127;5u", "alpha beta").await?;
+    press_and_wait_for_text(pty, b"gamma", "alpha gamma").await?;
+    press_and_wait_until_gone(pty, b"\x17", "alpha gamma").await?;
+    press_and_wait_for_text(pty, b"delta", "alpha delta").await?;
+    press_and_wait_until_gone(pty, b"\x08", "alpha delta").await?;
     assert_screen(pty, "alpha delt");
-    assert_screen_absent(pty, "alpha delta");
-    pty.write_str("epsilon")?;
-    settle(300).await;
-    assert_screen(pty, "alpha deltepsilon");
+    press_and_wait_for_text(pty, b"epsilon", "alpha deltepsilon").await?;
     pty.write(b"\x1b[H")?;
-    settle(150).await;
     pty.write(b"\x1b[1;5C")?;
-    settle(150).await;
-    pty.write(b"\x1bd")?;
-    settle(300).await;
-    assert_screen_absent(pty, "alpha epsilon");
+    press_and_wait_until_gone(pty, b"\x1bd", "deltepsilon").await?;
     assert_screen(pty, "alpha");
-    pty.write(ESC)?;
-    settle(300).await;
+    press_and_wait_for_text(pty, ESC, "title, folder or harness").await?;
+    press_and_wait_until_gone(pty, ESC, "Enter open").await?;
     Ok(())
 }
 

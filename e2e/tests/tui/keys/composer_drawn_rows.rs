@@ -27,9 +27,7 @@ async fn replace_draft(pty: &PtySessionHandle, draft: &str) -> anyhow::Result<()
     pty.write_str(TEXT_END)?;
     pty.write_str(&"\x7f".repeat(130))?;
     wait_screen(pty, "Type a message", 5).await?;
-    pty.write_str(draft)?;
-    settle(200).await;
-    Ok(())
+    pty.write_str(draft)
 }
 
 fn three_rows_of_words() -> String {
@@ -116,7 +114,7 @@ async fn measures_wide_characters_and_pastes_as_drawn(
 async fn keeps_eol_character_visible_beside_cursor(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let edge = format!("{}`", "z".repeat(36));
     replace_draft(pty, &edge).await?;
-    assert_screen(pty, &format!("▸ {}`", "z".repeat(36)));
+    wait_screen(pty, &format!("▸ {}`", "z".repeat(36)), 5).await?;
     pty.write_str("s")?;
     wait_screen(pty, "  s", 5).await?;
     assert_screen(pty, &format!("▸ {}`", "z".repeat(36)));
@@ -125,8 +123,8 @@ async fn keeps_eol_character_visible_beside_cursor(pty: &PtySessionHandle) -> an
 
 async fn recalls_messages_only_beyond_the_outer_rows(pty: &PtySessionHandle) -> anyhow::Result<()> {
     replace_draft(pty, &three_rows_of_words()).await?;
-    pty.write_str(&UP_KEY.repeat(2))?;
-    settle(200).await;
+    let in_first_row = format!("{}X{}", "a".repeat(10), "a".repeat(10));
+    typed_mark_lands_at(pty, &UP_KEY.repeat(2), &in_first_row).await?;
     assert_screen(pty, &"e".repeat(10));
     pty.write_str(UP_KEY)?;
     wait_screen(pty, "▸ an earlier message", 5).await?;
@@ -152,10 +150,9 @@ async fn up_and_down_follow_the_drawn_rows() -> anyhow::Result<()> {
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, ROWS)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
-    type_line(&pty, "an earlier message").await?;
-    wait_screen(&pty, "first answer", 8).await?;
+    send_and_wait_for_the_end(&pty, "an earlier message", "first answer").await?;
     pty.resize(NARROW, ROWS)?;
-    settle(300).await;
+    wait_screen(&pty, "/help", 5).await?;
 
     moves_through_rows_wrapped_at_words(&pty).await?;
     passes_full_rows_without_spaces(&pty).await?;

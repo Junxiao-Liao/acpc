@@ -1,10 +1,8 @@
 use super::support::*;
 
 async fn render_markdown_and_copy_transcript_row(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    type_line(pty, "hello a4").await?;
-    wait_screen(pty, "echo(model-alpha): hello a4", 8).await?;
-    type_line(pty, "markdown test").await?;
-    wait_screen(pty, "fn main() {}", 8).await?;
+    send_and_wait_for_the_end(pty, "hello a4", "echo(model-alpha): hello a4").await?;
+    send_and_wait_for_the_end(pty, "markdown test", "fn main() {}").await?;
     for marker in [
         "Title",
         "• item with bold and code",
@@ -30,27 +28,22 @@ fn lead_effort_row(screen: &str) -> &str {
         .unwrap_or_default()
 }
 
-async fn wait_for_saved_effort(pty: &PtySessionHandle) -> String {
-    for _ in 0..50 {
-        settle(100).await;
-        let screen = pty.screen_text();
-        if !lead_effort_row(&screen).contains("default") {
-            return screen;
-        }
-    }
-    pty.screen_text()
+async fn wait_for_saved_effort(pty: &PtySessionHandle) -> anyhow::Result<String> {
+    wait_until_screen(pty, "the saved effort of the lead", |screen| {
+        let row = lead_effort_row(screen);
+        !row.is_empty() && !row.contains("default")
+    })
+    .await
 }
 
 async fn assert_alt_effort_shortcuts_are_unbound(pty: &PtySessionHandle) -> anyhow::Result<()> {
     for _ in 0..2 {
         pty.write(b"\x1b.")?;
-        settle(150).await;
         pty.write(b"\x1b,")?;
-        settle(150).await;
     }
     type_line(pty, "/tiers").await?;
     wait_screen(pty, TIERS_SCREEN, 5).await?;
-    let screen = wait_for_saved_effort(pty).await;
+    let screen = wait_for_saved_effort(pty).await?;
     let effort_row = lead_effort_row(&screen);
     assert!(
         effort_row.contains(" low")
@@ -66,11 +59,8 @@ async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow
     render_markdown_and_copy_transcript_row(pty).await?;
     type_line(pty, "/tiers").await?;
     wait_screen(pty, TIERS_SCREEN, 5).await?;
-    settle(500).await;
-    pty.write(DOWN)?;
-    settle(120).await;
-    pty.write(DOWN)?;
-    settle(120).await;
+    wait_screen_clear(pty, &["Loading"], 5).await?;
+    focus_row_down(pty, "Model", 4).await?;
     pty.write(ENTER)?;
     wait_screen(pty, "Lead model · ", 5).await?;
     pty.write(DOWN)?;
@@ -81,8 +71,7 @@ async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow
     wait_screen(pty, "● Medium", 3).await?;
     pty.write(LEFT)?;
     wait_screen(pty, "● Low", 3).await?;
-    pty.write(ENTER)?;
-    settle(400).await;
+    press_and_wait_until_gone(pty, ENTER, "Lead model · ").await?;
     assert_screen(pty, "model-alpha");
     assert_screen_absent(pty, "[Save]");
     pty.write(ESC)?;
@@ -118,26 +107,23 @@ async fn exercise_themes_and_connect_tabs(pty: &PtySessionHandle) -> anyhow::Res
 async fn round_trip_topology_change(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
     wait_screen(pty, TIERS_SCREEN, 5).await?;
-    settle(250).await;
+    wait_screen_clear(pty, &["Loading"], 5).await?;
     for _ in 0..12 {
         pty.write(UP)?;
     }
-    settle(150).await;
-    pty.write(RIGHT)?;
-    settle(250).await;
-    assert_screen(pty, "Delegation");
+    wait_for_marked_row(pty, "Mode ").await?;
+    press_and_wait_for_text(pty, RIGHT, "Delegation").await?;
     assert_screen(pty, "Optional");
     assert_screen(pty, "Required");
     assert_screen_absent(pty, "[Save]");
     assert_screen_absent(pty, "Discard unsaved changes?");
-    pty.write(LEFT)?;
-    settle(180).await;
+    press_and_wait_until_gone(pty, LEFT, "Delegation").await?;
     pty.write(ESC)?;
     wait_screen(pty, COMPOSER, 5).await?;
     assert_screen_absent(pty, "Discard unsaved changes?");
     type_line(pty, "/tiers").await?;
     wait_screen(pty, TIERS_SCREEN, 5).await?;
-    settle(400).await;
+    wait_screen_clear(pty, &["Loading"], 5).await?;
     assert!(
         !pty.screen_text()
             .lines()
@@ -180,15 +166,24 @@ async fn assert_help_and_status_bar_omit_removed_shortcuts(
     );
     assert_screen_absent(pty, "copy:on");
     wait_screen_clear(pty, &["Theme: light"], 10).await?;
-    let before_ctrl_s = pty.screen_text();
+    let before_ctrl_s = without_composer(&pty.screen_text());
     pty.write(b"\x13")?;
-    settle(500).await;
+    type_into_composer(pty, "typed later").await?;
     assert_eq!(
-        pty.screen_text(),
+        without_composer(&pty.screen_text()),
         before_ctrl_s,
         "unbound Ctrl+S changed the rendered screen"
     );
+    clear_composer(pty, "typed later").await?;
     Ok(())
+}
+
+fn without_composer(screen: &str) -> Vec<String> {
+    screen
+        .lines()
+        .filter(|line| !line.contains('▸'))
+        .map(|line| line.trim_end().to_owned())
+        .collect()
 }
 
 async fn exercise_theme_connect_topology_and_copy_mode(
@@ -240,9 +235,7 @@ async fn verify_reopened_effort(world: &AcpcWorld, records_file: &Path) -> anyho
     world.write_harness_scenario("main", &reopened_scenario);
     let reopened = spawn_tui(world, ROWS)?;
     wait_screen(&reopened, COMPOSER_OFFLINE, 10).await?;
-    type_line(&reopened, "effort probe").await?;
-    wait_screen(&reopened, "effort(low)", 8).await?;
-    let reopen_screen = reopened.screen_text();
+    let reopen_screen = send_and_wait_for_the_end(&reopened, "effort probe", "effort(low)").await?;
     let header = reopen_screen.lines().next().unwrap_or_default();
     assert!(
         header.contains("main/model-alpha/low"),

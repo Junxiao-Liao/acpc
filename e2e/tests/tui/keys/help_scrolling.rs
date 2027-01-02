@@ -11,10 +11,9 @@ async fn help_scrolls_back_at_once_after_reaching_the_end() -> anyhow::Result<()
     let pty = spawn_tui(&world, SHORT_ROWS)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/help").await?;
-    wait_screen(&pty, "/connect", 5).await?;
+    wait_screen(&pty, "acpc › Help", 5).await?;
     for _ in 0..8 {
         pty.write(PAGE_DOWN)?;
-        settle(60).await;
     }
     wait_screen(&pty, "Ctrl+C", 5).await?;
     pty.write(UP)?;
