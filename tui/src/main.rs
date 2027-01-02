@@ -47,6 +47,7 @@ use anyhow::{anyhow, ensure};
 use arguments::Arguments;
 use clap::Parser;
 use cli::piped_input::with_piped_input;
+use cli::resume_arguments::CHOOSE_FROM_LIST;
 use cli::saved_sessions::{choose_session, find_session};
 use cli::session_tiers::session_orchestration;
 use cli::terminal_output::{stdout_is_closed, write_stderr_line};
@@ -83,7 +84,7 @@ async fn run() -> anyhow::Result<()> {
     if let Some(outcome) = acpc_core::worker_process::run_if_requested(PROGRAM, &raw_args).await {
         return outcome;
     }
-    let args = Arguments::parse();
+    let args = Arguments::parse().with_resume_command_as_option();
     let bridge_token = args.hosted.bridge_token.clone().or_else(|| {
         ["ACPC_REMOTE_CONTROL_TOKEN", "ACPC_BRIDGE_TOKEN"]
             .into_iter()
@@ -322,7 +323,7 @@ async fn parse_resume_arg(
     }
     match resume {
         None => Ok((None, false)),
-        Some("pick") => Ok((None, true)),
+        Some(CHOOSE_FROM_LIST) => Ok((None, true)),
         Some(value) => Ok((Some(find_session(store, value).await?), false)),
     }
 }

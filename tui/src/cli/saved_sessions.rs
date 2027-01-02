@@ -94,3 +94,9 @@ fn description(name: String, session: &LocalSessionSummary) -> [String; 4] {
         session.title.clone().unwrap_or_default(),
     ]
 }
+
+pub(crate) async fn tell_how_to_resume(store: &LocalEventStore, id: Uuid) {
+    if matches!(store.latest_turn_start(id).await, Ok(Some(_))) {
+        write_stderr_line(t!(cli::RESUME_HINT, id = id));
+    }
+}

@@ -18,12 +18,16 @@ Without a text, a session opens. With one, `acpc` answers it and exits, see [Run
 | `-m`, `--model <model>` | Model of the lead |
 | `-C`, `--cwd <folder>` | Folder to work in |
 | `-c`, `--continue` | Open the latest session of this folder |
-| `-r`, `--resume [session]` | Open this session, or choose one |
+| `-r`, `--resume [session]` | Same as `acpc resume` |
 | `--plain` | Print line by line |
 
 ## Tiers for one session
 
 `--worker`, `--worker-model`, `--worker-candidate`, `--middle`, `--middle-model`, `--middle-candidate` and `--delegation-policy` replace the saved [tiers](../teams/tiers.md).
+
+## acpc resume
+
+`acpc resume <session>` opens this session, and `acpc resume` lets you choose one. The start of the ID is enough. `--harness`, `--model`, `--cwd` and `--plain` work as above.
 
 ## acpc harness
 

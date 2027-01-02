@@ -25,6 +25,7 @@ use super::runner_support::{
     BridgeActivity, auto_open_pending_form, driver_failure, next_bridge_activity,
     next_decision_event, next_history_batch, poll_login,
 };
+use crate::cli::saved_sessions::tell_how_to_resume;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
@@ -421,6 +422,7 @@ impl AppEventLoop {
     }
 
     async fn shut_down(mut self) {
+        let last_session = self.state.session.logical_session_id;
         if self.is_saving_settings() {
             write_stderr_line(t!(app::SAVING_BEFORE_EXIT));
         }
@@ -443,5 +445,8 @@ impl AppEventLoop {
             live.leave(&self.store, SESSION_SHUTDOWN_LIMIT).await;
         }
         wait_until_stopped(self.state.session.stopping_session).await;
+        if let Some(id) = last_session {
+            tell_how_to_resume(&self.store, id).await;
+        }
     }
 }

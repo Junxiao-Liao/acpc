@@ -9,6 +9,7 @@ use rust_i18n::t;
 use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
+use crate::cli::saved_sessions::tell_how_to_resume;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::launch_session::{self, LaunchInput};
 use crate::strings::cli;
@@ -73,6 +74,7 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
         headless_posture: launch.headless_posture,
     };
     program_is_ready();
+    let is_conversation = launch.prompt.is_none();
     let result = Box::pin(terminal::run_plain_or_oneshot(
         &mut session,
         store,
@@ -82,6 +84,9 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
     ))
     .await;
     session.shutdown().await;
+    if is_conversation {
+        tell_how_to_resume(store, logical_session_id).await;
+    }
     result
 }
 

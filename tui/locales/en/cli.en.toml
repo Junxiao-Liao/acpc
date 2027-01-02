@@ -28,6 +28,8 @@ Examples:
 "cli.help_list_native" = "Print the sessions the harness keeps itself, one JSON object per line"
 "cli.help_continue" = "Open the latest session of this folder"
 "cli.help_resume" = "Open this session, or choose one from a list; the start of its id is enough"
+"cli.help_resume_session" = "Id of the session, or its start; without it, choose from a list"
+"cli.resume_hint" = "Continue with: acpc resume %{id}"
 "cli.help_replay" = "Print the stored events of a session, one JSON object per line"
 "cli.help_after_seq" = "Only the events after this number"
 "cli.help_data_dir" = "Folder of the sessions and settings"

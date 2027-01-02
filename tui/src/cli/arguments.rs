@@ -4,6 +4,7 @@ use acpc_core::TierCandidate;
 use clap::{Args, Parser, Subcommand};
 use rust_i18n::t;
 
+use super::resume_arguments::{CHOOSE_FROM_LIST, ResumeArguments};
 use super::tier_arguments::{LimitChange, parse_candidate, parse_limit};
 use crate::strings::cli;
 
@@ -75,7 +76,7 @@ pub(crate) struct SessionArguments {
         long = "resume",
         value_name = "SESSION",
         num_args = 0..=1,
-        default_missing_value = "pick",
+        default_missing_value = CHOOSE_FROM_LIST,
         conflicts_with_all = ["replay", "list_native", "remote_host"],
         help = t!(cli::HELP_RESUME).into_owned()
     )]
@@ -261,6 +262,8 @@ pub(crate) enum CliCommand {
         #[command(subcommand)]
         action: ConfigCommand,
     },
+    #[command(about = t!(cli::HELP_RESUME).into_owned())]
+    Resume(ResumeArguments),
     #[command(about = t!(cli::ABOUT_SESSIONS).into_owned())]
     Sessions {
         #[command(subcommand)]

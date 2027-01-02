@@ -25,7 +25,7 @@ pub(crate) async fn run(
             None | Some(SessionsCommand::List) => run_sessions(store).await,
             Some(SessionsCommand::Delete { id }) => delete_session(store, &id).await,
         },
-        CliCommand::Update { .. } | CliCommand::Uninstall { .. } => Ok(()),
+        CliCommand::Resume(_) | CliCommand::Update { .. } | CliCommand::Uninstall { .. } => Ok(()),
     }
 }
 
