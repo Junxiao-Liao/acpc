@@ -15,6 +15,10 @@ async fn bare_command_autodetect() -> anyhow::Result<()> {
         &[
             ("PATH".into(), merged_path.clone()),
             ("ACPC_FAKE_SCENARIO".into(), scenario_json),
+            (
+                "ACPC_FAKE_ACP_BIN".into(),
+                acpc_e2e::resolve_fake_acp_bin().display().to_string(),
+            ),
         ],
     )?;
 

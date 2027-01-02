@@ -17,7 +17,7 @@ fn main() {
     if !valid {
         std::process::exit(1);
     }
-    let status = std::process::Command::new(acpc_e2e::target_binary("fake_acp"))
+    let status = std::process::Command::new(acpc_e2e::resolve_fake_acp_bin())
         .status()
         .unwrap_or_else(|_| std::process::exit(1));
     std::process::exit(status.code().unwrap_or(1));
