@@ -1,5 +1,5 @@
 use crate::failure_details::{ShownAsyncChild, show};
-use crate::waiting::at_least_the_longest_wait;
+use crate::waiting::{LOG_WAIT_VARIABLE, LONGER_THAN_THE_LOG_NEEDS, at_least_the_longest_wait};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -66,6 +66,7 @@ impl AcpcWorld {
         command
             .arg("--data-dir")
             .arg(&self.data_dir)
+            .env(LOG_WAIT_VARIABLE, LONGER_THAN_THE_LOG_NEEDS)
             .env_remove(CREDENTIAL_NAME)
             .env_remove("ACPC_BRIDGE_TOKEN")
             .env_remove("ACPC_SUBAGENT_SOCK")

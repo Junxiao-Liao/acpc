@@ -1,4 +1,5 @@
 use crate::failure_details::follow_async;
+use crate::waiting::LONGEST_WAIT;
 use serde_json::{Value, json};
 
 pub struct McpToolOutcome {
@@ -94,7 +95,7 @@ pub async fn raw_http_request(
         .port_or_known_default()
         .ok_or_else(|| "http MCP url missing port".to_owned())?;
     let mut stream = tokio::time::timeout(
-        std::time::Duration::from_secs(8),
+        LONGEST_WAIT,
         tokio::net::TcpStream::connect((host.as_str(), port)),
     )
     .await
@@ -139,13 +140,10 @@ pub async fn raw_http_request(
         .await
         .map_err(|error| format!("http MCP raw write failed: {error}"))?;
     let mut response = Vec::new();
-    tokio::time::timeout(
-        std::time::Duration::from_secs(8),
-        stream.read_to_end(&mut response),
-    )
-    .await
-    .map_err(|_| "http MCP raw response timed out".to_owned())?
-    .map_err(|error| format!("http MCP raw read failed: {error}"))?;
+    tokio::time::timeout(LONGEST_WAIT, stream.read_to_end(&mut response))
+        .await
+        .map_err(|_| "http MCP raw response timed out".to_owned())?
+        .map_err(|error| format!("http MCP raw read failed: {error}"))?;
     let text = String::from_utf8_lossy(&response).into_owned();
     let status = text
         .split_whitespace()
@@ -177,7 +175,7 @@ async fn http_post(config: &Value, payload: &Value) -> Result<(u16, Option<Value
         .and_then(Value::as_str)
         .ok_or_else(|| "http MCP config missing url".to_owned())?;
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
+        .timeout(LONGEST_WAIT)
         .build()
         .map_err(|error| format!("http client build failed: {error}"))?;
     let mut request = client
@@ -290,13 +288,10 @@ async fn stdio_request(config: &Value, method: &str, params: Value) -> Result<Va
             .await
             .map_err(|error| format!("stdio MCP flush failed: {error}"))?;
         let mut buffer = String::new();
-        let read = tokio::time::timeout(
-            std::time::Duration::from_secs(12),
-            reader.read_line(&mut buffer),
-        )
-        .await
-        .map_err(|_| "stdio MCP response timed out".to_owned())?
-        .map_err(|error| format!("stdio MCP read failed: {error}"))?;
+        let read = tokio::time::timeout(LONGEST_WAIT, reader.read_line(&mut buffer))
+            .await
+            .map_err(|_| "stdio MCP response timed out".to_owned())?
+            .map_err(|error| format!("stdio MCP read failed: {error}"))?;
         if read == 0 {
             return Err("stdio MCP server closed".to_owned());
         }

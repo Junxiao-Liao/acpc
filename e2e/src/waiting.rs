@@ -2,6 +2,8 @@ use std::time::{Duration, Instant};
 
 pub const LONGEST_WAIT: Duration = Duration::from_secs(45);
 pub(crate) const LONGER_THAN_A_TEST_WAITS: Duration = Duration::from_secs(90);
+pub const LOG_WAIT_VARIABLE: &str = "ACPC_LOG_WAIT_SECS";
+pub(crate) const LONGER_THAN_THE_LOG_NEEDS: &str = "40";
 const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(20);
 const LONGER_THAN_EARLY_ANSWERS_ARE_IGNORED: Duration = Duration::from_millis(400);
 const LONGER_THAN_A_MESSAGE_STAYS: Duration = Duration::from_secs(5);

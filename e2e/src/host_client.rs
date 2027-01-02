@@ -1,5 +1,6 @@
 use crate::failure_details::{show_bytes, shown_answer};
-use crate::waiting::at_least_the_longest_wait;
+use crate::waiting::LONGEST_WAIT;
+use crate::waiting::{LOG_WAIT_VARIABLE, LONGER_THAN_THE_LOG_NEEDS, at_least_the_longest_wait};
 use std::net::SocketAddr;
 
 use serde_json::Value;
@@ -40,6 +41,7 @@ pub async fn launch_host_with_options(
         .arg("--workspace-root")
         .arg(&world.workspace)
         .args(options)
+        .env(LOG_WAIT_VARIABLE, LONGER_THAN_THE_LOG_NEEDS)
         .envs(env.iter().map(|(name, value)| (*name, value)));
     let mut host = CliSession::spawn_command(command)?;
     host.send_line(&token).await?;
@@ -83,9 +85,7 @@ impl HostClient {
         Ok(Self {
             base_url: base_url.trim_end_matches('/').to_owned(),
             token: None,
-            client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(15))
-                .build()?,
+            client: reqwest::Client::builder().timeout(LONGEST_WAIT).build()?,
         })
     }
 
