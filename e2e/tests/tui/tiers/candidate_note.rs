@@ -14,16 +14,12 @@ async fn saved_notes(world: &AcpcWorld) -> anyhow::Result<Vec<Option<String>>> {
 
 async fn wait_saved_note(world: &AcpcWorld, expected: Option<&str>) -> anyhow::Result<()> {
     let expected = [expected.map(str::to_owned)];
-    for _ in 0..40 {
-        if saved_notes(world).await? == expected {
-            return Ok(());
-        }
-        settle(75).await;
-    }
-    anyhow::bail!(
-        "expected {expected:?}, saved is {:?}",
-        saved_notes(world).await?
-    )
+    wait_until(&format!("the saved notes {expected:?}"), async || {
+        let saved = saved_notes(world).await?;
+        anyhow::ensure!(saved == expected, "{saved:?}");
+        Ok(())
+    })
+    .await
 }
 
 async fn open_note(pty: &PtySessionHandle) -> anyhow::Result<()> {

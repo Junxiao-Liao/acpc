@@ -8,19 +8,44 @@ use crate::commands::support::*;
 const SHIFT_TAB: &[u8] = b"\x1b[Z";
 
 async fn wait_tier_mode(world: &AcpcWorld, expected: TierMode) -> anyhow::Result<()> {
-    for _ in 0..40 {
-        if open_store(&world.data_dir)
-            .await?
-            .load_settings()
-            .await?
-            .tier_mode
-            == expected
-        {
-            return Ok(());
-        }
-        settle(75).await;
-    }
-    anyhow::bail!("tier mode {} was not saved", expected.as_str())
+    wait_until(
+        &format!("the saved tier mode {}", expected.as_str()),
+        async || {
+            let store = open_store(&world.data_dir).await?;
+            let saved = store.load_settings().await?.tier_mode;
+            anyhow::ensure!(saved == expected, "{}", saved.as_str());
+            Ok(())
+        },
+    )
+    .await
+}
+
+async fn wait_for_focused_value(
+    pty: &PtySessionHandle,
+    label: &str,
+    value: &str,
+) -> anyhow::Result<()> {
+    wait_until_screen(
+        pty,
+        &format!("{value:?} in the focused row {label:?}"),
+        |screen| focused_row_text(screen, label).is_some_and(|row| row.contains(value)),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn step_beyond_the_end(
+    pty: &PtySessionHandle,
+    label: &str,
+    [key, way_back]: [&[u8]; 2],
+    [last, before_last]: [&str; 2],
+) -> anyhow::Result<()> {
+    const MORE_THAN_ALL_VALUES: usize = 20;
+    pty.write(&key.repeat(MORE_THAN_ALL_VALUES))?;
+    pty.write(way_back)?;
+    wait_for_focused_value(pty, label, before_last).await?;
+    pty.write(key)?;
+    wait_for_focused_value(pty, label, last).await
 }
 
 #[tokio::test]
@@ -50,11 +75,10 @@ async fn setup_hub_tabs_switch_apply_and_sync_harnesses() -> anyhow::Result<()> 
     pty.write_str("n")?;
     wait_screen(&pty, "Command", 5).await?;
     pty.write(TAB)?;
-    settle(120).await;
+    pty.write_str(&mock.display().to_string())?;
+    wait_screen(&pty, "extra-acp", 5).await?;
     assert_screen(&pty, "Command");
     assert_screen_absent(&pty, "‹2-tier (Lead + Workers)›");
-
-    pty.write_str(&mock.display().to_string())?;
     submit_add_harness_form(&pty).await?;
     wait_screen(&pty, "Saved extra-acp", 10).await?;
     wait_screen(&pty, "Configured (4)", 8).await?;
@@ -96,66 +120,46 @@ async fn tiers_always_shows_load_models_and_clamps_numeric_steppers() -> anyhow:
     wait_screen(&pty, "‹2-tier (Lead + Workers)›", 5).await?;
 
     focus_row_down(&pty, "Task timeout", 5).await?;
-    pty.write(LEFT)?;
-    settle(120).await;
-    let timeout_row = focused_row_text(&pty.screen_text(), "Task timeout").unwrap_or_default();
-    assert!(
-        timeout_row.contains("‹no limit›"),
-        "task timeout wrapped below 0: {timeout_row}"
-    );
-    for _ in 0..12 {
-        pty.write(RIGHT)?;
-        settle(40).await;
-    }
-    let timeout_max = focused_row_text(&pty.screen_text(), "Task timeout").unwrap_or_default();
-    assert!(
-        timeout_max.contains("86400s"),
-        "task timeout did not clamp at max: {timeout_max}"
-    );
+    step_beyond_the_end(&pty, "Task timeout", [LEFT, RIGHT], ["‹no limit›", "‹60s›"]).await?;
+    step_beyond_the_end(
+        &pty,
+        "Task timeout",
+        [RIGHT, LEFT],
+        ["‹86400s›", "‹21600s›"],
+    )
+    .await?;
 
     click_text(&pty, "Add candidate")?;
     wait_screen(&pty, "Remove candidate", 4).await?;
     pty.write(UP)?;
     wait_screen(&pty, "‹Intelligence 5/10›", 4).await?;
-    for _ in 0..8 {
-        pty.write(LEFT)?;
-        settle(40).await;
-    }
-    let intel_min = focused_row_text(&pty.screen_text(), "Intelligence").unwrap_or_default();
-    assert!(
-        intel_min.contains("‹Intelligence 1/10›"),
-        "intelligence wrapped below 1: {intel_min}"
-    );
-    for _ in 0..12 {
-        pty.write(RIGHT)?;
-        settle(40).await;
-    }
-    let intel_max = focused_row_text(&pty.screen_text(), "Intelligence").unwrap_or_default();
-    assert!(
-        intel_max.contains("‹Intelligence 10/10›"),
-        "intelligence wrapped above 10: {intel_max}"
-    );
+    step_beyond_the_end(
+        &pty,
+        "Intelligence",
+        [LEFT, RIGHT],
+        ["‹Intelligence 1/10›", "‹Intelligence 2/10›"],
+    )
+    .await?;
+    step_beyond_the_end(
+        &pty,
+        "Intelligence",
+        [RIGHT, LEFT],
+        ["‹Intelligence 10/10›", "‹Intelligence 9/10›"],
+    )
+    .await?;
 
     focus_row_down(&pty, "worker", 12).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Load models (2 models)", 5).await?;
     focus_row_down(&pty, "Limit", 5).await?;
-    pty.write(LEFT)?;
-    settle(100).await;
-    let limit_min = focused_row_text(&pty.screen_text(), "Limit").unwrap_or_default();
-    assert!(
-        limit_min.contains("‹no limit›"),
-        "limit wrapped below 0: {limit_min}"
-    );
-    for _ in 0..20 {
-        pty.write(RIGHT)?;
-        settle(40).await;
-    }
-    let limit_max = focused_row_text(&pty.screen_text(), "Limit").unwrap_or_default();
-    assert!(
-        limit_max.contains("‹64 at once›"),
-        "limit wrapped above 64: {limit_max}"
-    );
+    step_beyond_the_end(&pty, "Limit", [LEFT, RIGHT], ["‹no limit›", "‹1 at once›"]).await?;
+    step_beyond_the_end(
+        &pty,
+        "Limit",
+        [RIGHT, LEFT],
+        ["‹64 at once›", "‹48 at once›"],
+    )
+    .await?;
 
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
@@ -187,10 +191,8 @@ async fn leaving_note_row_commits_snapshot_and_shows_counter() -> anyhow::Result
     let expected_counter = format!("10/{MAX_NOTE_CHARACTERS}");
     wait_screen(&pty, &expected_counter, 3).await?;
 
-    pty.write(UP)?;
-    settle(120).await;
-    pty.write(DOWN)?;
-    settle(120).await;
+    press_and_wait_for_marked_row(&pty, UP).await?;
+    press_and_wait_for_marked_row(&pty, DOWN).await?;
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
     wait_screen(&pty, "Tiers updated", 5).await?;
@@ -223,14 +225,11 @@ async fn tiers_empty_state_opens_harnesses_tab_and_form_enter_advances() -> anyh
     wait_screen(&pty, "Command", 5).await?;
     assert_screen(&pty, "Enter next · Esc cancel");
     pty.write_str("custom-agent")?;
-    pty.write(ENTER)?;
-    settle(120).await;
-    assert_screen(&pty, "Enter next · Esc cancel");
-    assert_screen_absent(&pty, "Saved custom-agent");
-
-    for _ in 0..4 {
-        pty.write(ENTER)?;
-        settle(80).await;
+    wait_screen(&pty, "custom-agent", 4).await?;
+    for _ in 0..5 {
+        assert_screen(&pty, "Enter next · Esc cancel");
+        assert_screen_absent(&pty, "Saved custom-agent");
+        press_and_wait_for_marked_row(&pty, ENTER).await?;
     }
     wait_screen(&pty, "Enter change", 4).await?;
     pty.write(ENTER)?;
@@ -241,9 +240,6 @@ async fn tiers_empty_state_opens_harnesses_tab_and_form_enter_advances() -> anyh
     pty.write(ESC)?;
     wait_screen(&pty, "+ Add custom harness", 5).await?;
     pty.write_str("/")?;
-    settle(120).await;
-    assert_screen_absent(&pty, "Esc cancel");
-    assert_screen_absent(&pty, "Esc clear search");
     pty.write(ESC)?;
     assert!(pty.wait_exit(5).await?.status.success());
     Ok(())

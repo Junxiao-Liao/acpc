@@ -25,6 +25,9 @@ async fn a_harness_chosen_while_the_agent_works_answers_the_next_message() -> an
     };
     scenario.prompts.insert(0, held);
     seed_python_trio(&world, &scenario)?;
+    let mut lead = generic_echo_scenario(&world);
+    lead.prompts[0].steps = vec![text("the lead answers"), finish()];
+    seed_fake_harness_with_options(&world, "lead", &lead, false, false, None)?;
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "start").await?;
@@ -40,7 +43,7 @@ async fn a_harness_chosen_while_the_agent_works_answers_the_next_message() -> an
     wait_screen(&pty, "Switched main → lead", 10).await?;
     wait_screen_clear(&pty, &["(next:"], 5).await?;
     type_line(&pty, "hello").await?;
-    wait_screen(&pty, "hello", 10).await?;
+    wait_screen(&pty, "the lead answers", 10).await?;
     exit_success(pty, "switch while working TUI").await?;
     Ok(())
 }

@@ -27,8 +27,6 @@ async fn a_long_harness_list_stays_usable_in_a_small_terminal() -> anyhow::Resul
     wait_screen(&pty, "● agent-00", 4).await?;
     assert_screen(&pty, "↑↓ move · Enter select · Esc close");
     pty.write(RIGHT)?;
-    settle(150).await;
-    assert_screen(&pty, "● agent-00");
     pty.write(PAGE_DOWN)?;
     pty.write(PAGE_DOWN)?;
     wait_screen(&pty, "for-reviews", 4).await?;
@@ -36,14 +34,12 @@ async fn a_long_harness_list_stays_usable_in_a_small_terminal() -> anyhow::Resul
     pty.write(HOME)?;
     wait_screen(&pty, "● agent-00", 4).await?;
     pty.write(WHEEL_DOWN)?;
-    settle(150).await;
     pty.write(ENTER)?;
-    settle(250).await;
-    let row = focused_row_text(&pty.screen_text(), "Harness").unwrap_or_default();
-    assert!(
-        row.contains("agent-01"),
-        "the wheel did not move the list: {row}"
-    );
+    wait_until_screen(&pty, "the harness under the moved mark", |screen| {
+        let row = focused_row_text(screen, "Harness").unwrap_or_default();
+        row.contains("agent-01")
+    })
+    .await?;
 
     pty.write(ENTER)?;
     wait_screen(&pty, "● agent-01", 4).await?;

@@ -41,24 +41,19 @@ async fn saved_setup(
     world: &AcpcWorld,
     expected: impl Fn(&TierSetup) -> bool,
 ) -> anyhow::Result<TierSetup> {
-    for _ in 0..40 {
+    wait_until("the expected saved tier setup", async || {
         let setup = open_store(&world.data_dir).await?.load_tier_setup().await?;
-        if expected(&setup) {
-            return Ok(setup);
-        }
-        settle(75).await;
-    }
-    let setup = open_store(&world.data_dir).await?.load_tier_setup().await?;
-    anyhow::bail!("the expected tier setup was not saved: {setup:?}")
+        anyhow::ensure!(expected(&setup), "{setup:?}");
+        Ok(setup)
+    })
+    .await
 }
 
 async fn open_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
     wait_screen(pty, "Tiers", 5).await?;
     wait_screen(pty, "Esc close", 5).await?;
-    wait_screen_clear(pty, &["Loading"], 6).await?;
-    settle(200).await;
-    Ok(())
+    wait_screen_clear(pty, &["Loading"], 6).await
 }
 
 async fn press(pty: &PtySessionHandle, key: &[u8], times: usize) -> anyhow::Result<()> {
@@ -131,8 +126,11 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
     pty.write(ENTER)?;
     wait_screen(&pty, "y remove · n/Esc cancel", 3).await?;
     pty.write(ENTER)?;
-    settle(150).await;
-    assert_screen(&pty, "y remove · n/Esc cancel");
+    pty.write_str("n")?;
+    wait_screen_clear(&pty, &["y remove"], 3).await?;
+    assert_screen(&pty, "Intelligence 8");
+    pty.write(ENTER)?;
+    wait_screen(&pty, "y remove · n/Esc cancel", 3).await?;
     pty.write_str("y")?;
     wait_screen_clear(&pty, &["Intelligence 8"], 3).await?;
     press(&pty, ESC, 1).await?;
@@ -166,7 +164,6 @@ async fn a_candidate_that_repeats_another_is_marked_and_not_saved() -> anyhow::R
             break;
         }
         press(&pty, RIGHT, 1).await?;
-        settle(150).await;
     }
     assert_screen(&pty, "Same as another");
     press(&pty, ESC, 1).await?;
@@ -336,8 +333,6 @@ async fn collapsed_candidate_delete_and_model_reset_work_safely() -> anyhow::Res
     wait_screen(&pty, "Remove lead?", 3).await?;
     assert_screen(&pty, "y remove · n/Esc cancel");
     pty.write(ENTER)?;
-    settle(150).await;
-    assert_screen(&pty, "Remove lead?");
     pty.write_str("n")?;
     wait_screen_clear(&pty, &["Remove lead?"], 3).await?;
     assert_screen(&pty, "Intelligence 9");

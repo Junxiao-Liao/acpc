@@ -39,8 +39,11 @@ async fn the_mouse_changes_the_same_tier_values_as_the_arrow_keys() -> anyhow::R
     click_text(&pty, "3-tier")?;
     wait_screen(&pty, "‹3-tier (Lead + Middle + Workers)›", 4).await?;
     click_text(&pty, "3-tier")?;
-    settle(200).await;
+    click_text(&pty, "Required")?;
+    wait_screen(&pty, "‹Required›", 4).await?;
     assert_screen(&pty, "‹3-tier (Lead + Middle + Workers)›");
+    click_text(&pty, "Optional")?;
+    wait_screen(&pty, "‹Optional›", 4).await?;
     click_text(&pty, "2-tier")?;
     wait_screen(&pty, "‹2-tier (Lead + Workers)›", 4).await?;
     click_text(&pty, "Required")?;

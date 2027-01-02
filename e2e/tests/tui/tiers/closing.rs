@@ -10,23 +10,26 @@ use anyhow::Context;
 use crate::commands::support::*;
 
 async fn wait_saved_tier_mode(data_dir: &Path, expected: TierMode) -> anyhow::Result<()> {
-    for _ in 0..40 {
-        if open_store(data_dir).await?.load_settings().await?.tier_mode == expected {
-            return Ok(());
-        }
-        settle(75).await;
-    }
-    anyhow::bail!("tier mode {} was not saved", expected.as_str())
+    wait_until(
+        &format!("the saved tier mode {}", expected.as_str()),
+        async || {
+            let saved = open_store(data_dir).await?.load_settings().await?.tier_mode;
+            anyhow::ensure!(saved == expected, "{}", saved.as_str());
+            Ok(())
+        },
+    )
+    .await
 }
 
 async fn wait_harness_closed(pid_file: &Path) -> anyhow::Result<()> {
-    for _ in 0..40 {
-        if harness_is_closed(pid_file) {
-            return Ok(());
-        }
-        settle(75).await;
-    }
-    anyhow::bail!("the harness of the cancelled change kept running")
+    wait_until(
+        "the end of the harness of the cancelled change",
+        async || {
+            anyhow::ensure!(harness_is_closed(pid_file), "it is still running");
+            Ok(())
+        },
+    )
+    .await
 }
 
 fn one_answer(answer: &str) -> PromptScript {
@@ -37,17 +40,18 @@ fn one_answer(answer: &str) -> PromptScript {
     }
 }
 
-fn seed_refusing_harness(world: &AcpcWorld) -> anyhow::Result<()> {
+fn seed_refusing_harness(world: &AcpcWorld) -> anyhow::Result<PathBuf> {
     let echo = generic_echo_scenario(world);
     seed_fake_harness_with_options(world, "main", &echo, true, false, None)?;
-    let mut refusing = echo;
-    refusing.open_delay_ms = 1500;
+    let gate = world.path("refuse-the-session");
+    let mut refusing = echo.opens_once_file_exists(&gate);
     refusing.session_new_error = Some(RpcErrorSpec {
         code: -32603,
         message: "this harness refuses new sessions".into(),
         data: None,
     });
-    seed_fake_harness_with_options(world, "refusing", &refusing, false, false, None)
+    seed_fake_harness_with_options(world, "refusing", &refusing, false, false, None)?;
+    Ok(gate)
 }
 
 async fn step_tier_mode(pty: &PtySessionHandle, expected_label: &str) -> anyhow::Result<()> {
@@ -69,15 +73,12 @@ async fn set_default_model(
     model: &str,
 ) -> anyhow::Result<()> {
     focus_row_down(pty, harness, 6).await?;
-    pty.write(ENTER)?;
-    settle(200).await;
-    pty.write(DOWN)?;
-    pty.write(ENTER)?;
-    settle(200).await;
+    press_and_wait_for_text(pty, ENTER, "Load models").await?;
+    press_and_wait_for_marked_row(pty, DOWN).await?;
+    press_and_wait_for_text(pty, ENTER, "Default model · ").await?;
     pty.write_str(model)?;
     wait_screen(pty, model, 5).await?;
-    pty.write(ENTER)?;
-    settle(200).await;
+    press_and_wait_until_gone(pty, ENTER, "Default model · ").await?;
     Ok(())
 }
 
@@ -115,7 +116,7 @@ async fn leaving_tiers_with_the_mouse_or_ctrl_c_applies_the_edits() -> anyhow::R
 #[tokio::test]
 async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    seed_refusing_harness(&world)?;
+    let gate = seed_refusing_harness(&world)?;
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "hello before the switch").await?;
@@ -131,6 +132,7 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     type_line(&pty, "/theme light").await?;
     type_line(&pty, "for the new harness").await?;
     wait_screen(&pty, "1 queued", 5).await?;
+    std::fs::write(&gate, "")?;
     wait_screen(&pty, "The tiers could not be changed", 15).await?;
     assert_screen(&pty, "▸ for the new harness");
     assert_screen_absent(&pty, "1 queued");
@@ -167,7 +169,7 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
 #[tokio::test]
 async fn refused_tiers_open_again_with_the_edits_and_the_error() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    seed_refusing_harness(&world)?;
+    std::fs::write(seed_refusing_harness(&world)?, "")?;
     let pty = spawn_sized_tui(&world, 60, 20)?;
     wait_screen(&pty, "Type a message", 10).await?;
     type_line(&pty, "hello before the switch").await?;
@@ -201,8 +203,8 @@ async fn a_prompt_entered_during_a_lead_change_goes_to_the_new_harness() -> anyh
     let mut old = generic_echo_scenario(&world);
     old.prompts = vec![one_answer("the old harness answered")];
     seed_fake_harness_with_options(&world, "main", &old, true, false, None)?;
-    let mut new = generic_echo_scenario(&world);
-    new.open_delay_ms = 1500;
+    let gate = world.path("open-the-session");
+    let mut new = generic_echo_scenario(&world).opens_once_file_exists(&gate);
     new.prompts = vec![one_answer("the new harness answered")];
     seed_fake_harness_with_options(&world, "newer", &new, false, false, None)?;
     let pty = spawn_tui(&world)?;
@@ -214,6 +216,7 @@ async fn a_prompt_entered_during_a_lead_change_goes_to_the_new_harness() -> anyh
     wait_screen(&pty, "Applying the tiers", 5).await?;
     type_line(&pty, "hello during the switch").await?;
     wait_screen(&pty, "1 queued", 5).await?;
+    std::fs::write(&gate, "")?;
     wait_screen(&pty, "the new harness answered", 15).await?;
     assert_screen_absent(&pty, "1 queued");
 
@@ -228,8 +231,9 @@ async fn cancelling_a_lead_change_keeps_the_running_harness() -> anyhow::Result<
     let echo = generic_echo_scenario(&world);
     seed_fake_harness_with_options(&world, "main", &echo, true, false, None)?;
     let slow_pid = world.path("slow.pid");
-    let mut slow = echo.clone();
-    slow.open_delay_ms = 20_000;
+    let mut slow = echo
+        .clone()
+        .opens_once_file_exists(&world.path("never-written"));
     slow.pid_file = Some(slow_pid.display().to_string());
     seed_fake_harness_with_options(&world, "slow", &slow, false, false, None)?;
     let pty = spawn_tui(&world)?;
@@ -264,8 +268,8 @@ async fn cancelling_a_lead_change_keeps_the_running_harness() -> anyhow::Result<
 async fn a_start_goes_on_with_tiers_saved_meanwhile_and_again_with_a_new_lead() -> anyhow::Result<()>
 {
     let world = AcpcWorld::new();
-    let mut slow = generic_echo_scenario(&world);
-    slow.open_delay_ms = 60_000;
+    let mut slow =
+        generic_echo_scenario(&world).opens_once_file_exists(&world.path("never-written"));
     let slow_pid = world.path("slow.pid");
     slow.pid_file = Some(slow_pid.display().to_string());
     seed_fake_harness_with_options(&world, "main", &slow, true, false, None)?;
@@ -283,7 +287,6 @@ async fn a_start_goes_on_with_tiers_saved_meanwhile_and_again_with_a_new_lead() 
     pty.write(ESC)?;
     wait_saved_tier_mode(&world.data_dir, TierMode::TwoTier).await?;
     wait_screen(&pty, "Tiers updated", 5).await?;
-    settle(500).await;
     assert_screen(&pty, "◌ hello during the start");
     assert_eq!(std::fs::read_to_string(&slow_pid)?, first_start);
     assert!(!harness_is_closed(&slow_pid), "the start was stopped");
@@ -292,6 +295,7 @@ async fn a_start_goes_on_with_tiers_saved_meanwhile_and_again_with_a_new_lead() 
     wait_screen(&pty, "the new harness answered", 15).await?;
     assert_screen(&pty, "› hello during the start");
     wait_harness_closed(&slow_pid).await?;
+    assert_eq!(std::fs::read_to_string(&slow_pid)?, first_start);
     exit_success(pty, "tiers during a start TUI").await?;
     Ok(())
 }

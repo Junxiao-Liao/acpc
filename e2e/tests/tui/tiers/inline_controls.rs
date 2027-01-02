@@ -36,18 +36,30 @@ fn assert_redesigned_chrome(screen: &str) {
 }
 
 async fn wait_default_effort(data_dir: &Path, expected: &str) -> anyhow::Result<()> {
-    for _ in 0..40 {
+    wait_until(&format!("the saved default effort {expected:?}"), async || {
         let value = first_string(
             data_dir,
             "SELECT thought_level FROM tier_model_effort WHERE tier = 'lead' AND harness_id = 'main' AND model_id = ''",
         )
         .await?;
-        if value.as_deref() == Some(expected) {
-            return Ok(());
-        }
-        settle(75).await;
-    }
-    anyhow::bail!("default tier effort {expected:?} was not persisted")
+        anyhow::ensure!(value.as_deref() == Some(expected), "{value:?}");
+        Ok(())
+    })
+    .await
+}
+
+async fn press_in_focused_row(
+    pty: &PtySessionHandle,
+    key: &[u8],
+    label: &str,
+    value: &str,
+) -> anyhow::Result<String> {
+    let awaited = format!("{value:?} in the focused row {label:?}");
+    press_and_wait_until(pty, key, &awaited, |screen| {
+        let row = acpc_e2e::tui_support::focused_row_text(screen, label);
+        row.is_some_and(|row| row.contains(value))
+    })
+    .await
 }
 
 fn model_write_count(path: &Path) -> usize {
@@ -75,9 +87,7 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
         effort_row.contains("default") && pty.screen_text().contains("←→ change"),
         "default lead effort row is not steppable without an explicit model: {effort_row:?}"
     );
-    pty.write(RIGHT)?;
-    settle(180).await;
-    let screen = pty.screen_text();
+    let screen = press_in_focused_row(pty, RIGHT, "Effort", "‹low›").await?;
     let effort_row =
         acpc_e2e::tui_support::focused_row_text(&screen, "Effort").expect("focused effort row");
     assert!(
@@ -85,8 +95,7 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
         "effort did not step without an explicit model: {effort_row:?}\n{screen}"
     );
 
-    pty.write(DOWN)?;
-    settle(180).await;
+    press_and_wait_for_marked_row(pty, DOWN).await?;
     let screen = pty.screen_text();
     let focused_row = screen
         .lines()
@@ -140,7 +149,7 @@ async fn tiers_single_axis_default_effort_and_auto_apply() -> anyhow::Result<()>
     wait_screen(&pty, TIERS_SCREEN, 5).await?;
     wait_screen(&pty, "Harness defaults", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
-    settle(300).await;
+    wait_for_marked_row(&pty, "Mode").await?;
     let screen = pty.screen_text();
     assert_redesigned_chrome(&screen);
     assert!(
@@ -201,15 +210,11 @@ async fn tiers_harness_dropdown_roundtrip_and_connect_activation() -> anyhow::Re
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TIERS_SCREEN, 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
-    settle(250).await;
     focus_row_down(&pty, "Harness", 4).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "● main", 4).await?;
     pty.write(DOWN)?;
-    settle(120).await;
-    pty.write(ENTER)?;
-    settle(250).await;
-    let screen = pty.screen_text();
+    let screen = press_in_focused_row(&pty, ENTER, "Harness", "worker").await?;
     let harness_row = acpc_e2e::tui_support::focused_row_text(&screen, "Harness")
         .expect("focused harness row after dropdown pick");
     assert!(
@@ -224,10 +229,7 @@ async fn tiers_harness_dropdown_roundtrip_and_connect_activation() -> anyhow::Re
     pty.write(ENTER)?;
     wait_screen(&pty, "● worker", 4).await?;
     pty.write(UP)?;
-    settle(120).await;
-    pty.write(ENTER)?;
-    settle(250).await;
-    let screen = pty.screen_text();
+    let screen = press_in_focused_row(&pty, ENTER, "Harness", "main").await?;
     let harness_row = acpc_e2e::tui_support::focused_row_text(&screen, "Harness")
         .expect("focused harness row after roundtrip");
     assert!(
@@ -241,11 +243,7 @@ async fn tiers_harness_dropdown_roundtrip_and_connect_activation() -> anyhow::Re
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;
     wait_screen(&pty, "Configured (3)", 5).await?;
-    settle(300).await;
-    pty.write(DOWN)?;
-    settle(100).await;
-    pty.write(DOWN)?;
-    settle(100).await;
+    focus_row_down(&pty, "lead", 4).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "● lead", 6).await?;
     wait_screen(&pty, "Switched to lead", 8).await?;

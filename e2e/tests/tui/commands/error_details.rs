@@ -4,7 +4,6 @@ use super::support::*;
 
 const REASON_START: &str = "the provider rejected the request";
 const REASON_END: &str = "END-OF-REASON";
-const LONGER_THAN_A_NOTICE_STAYS_MILLIS: u64 = 5_000;
 
 #[tokio::test]
 async fn a_clipped_error_stays_readable_in_the_transcript() -> anyhow::Result<()> {
@@ -25,7 +24,7 @@ async fn a_clipped_error_stays_readable_in_the_transcript() -> anyhow::Result<()
     wait_screen_clear(&pty, &["Connecting"], 10).await?;
     let shown = pty.screen_text().matches(REASON_START).count();
     anyhow::ensure!(shown == 1, "shown {shown} times:\n{}", pty.screen_text());
-    settle(LONGER_THAN_A_NOTICE_STAYS_MILLIS).await;
+    acpc_e2e::waiting::wait_until_a_message_would_be_gone().await;
     assert_screen(&pty, REASON_START);
     assert_screen(&pty, REASON_END);
     exit_success(pty, "error details TUI").await?;

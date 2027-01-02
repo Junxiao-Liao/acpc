@@ -3,7 +3,8 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::db_fixtures::open_store;
 use acpc_e2e::fake_acp_spec::Scenario;
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
-use acpc_e2e::tui_support::wait_screen_clear;
+use acpc_e2e::tui_support::{press_and_wait_for_text, wait_screen_clear};
+use acpc_e2e::waiting::wait_until;
 
 const ESC: &[u8] = b"\x1b[27u";
 const BACKSPACE: &[u8] = b"\x7f";
@@ -26,25 +27,19 @@ async fn wait_compact_alias(
     canonical: &str,
     alias: &str,
 ) -> anyhow::Result<()> {
-    for _ in 0..50 {
-        let screen = pty.screen_text();
-        if screen.lines().any(|line| {
-            let row = line
-                .trim_start()
-                .trim_start_matches('│')
-                .trim()
-                .trim_start_matches('▸')
-                .trim();
-            row.starts_with(canonical) && row.contains(alias) && !row.contains("(alias")
-        }) {
-            return Ok(());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    anyhow::bail!(
-        "compact alias row {canonical}/{alias} missing:\n{}",
-        pty.screen_text()
-    )
+    let is_compact_alias = |line: &str| {
+        let row = line
+            .trim_start()
+            .trim_start_matches('│')
+            .trim()
+            .trim_start_matches('▸')
+            .trim();
+        row.starts_with(canonical) && row.contains(alias) && !row.contains("(alias")
+    };
+    let awaited = format!("a compact row with {canonical} and {alias}");
+    pty.wait_until_screen(&awaited, |screen| screen.lines().any(is_compact_alias))
+        .await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -107,9 +102,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     wait_compact_alias(&pty, "/tiers", "/effort").await?;
     pty.write_str("\r")?;
     pty.wait_for_text("1-tier (Lead)", 5).await?;
-    pty.write_str("\x1b[C")?;
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    let editing = pty.screen_text();
+    let editing = press_and_wait_for_text(&pty, b"\x1b[C", "‹2-tier (Lead + Workers)›").await?;
     assert!(
         editing.contains("Worker") && !editing.contains("Discard unsaved changes?"),
         "redesigned tier editing chrome mismatch: {editing}"
@@ -125,18 +118,16 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
         "Esc demanded a discard decision:\n{}",
         pty.screen_text()
     );
-    let mut applied = false;
-    for _ in 0..30 {
+    wait_until("the applied tier edit", async || {
         let settings = open_store(&world.data_dir).await?.load_settings().await?;
-        if settings.tier_mode == TierMode::TwoTier
-            && settings.worker_candidates == [TierCandidate::new("worker")]
-        {
-            applied = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    assert!(applied, "Esc did not persist and apply the tier edit");
+        anyhow::ensure!(
+            settings.tier_mode == TierMode::TwoTier
+                && settings.worker_candidates == [TierCandidate::new("worker")],
+            "{settings:?}"
+        );
+        Ok(())
+    })
+    .await?;
     pty.write_str("/model")?;
     wait_compact_alias(&pty, "/tiers", "/model").await?;
     pty.write_str("\r")?;

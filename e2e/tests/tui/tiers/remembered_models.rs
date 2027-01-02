@@ -54,17 +54,12 @@ async fn step_harness(
     harness: &str,
     model: &str,
 ) -> anyhow::Result<()> {
-    pty.write(key)?;
-    for _ in 0..100 {
-        if shows_harness_with_model(&pty.screen_text(), harness, model) {
-            return Ok(());
-        }
-        settle(50).await;
-    }
-    anyhow::bail!(
-        "the lead harness is not {harness} with its remembered model {model}:\n{}",
-        pty.screen_text()
-    )
+    let awaited = format!("the lead harness {harness} with its remembered model {model}");
+    press_and_wait_until(pty, key, &awaited, |screen| {
+        shows_harness_with_model(screen, harness, model)
+    })
+    .await?;
+    Ok(())
 }
 
 #[tokio::test]
