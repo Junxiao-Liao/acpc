@@ -83,7 +83,7 @@ arboard = "3"
 gethostname = "1"
 winreg = "0.10"
 pprof = { version = "0.15", default-features = false, features = ["frame-pointer"] }
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "0.1", default-features = false, features = ["no_thp", "override"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
