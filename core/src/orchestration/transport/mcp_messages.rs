@@ -113,11 +113,10 @@ fn rpc_response(id: Option<Value>, response: Option<Value>) -> Option<Value> {
                 "mcp_bridge",
                 "rpc_error_response",
                 format!(
-                    "MCP request rejected with {}: {}",
-                    error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                    error.get("message").and_then(Value::as_str).unwrap_or("")
+                    "MCP request rejected with {}",
+                    error.get("code").and_then(Value::as_i64).unwrap_or(0)
                 ),
-                &crate::diagnostics::LogFields::new().details(json!({"error": error})),
+                &crate::diagnostics::LogFields::new().contents(json!({"error": error})),
             );
             Some(json!({
                 "jsonrpc":"2.0",

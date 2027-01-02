@@ -333,7 +333,6 @@ impl Attempts {
 
     fn log_move(&self, previous: &AssignmentLaunch, failure: &Failure) {
         let details = [
-            ("reason", json!(failure.detail)),
             ("handle", json!(self.spec.handle)),
             ("candidate", json!(previous.candidate)),
             ("moved_to", json!(self.launch.candidate)),
@@ -352,7 +351,8 @@ impl Attempts {
                 .session(self.active.config.logical_session_id.clone())
                 .worker(self.spec.worker.clone())
                 .harness(previous.harness_id.clone())
-                .details(details),
+                .details(details)
+                .contents(json!({"reason": failure.detail})),
         );
     }
 

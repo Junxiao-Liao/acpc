@@ -432,12 +432,15 @@ async fn side_question_surfaces_message_notice_and_logs_empty_answer() -> anyhow
             row["component"] == "handoff"
                 && row["event"] == "empty_answer"
                 && row["details"]["harness_id"] == "main"
-                && row["details"]["failure_context"] == "rate limit hit on side call"
                 && row["details"]["update_count"]
                     .as_u64()
                     .is_some_and(|n| n > 0)
         }),
         "missing empty_answer diagnostic in {rows:?}"
+    );
+    assert!(
+        !json!(rows).to_string().contains("rate limit hit"),
+        "a notice of the harness is in the log database: {rows:?}"
     );
     world.assert_clean_fixture();
     Ok(())

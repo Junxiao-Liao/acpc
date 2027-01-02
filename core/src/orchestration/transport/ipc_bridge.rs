@@ -176,10 +176,9 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
                 "ipc_bridge",
                 "invalid_action",
                 format!("subagent IPC action '{action}' was malformed or unsupported"),
-                &crate::diagnostics::LogFields::new().details(json!({
-                    "action": action,
-                    "error": error,
-                })),
+                &crate::diagnostics::LogFields::new()
+                    .details(json!({"action": action}))
+                    .contents(json!({"error": error})),
             );
             return Err(error);
         }

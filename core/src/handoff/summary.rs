@@ -174,18 +174,12 @@ fn empty_answer_error(
     update_count: usize,
     failure_context: Option<String>,
 ) -> anyhow::Error {
-    let fields = LogFields::clone(log_fields).details(json!({
-        "update_count": update_count,
-        "failure_context": failure_context,
-    }));
-    log_error(
-        "handoff",
-        "empty_answer",
-        failure_context
-            .clone()
-            .unwrap_or_else(|| t!(ANSWER_EMPTY).to_string()),
-        &fields,
-    );
+    let fields = LogFields::clone(log_fields)
+        .details(json!({
+            "update_count": update_count,
+        }))
+        .contents(json!({"failure_context": failure_context}));
+    log_error("handoff", "empty_answer", t!(ANSWER_EMPTY), &fields);
     match failure_context {
         Some(context) => Failure {
             detail: t!(ANSWER_EMPTY_WITH_CONTEXT, context = context).to_string(),
