@@ -2,11 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
-import type { ElectronApp } from './desktop_helpers'
+import { type ElectronApp, nextWindow, untilClosed } from './desktop_helpers'
 import { ECHO } from './echo_session'
 import { withLocalApp } from './local_app'
-
-test.setTimeout(90_000)
 
 const WIDTH = 1010
 const QUITTING_WIDTH = 1090
@@ -51,15 +49,17 @@ test('the page draws its own bar, follows the menu and remembers its window', as
   await withLocalApp(
     () => ECHO,
     async ({ app, launcher, local, root }) => {
-      const area = await freeArea(local)
-      expect(area.shown).toBe(true)
-      const bars = await barsOf(local)
-      expect(bars.length).toBeGreaterThan(1)
-      for (const bar of bars) {
-        expect(bar.draggable).toBe(true)
-        expect(bar.left).toBeGreaterThanOrEqual(area.left)
-        expect(bar.right).toBeLessThanOrEqual(area.right)
-      }
+      await expect(async () => {
+        const area = await freeArea(local)
+        expect(area.shown).toBe(true)
+        const bars = await barsOf(local)
+        expect(bars.length).toBeGreaterThan(1)
+        for (const bar of bars) {
+          expect(bar.draggable).toBe(true)
+          expect(bar.left).toBeGreaterThanOrEqual(area.left)
+          expect(bar.right).toBeLessThanOrEqual(area.right)
+        }
+      }).toPass()
 
       const choose = (file: string, label: string) =>
         app.evaluate(
@@ -93,8 +93,10 @@ test('the page draws its own bar, follows the menu and remembers its window', as
           folders: string[]
           windows: { local?: { width: number } }
         }
-      await expect.poll(() => remembered().theme).toBe('dark')
-      expect(await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)).toBe(true)
+      await expect(() => expect(remembered().theme).toBe('dark')).toPass()
+      await expect
+        .poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors))
+        .toBe(true)
 
       await resizeTo(app, local, WIDTH)
       await app.evaluate(({ BrowserWindow }) =>
@@ -102,16 +104,16 @@ test('the page draws its own bar, follows the menu and remembers its window', as
           .find((window) => window.isVisible())
           ?.close(),
       )
-      await expect.poll(() => remembered().windows.local?.width).toBe(WIDTH)
+      await expect(() => expect(remembered().windows.local?.width).toBe(WIDTH)).toPass()
       expect(remembered().folders).toEqual([path.join(root, 'workspace')])
 
-      const opened = app.waitForEvent('window')
+      const opened = nextWindow(app)
       await launcher.getByRole('button', { name: 'workspace', exact: true }).click()
       const again = await opened
       await expect(again.getByLabel('Message')).toBeVisible()
-      expect(await again.evaluate(() => window.innerWidth)).toBe(WIDTH)
+      await expect.poll(() => again.evaluate(() => window.innerWidth)).toBe(WIDTH)
       await resizeTo(app, again, QUITTING_WIDTH)
-      const ended = app.waitForEvent('close', { timeout: 30_000 })
+      const ended = untilClosed(app)
       await app.evaluate(({ app: electron }) => {
         setImmediate(() => electron.quit())
       })

@@ -14,5 +14,5 @@ export const transcript = (page: Page) => page.getByRole('list', { name: 'Transc
 export async function startSession(local: Page) {
   await local.getByLabel('Message').fill('warm up')
   await local.getByRole('button', { name: 'Send' }).click()
-  await expect(transcript(local)).toContainText('echo: warm up', { timeout: 15_000 })
+  await expect(transcript(local)).toContainText('echo: warm up')
 }

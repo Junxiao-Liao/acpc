@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { _electron, type Page } from '@playwright/test'
-import { type ElectronApp, packagedExecutable, quit } from './desktop_helpers'
+import type { Page } from '@playwright/test'
+import { type ElectronApp, launchApp, quit } from './desktop_helpers'
 import { openFixture } from './https_fixture'
 
 export type Fixture = Awaited<ReturnType<typeof openFixture>>
@@ -49,11 +49,7 @@ export async function withRemoteApp(use: (opened: RemoteApp) => Promise<void>): 
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'acpc-desktop-remote-'))
   const running: ElectronApp[] = []
   const start = async () => {
-    const app = await _electron.launch({
-      executablePath: packagedExecutable(),
-      chromiumSandbox: true,
-      args: [`--user-data-dir=${userData}`],
-    })
+    const app = await launchApp(userData)
     running.push(app)
     return { app, launcher: await app.firstWindow() }
   }

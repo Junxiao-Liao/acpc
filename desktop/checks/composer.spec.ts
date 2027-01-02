@@ -4,8 +4,6 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { withLocalApp } from './local_app'
 
-test.setTimeout(90_000)
-
 function writeWorkspaceFile(workspace: string, relative: string) {
   const target = path.join(workspace, ...relative.split('/'))
   fs.mkdirSync(path.dirname(target), { recursive: true })
@@ -59,7 +57,7 @@ test('desktop composer slash commands and file completion use live harness contr
       }
       await composer.fill('warm up')
       await local.getByRole('button', { name: 'Send' }).click()
-      await expect(transcript).toContainText('echo: warm up', { timeout: 15_000 })
+      await expect(transcript).toContainText('echo: warm up')
 
       await typeComposer('/')
       const commands = local.getByRole('listbox')
@@ -77,7 +75,7 @@ test('desktop composer slash commands and file completion use live harness contr
       await expect(commands.getByRole('option', { name: /\/models/ })).toBeVisible()
       await typeComposer('/bridge')
       await commands.getByRole('option', { name: /\/fixture:bridge/ }).click()
-      await expect(transcript).toContainText('echo: /bridge', { timeout: 15_000 })
+      await expect(transcript).toContainText('echo: /bridge')
       await expect(composer).toHaveValue('')
 
       await typeComposer('@cst')
@@ -87,23 +85,25 @@ test('desktop composer slash commands and file completion use live harness contr
       await expect(composer).toHaveValue('@core/src/alpha_story.rs ')
       await local.keyboard.type('please')
       await local.getByRole('button', { name: 'Send' }).click()
-      await expect(transcript).toContainText('echo: @core/src/alpha_story.rs please', {
-        timeout: 15_000,
-      })
+      await expect(transcript).toContainText('echo: @core/src/alpha_story.rs please')
 
       await typeComposer('@alpha')
       await expect(files.getByRole('option', { name: /alpha_rank/ })).toBeVisible()
-      const optionText = await files.getByRole('option').allTextContents()
-      const normal = optionText.findIndex((text) => text.includes('core/src/alpha_rank.rs'))
-      const target = optionText.findIndex((text) =>
-        text.includes('target/generated/alpha_target.rs'),
-      )
-      const ignored = optionText.findIndex((text) => text.includes('ignored/alpha_ignored.rs'))
-      expect(normal).toBeGreaterThanOrEqual(0)
-      expect(target).toBeGreaterThan(normal)
-      expect(ignored).toBeGreaterThan(normal)
+      await expect(async () => {
+        const optionText = await files.getByRole('option').allTextContents()
+        const place = (name: string) => optionText.findIndex((text) => text.includes(name))
+        const normal = place('core/src/alpha_rank.rs')
+        expect(normal).toBeGreaterThanOrEqual(0)
+        expect(place('target/generated/alpha_target.rs')).toBeGreaterThan(normal)
+        expect(place('ignored/alpha_ignored.rs')).toBeGreaterThan(normal)
+      }).toPass()
 
-      for (let row = 0; row < target; row += 1) await local.keyboard.press('ArrowDown')
+      const chosen = files.getByRole('option', { selected: true })
+      await expect(async () => {
+        if (!(await chosen.innerText()).includes('alpha_target.rs'))
+          await local.keyboard.press('ArrowDown')
+        await expect(chosen).toContainText('alpha_target.rs', { timeout: 250 })
+      }).toPass({ intervals: [0] })
       await local.keyboard.press('Enter')
       await expect(composer).toHaveValue('@target/generated/alpha_target.rs ')
       await typeComposer('@alpha')

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
+import { nextWindow } from './desktop_helpers'
 import { ECHO, startSession, transcript } from './echo_session'
 import { type LocalApp, withLocalApp } from './local_app'
 import {
@@ -11,8 +12,6 @@ import {
   PASSWORD,
   TOKEN,
 } from './remote_control_fixture'
-
-test.setTimeout(120_000)
 
 const CONTINUED = {
   ...ECHO,
@@ -55,13 +54,16 @@ async function share(local: Page, address: string): Promise<void> {
 }
 
 type LocalHistory = {
-  acpcLocal: { history: (id: string) => Promise<{ data: { events: Array<{ kind: string }> } }> }
+  acpcLocal: {
+    history: (id: string) => Promise<{ data: { events: Array<{ kind: string; seq: number }> } }>
+  }
 }
 
-const newestEvent = (local: Page, id: string) =>
+const lastFinished = (local: Page, id: string) =>
   local.evaluate(async (session) => {
     const { data } = await (window as unknown as LocalHistory).acpcLocal.history(session)
-    return data.events.at(-1)?.kind
+    const last = data.events.at(-1)
+    return last?.kind === 'prompt_finished' ? last.seq : 0
   }, id)
 
 test('a slow connection gets a long session without starting again', async () => {
@@ -73,16 +75,17 @@ test('a slow connection gets a long session without starting again', async () =>
     await share(local, server.address)
     const id = local.url().split('/').at(-1) ?? ''
     await local.getByRole('link', { name: 'New session' }).click()
+    await expect.poll(() => lastFinished(local, id)).toBeGreaterThan(0)
+    const warmUp = await lastFinished(local, id)
     server.stopReading()
     server.send({ type: 'submit_prompt', request_id: 'long', text: 'x'.repeat(50_000) })
-    await expect.poll(() => newestEvent(local, id)).not.toBe('prompt_finished')
-    await expect.poll(() => newestEvent(local, id), { timeout: 30_000 }).toBe('prompt_finished')
+    await expect.poll(() => lastFinished(local, id)).toBeGreaterThan(warmUp)
     server.readOn()
     const finished = () =>
       server
         .received('event')
         .filter(({ event }) => (event as { kind?: string }).kind === 'prompt_finished').length
-    await expect.poll(finished, { timeout: 30_000 }).toBe(2)
+    await expect.poll(finished).toBe(2)
     expect(server.received('register')).toHaveLength(1)
   }, scenario)
 })
@@ -94,14 +97,14 @@ test('a shared session is shared again when it continues, until it is stopped', 
     await share(local, server.address)
     const closeAndContinue = async (page: Page) => {
       await page.close()
-      const opened = app.waitForEvent('window')
+      const opened = nextWindow(app)
       await launcher.getByRole('button', { name: 'workspace', exact: true }).click()
       const again = await opened
       await again.waitForLoadState('domcontentloaded')
       await again.locator(`a[href="${hash}"]`).first().click()
       await again.getByLabel('Message').fill('go on')
       await again.getByRole('button', { name: 'Send' }).click()
-      await expect(transcript(again)).toContainText('echo: go on', { timeout: 15_000 })
+      await expect(transcript(again)).toContainText('echo: go on')
       return again
     }
     const second = await closeAndContinue(local)
@@ -112,8 +115,12 @@ test('a shared session is shared again when it continues, until it is stopped', 
     await second.getByRole('button', { name: 'Stop remote control' }).click()
 
     const third = await closeAndContinue(second)
-    await expect(third.getByRole('button', { name: 'Remote control', exact: true })).toBeVisible()
+    const stopped = third.getByRole('button', { name: 'Remote control', exact: true })
+    await expect(stopped).toBeVisible()
     expect(server.received('register')).toHaveLength(2)
+    await stopped.click()
+    await expect(third.getByRole('button', { name: 'Remote control on' })).toBeVisible()
+    expect(server.received('register')).toHaveLength(3)
   }, CONTINUED)
 })
 
@@ -147,7 +154,7 @@ test('a local session is shared, steered from the server and stopped again', asy
     await expect.poll(() => JSON.stringify(server.received('event'))).toContain('echo: warm up')
 
     server.send({ type: 'submit_prompt', request_id: 'request-1', text: 'from the phone' })
-    await expect(transcript(local)).toContainText('echo: from the phone', { timeout: 15_000 })
+    await expect(transcript(local)).toContainText('echo: from the phone')
     await expect
       .poll(() => server.received('response').at(0))
       .toMatchObject({ request_id: 'request-1', ok: true })
@@ -198,7 +205,7 @@ test('a local session is shared, steered from the server and stopped again', asy
     }
 
     server.drop()
-    await expect.poll(() => server.received('register').length, { timeout: 15_000 }).toBe(2)
+    await expect.poll(() => server.received('register').length).toBe(2)
     await expect(on).toBeVisible()
     await on.click()
     await local.getByRole('button', { name: 'Stop remote control' }).click()

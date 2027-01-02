@@ -2,8 +2,6 @@ import { expect, type Page, test } from '@playwright/test'
 import { ECHO } from './echo_session'
 import { withLocalApp } from './local_app'
 
-test.setTimeout(90_000)
-
 type Refusal = { status: number; error: string }
 
 const saveAs = (local: Page, name: string): Promise<Refusal> =>

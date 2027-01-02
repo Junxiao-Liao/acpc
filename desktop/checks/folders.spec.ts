@@ -2,11 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
-import { type ElectronApp, mockDirectoryChooser } from './desktop_helpers'
+import { type ElectronApp, mockDirectoryChooser, nextWindow } from './desktop_helpers'
 import { ECHO, startSession, transcript } from './echo_session'
 import { withLocalApp } from './local_app'
-
-test.setTimeout(90_000)
 
 const visibleWindows = (app: ElectronApp) =>
   app.evaluate(
@@ -30,27 +28,27 @@ test('several folders stay open and work beside each other', async () => {
       await startSession(local)
 
       await mockDirectoryChooser(app, [other, workspace, other])
-      const opened = app.waitForEvent('window', { timeout: 30_000 })
+      const opened = nextWindow(app)
       await local.getByRole('link', { name: 'New session' }).click()
       await local.getByLabel('Message').fill('only for workspace')
       await openAnotherFolder(local, 'workspace')
       const second = await opened
-      await expect(second.getByText('What should we do in other?')).toBeVisible({ timeout: 15_000 })
+      await expect(second.getByText('What should we do in other?')).toBeVisible()
       await expect(second.getByLabel('Message')).toHaveValue('')
       await startSession(second)
-      expect(await visibleWindows(app)).toBe(2)
+      await expect.poll(() => visibleWindows(app)).toBe(2)
 
       await openAnotherFolder(second, 'other')
       await openAnotherFolder(second, 'other')
       await expect(second.getByText('What should we do in other?')).toBeVisible()
-      expect(await visibleWindows(app)).toBe(2)
+      await expect.poll(() => visibleWindows(app)).toBe(2)
 
       await second.close()
       await expect.poll(() => visibleWindows(app)).toBe(1)
       await local.getByRole('link', { name: 'warm up' }).first().click()
       await local.getByLabel('Message').fill('still here')
       await local.getByRole('button', { name: 'Send' }).click()
-      await expect(transcript(local)).toContainText('echo: still here', { timeout: 15_000 })
+      await expect(transcript(local)).toContainText('echo: still here')
     },
   )
 })
@@ -66,7 +64,7 @@ test('a session of another folder continues in the window of its folder', async 
       await local.getByRole('link', { name: 'New session' }).click()
 
       await mockDirectoryChooser(app, [other])
-      const opened = app.waitForEvent('window', { timeout: 30_000 })
+      const opened = nextWindow(app)
       await openAnotherFolder(local, 'workspace')
       const second = await opened
       const continueFromSecond = async () => {
@@ -74,17 +72,17 @@ test('a session of another folder continues in the window of its folder', async 
         await second.getByRole('menuitem', { name: 'Continue session' }).click()
       }
       await second.getByRole('link', { name: 'warm up' }).click()
-      await expect(transcript(second)).toContainText('echo: warm up', { timeout: 15_000 })
+      await expect(transcript(second)).toContainText('echo: warm up')
       await continueFromSecond()
       await expect(local).toHaveURL(address)
-      await expect(transcript(local)).toContainText('echo: warm up', { timeout: 15_000 })
+      await expect(transcript(local)).toContainText('echo: warm up')
 
       await local.close()
-      const reopened = app.waitForEvent('window', { timeout: 30_000 })
+      const reopened = nextWindow(app)
       await continueFromSecond()
       const again = await reopened
-      await expect(again).toHaveURL(address, { timeout: 15_000 })
-      await expect(transcript(again)).toContainText('echo: warm up', { timeout: 15_000 })
+      await expect(again).toHaveURL(address)
+      await expect(transcript(again)).toContainText('echo: warm up')
       await expect(second.getByText('Could not continue')).toHaveCount(0)
 
       await again.close()
@@ -93,7 +91,6 @@ test('a session of another folder continues in the window of its folder', async 
       await continueFromSecond()
       await expect(transcript(second)).toContainText(
         `Continues in ${other} from the saved history. It was in ${workspace} before`,
-        { timeout: 15_000 },
       )
     },
   )

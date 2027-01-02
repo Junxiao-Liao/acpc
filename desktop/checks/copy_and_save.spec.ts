@@ -5,8 +5,6 @@ import { expect, test } from '@playwright/test'
 import { ECHO, startSession, transcript } from './echo_session'
 import { withLocalApp } from './local_app'
 
-test.setTimeout(90_000)
-
 test('the local page may copy text and save its own files, and nothing else', async () => {
   await withLocalApp(
     () => ECHO,

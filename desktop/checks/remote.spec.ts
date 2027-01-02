@@ -2,25 +2,18 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { _electron, expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
-import { packagedExecutable, quit } from './desktop_helpers'
+import { launchApp, nextWindow, quit } from './desktop_helpers'
 import { NAME, OTHER_NAME, openFixture, PASSWORD } from './https_fixture'
 import { trustFixture } from './remote_app'
-
-test.setTimeout(60_000)
 
 test('packaged desktop opens hosted acpc over HTTPS only', async () => {
   const fixture = await openFixture()
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'acpc-desktop-remote-'))
-  const executable = packagedExecutable()
   let electronApp: ElectronApp | undefined
   try {
-    const app = await _electron.launch({
-      executablePath: executable,
-      chromiumSandbox: true,
-      args: [`--user-data-dir=${userData}`],
-    })
+    const app = await launchApp(userData)
     electronApp = app
     const launcher = await app.firstWindow()
     await launcher.getByRole('button', { name: 'Connect to a server' }).click()
@@ -41,7 +34,7 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
 
     await trustFixture(app, fixture)
 
-    const opened = app.waitForEvent('window')
+    const opened = nextWindow(app)
     await connect.click()
     const remote = await opened
     await remote.waitForLoadState('domcontentloaded')
@@ -131,14 +124,16 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByRole('link', { name: 'Projects', exact: true }).click()
     await expect(remote.getByRole('link', { name: /Desktop fixture project/ })).toBeVisible()
     await remote.bringToFront()
-    expect(
-      await remote.evaluate(() =>
-        navigator.clipboard.writeText('copied').then(
-          () => 'copied',
-          () => 'refused',
+    await expect
+      .poll(() =>
+        remote.evaluate(() =>
+          navigator.clipboard.writeText('copied').then(
+            () => 'copied',
+            (error) => `refused: ${error}`,
+          ),
         ),
-      ),
-    ).toBe('copied')
+      )
+      .toBe('copied')
 
     await remote.getByRole('button', { name: /^Account/ }).click()
     await remote.getByRole('menuitem', { name: 'Sign out' }).click()
@@ -161,7 +156,7 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
       )
       .toBe(true)
     await expect(dialog).toHaveCount(0)
-    const reopened = app.waitForEvent('window')
+    const reopened = nextWindow(app)
     await launcher.getByRole('button', { name: new URL(fixture.origin).host, exact: true }).click()
     await expect(
       (await reopened).getByRole('link', { name: 'Projects', exact: true }),

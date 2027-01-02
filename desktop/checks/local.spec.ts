@@ -2,10 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
-import { mockDirectoryChooser } from './desktop_helpers'
+import { mockDirectoryChooser, nextWindow } from './desktop_helpers'
 import { withLocalApp } from './local_app'
-
-test.setTimeout(90_000)
 
 function alive(pid: number): boolean {
   try {
@@ -60,7 +58,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await expect(local.getByLabel('Message')).toBeEnabled()
     await local.getByLabel('Message').fill('held prompt')
     await local.getByRole('button', { name: 'Send' }).click()
-    await expect(transcriptOf(local)).toContainText('fixture running', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('fixture running')
     await expect(local).toHaveURL(/desktop-local\.html#\/session\/[0-9a-f-]{36}$/)
     await chooseFromTitleMenu(local, 'Details')
     await expect(local.getByLabel('Conversation details')).toBeVisible()
@@ -146,11 +144,20 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     ])
     expect(isolation.functions).toBe(true)
 
-    const pid = Number(fs.readFileSync(path.join(workspace, 'fixture-pid'), 'utf8').trim())
+    const startedAfter = async (earlier?: number): Promise<number> => {
+      let started = 0
+      await expect(() => {
+        started = Number(fs.readFileSync(path.join(workspace, 'fixture-pid'), 'utf8').trim())
+        expect(started).toBeGreaterThan(0)
+        expect(started).not.toBe(earlier)
+      }).toPass()
+      return started
+    }
+    const pid = await startedAfter()
     expect(alive(pid)).toBe(true)
     await local.getByLabel('Message').fill('not sent yet')
     await local.close()
-    await expect.poll(() => alive(pid), { timeout: 20_000 }).toBe(false)
+    await expect.poll(() => alive(pid)).toBe(false)
     await expect
       .poll(() =>
         app.evaluate(({ BrowserWindow }) => {
@@ -160,40 +167,42 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       )
       .toBe(true)
 
-    const again = app.waitForEvent('window', { timeout: 30_000 })
+    const again = nextWindow(app)
     await launcher.getByRole('button', { name: 'workspace', exact: true }).click()
     local = await again
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
     await sidebarOf(local).getByRole('link', { name: 'held prompt' }).click()
-    await expect(transcriptOf(local)).toContainText('held prompt', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('held prompt')
     await expect(transcriptOf(local)).toContainText('fixture running')
-    await expect(local.getByLabel('Message')).toBeEnabled({ timeout: 10_000 })
+    await expect(local.getByLabel('Message')).toBeEnabled()
     await expect(local.getByLabel('Message')).toHaveValue('not sent yet')
     await local.getByLabel('Message').fill('second check')
     await local.getByRole('button', { name: 'Send' }).click()
-    await expect(transcriptOf(local)).toContainText('second check', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('second check')
 
-    const stoppedPid = Number(fs.readFileSync(path.join(workspace, 'fixture-pid'), 'utf8').trim())
+    const stoppedPid = await startedAfter(pid)
+    await expect(transcriptOf(local).getByText('fixture running')).toHaveCount(2)
+    expect(alive(stoppedPid)).toBe(true)
     await chooseFromTitleMenu(local, 'Stop session')
-    await expect.poll(() => alive(stoppedPid), { timeout: 20_000 }).toBe(false)
+    await expect.poll(() => alive(stoppedPid)).toBe(false)
     await openTitleMenu(local)
     await expect(local.getByRole('menuitem', { name: 'Continue session' })).toBeVisible()
     await local.reload()
     await local.waitForLoadState('domcontentloaded')
-    await expect(transcriptOf(local)).toContainText('held prompt', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('held prompt')
     await expect(transcriptOf(local)).toContainText('second check')
 
     await mockDirectoryChooser(app, [otherWorkspace])
     await local.getByRole('link', { name: 'New session' }).click()
-    const reopened = app.waitForEvent('window', { timeout: 30_000 })
+    const reopened = nextWindow(app)
     await local.getByRole('button', { name: 'Folder workspace' }).click()
     await local.getByRole('menuitem', { name: 'Open another folder' }).click()
     const other = await reopened
-    await expect(other.getByText('What should we do in other?')).toBeVisible({ timeout: 15_000 })
+    await expect(other.getByText('What should we do in other?')).toBeVisible()
     await expect(sidebarOf(other).getByRole('link', { name: 'held prompt' })).toBeVisible()
     await expect(transcriptOf(local)).toHaveCount(0)
     await sidebarOf(local).getByRole('link', { name: 'held prompt' }).click()
-    await expect(transcriptOf(local)).toContainText('second check', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('second check')
   })
 })

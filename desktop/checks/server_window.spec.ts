@@ -1,12 +1,10 @@
 import { expect, type Page, test } from '@playwright/test'
-import type { ElectronApp } from './desktop_helpers'
+import { type ElectronApp, nextWindow } from './desktop_helpers'
 import { NAME, PASSWORD } from './https_fixture'
 import { connectTo, trustFixture, withRemoteApp } from './remote_app'
 
-test.setTimeout(60_000)
-
 async function windowFrom(app: ElectronApp, open: () => Promise<void>): Promise<Page> {
-  const opened = app.waitForEvent('window')
+  const opened = nextWindow(app)
   await open()
   const page = await opened
   await page.waitForLoadState('domcontentloaded')

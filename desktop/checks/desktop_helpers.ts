@@ -1,8 +1,10 @@
 import path from 'node:path'
 
-import type { _electron } from '@playwright/test'
+import { _electron, type Page } from '@playwright/test'
 
 import { resolveUnpackedExecutable } from '../src/host_binary_resolver'
+
+const LONGEST_WAIT_MS = 60_000
 
 export type ElectronApp = Awaited<ReturnType<typeof _electron.launch>>
 
@@ -15,13 +17,34 @@ export function debugBinary(name: 'acpc' | 'fake_acp'): string {
   return path.resolve(__dirname, '..', '..', 'target', 'debug', `${name}${suffix}`)
 }
 
+export async function launchApp(
+  userData: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ElectronApp> {
+  const app = await _electron.launch({
+    executablePath: packagedExecutable(),
+    chromiumSandbox: true,
+    args: [`--user-data-dir=${userData}`],
+    env: env as Record<string, string>,
+    timeout: LONGEST_WAIT_MS,
+  })
+  app.context().setDefaultTimeout(LONGEST_WAIT_MS)
+  return app
+}
+
+export const nextWindow = (app: ElectronApp): Promise<Page> =>
+  app.waitForEvent('window', { timeout: LONGEST_WAIT_MS })
+
+export const untilClosed = (app: ElectronApp): Promise<unknown> =>
+  app.waitForEvent('close', { timeout: LONGEST_WAIT_MS })
+
 export async function quit(electronApp: ElectronApp | undefined): Promise<void> {
   if (electronApp === undefined) return
   const quitOutsideTheDebugger = () =>
     electronApp.evaluate(({ app }) => {
       setImmediate(() => app.quit())
     })
-  await Promise.all([electronApp.waitForEvent('close'), quitOutsideTheDebugger()]).catch(() =>
+  await Promise.all([untilClosed(electronApp), quitOutsideTheDebugger()]).catch(() =>
     electronApp.close(),
   )
 }

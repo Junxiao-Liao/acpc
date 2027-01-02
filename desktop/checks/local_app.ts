@@ -3,12 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { _electron, expect, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import {
   debugBinary,
   type ElectronApp,
+  launchApp,
   mockDirectoryChooser,
-  packagedExecutable,
+  nextWindow,
   quit,
 } from './desktop_helpers'
 
@@ -29,7 +30,7 @@ async function openFirstFolder(
   await launcher.getByRole('button', { name: 'Data shared with the terminal' }).click()
   await launcher.getByRole('menuitem', { name: 'Choose a data folder' }).click()
   await expect(launcher.getByRole('button', { name: 'Data in data' })).toBeVisible()
-  const opened = app.waitForEvent('window', { timeout: 30_000 })
+  const opened = nextWindow(app)
   await launcher.getByRole('button', { name: 'Open folder' }).click()
   return opened
 }
@@ -64,12 +65,7 @@ export async function withLocalApp(
   ])
   let app: ElectronApp | undefined
   try {
-    app = await _electron.launch({
-      executablePath: packagedExecutable(),
-      chromiumSandbox: true,
-      args: [`--user-data-dir=${path.join(root, 'electron-data')}`],
-      env: { ...process.env, ...env } as Record<string, string>,
-    })
+    app = await launchApp(path.join(root, 'electron-data'), { ...process.env, ...env })
     const launcher = await app.firstWindow()
     const local = await openFirstFolder(app, launcher, data, workspace)
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
