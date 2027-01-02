@@ -1,5 +1,5 @@
 use super::support::*;
-use acpc_e2e::failure_details::ShownChild;
+use acpc_e2e::failure_details::ShownCommand;
 
 pub fn run_plain(
     world: &AcpcWorld,
@@ -12,39 +12,12 @@ pub fn run_plain(
         .arg(&world.workspace)
         .arg("--data-dir")
         .arg(&world.data_dir);
-    for arg in extra_args {
-        command.arg(arg);
-    }
-    let mut child = command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()?;
-    use std::io::Write;
-    child
-        .stdin
-        .as_mut()
-        .context("plain stdin missing")?
-        .write_all(input.as_bytes())?;
-    drop(child.stdin.take());
-    let deadline = Instant::now() + LONGEST_WAIT;
-    loop {
-        match child.try_wait()? {
-            Some(_) => {
-                let output = child.shown_wait_with_output()?;
-                return Ok((
-                    output.status.code().unwrap_or(-1),
-                    String::from_utf8_lossy(&output.stdout).into_owned(),
-                    String::from_utf8_lossy(&output.stderr).into_owned(),
-                ));
-            }
-            None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            None => {
-                let _ = child.kill();
-                anyhow::bail!("plain mode did not exit within {LONGEST_WAIT:?}");
-            }
-        }
-    }
+    let output = command.args(extra_args).shown_output_with_input(input)?;
+    Ok((
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
 }
 
 #[tokio::test]

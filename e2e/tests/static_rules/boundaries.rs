@@ -22,6 +22,7 @@ pub(super) fn boundary_rule_violations(root: &Path) -> Vec<String> {
     let end_to_end = collect_sources(root, &E2E_SOURCE_ROOTS);
     let mut violations = Vec::new();
     violations.extend(raw_sql_violations(&production));
+    violations.extend(fixed_pause_violations(&end_to_end));
     violations.extend(debug_hook_violations(&production));
     violations.extend(error_classifier_violations(&production));
     violations.extend(protocol_purity_violations(root, &production));
@@ -68,6 +69,28 @@ fn raw_sql_violations(sources: &[SourceFile]) -> Vec<String> {
         }
     }
     violations
+}
+
+fn fixed_pause_violations(end_to_end: &[SourceFile]) -> Vec<String> {
+    let pause = regex::Regex::new(r"\b(?:settle|sleep|sleep_until)\(").expect("pause pattern");
+    end_to_end
+        .iter()
+        .filter(|source| source.relative.starts_with("e2e/tests/tui/"))
+        .flat_map(|source| {
+            source
+                .text
+                .lines()
+                .enumerate()
+                .filter(|(_, line)| pause.is_match(line))
+                .map(|(index, _)| {
+                    format!(
+                        "{}:{}: wait for the wanted state instead of a fixed time",
+                        source.relative,
+                        index + 1
+                    )
+                })
+        })
+        .collect()
 }
 
 fn debug_hook_violations(sources: &[SourceFile]) -> Vec<String> {

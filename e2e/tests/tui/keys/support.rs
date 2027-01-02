@@ -8,7 +8,7 @@ pub use acpc_e2e::tui_support::{
     CTRL_C, DOWN, ENTER, ESC, LEFT, RIGHT, TAB, UP, assert_screen, assert_screen_absent,
     clear_composer, close_overlay_with_esc, exit_tui, focus_row_down, mouse_click, mouse_drag,
     mouse_drag_rows, mouse_move, press_and_wait_for_text, press_and_wait_until,
-    press_and_wait_until_gone, prove_absent_once_shown, send_and_wait_for_the_end, settle,
+    press_and_wait_until_gone, prove_absent_once_shown, send_and_wait_for_the_end,
     type_into_composer, wait_for_marked_row, wait_screen, wait_screen_clear, wait_until_screen,
 };
 pub use serde_json::json;

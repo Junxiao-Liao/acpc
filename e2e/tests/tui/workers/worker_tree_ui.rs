@@ -39,7 +39,7 @@ fn assert_tree_and_hud(pty: &PtySessionHandle) {
 }
 
 async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    settle(9000).await;
+    acpc_e2e::waiting::wait_until_ended_work_would_be_hidden().await;
     let screen = pty.screen_text();
     assert!(
         screen.contains("│ Workers") || format!("\n{screen}").contains("\n Workers"),

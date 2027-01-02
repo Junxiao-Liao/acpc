@@ -9,8 +9,8 @@ pub use acpc_e2e::resolve_acpc_bin;
 pub use acpc_e2e::tui_support::{
     DOWN, ENTER, ESC, RIGHT, UP, assert_screen, assert_screen_absent, clear_composer, exit_tui,
     mouse_click, mouse_drag_rows, press_and_wait_for_marked_row, press_and_wait_for_text,
-    press_and_wait_until, press_and_wait_until_gone, settle, type_into_composer,
-    wait_for_composer_text, wait_screen, wait_screen_clear, wait_until_screen,
+    press_and_wait_until, press_and_wait_until_gone, type_into_composer, wait_for_composer_text,
+    wait_screen, wait_screen_clear, wait_until_screen,
 };
 pub use acpc_e2e::waiting::{LONGEST_WAIT, wait_until_early_answers_count};
 pub use anyhow::{Context, ensure};
