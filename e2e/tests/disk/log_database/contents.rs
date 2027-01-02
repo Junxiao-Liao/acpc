@@ -17,7 +17,7 @@ async fn a_turn_leaves_its_timings_and_nothing_of_the_conversation() -> anyhow::
             json!({"sessionUpdate": "tool_call", "toolCallId": "run", "kind": "execute",
             "title": COMMAND, "rawInput": {"command": COMMAND}}),
         ),
-        Step::Delay { ms: 30 },
+        Step::Delay { ms: 300 },
         update(
             json!({"sessionUpdate": "tool_call_update", "toolCallId": "run",
             "status": "failed", "content": [{"type": "content",
@@ -57,7 +57,7 @@ async fn a_turn_leaves_its_timings_and_nothing_of_the_conversation() -> anyhow::
     }
     let (times, failures, total, _) = timings["tool_call"];
     assert_eq!((times, failures), (1, 1), "{timings:?}");
-    assert!(total >= 30_000, "{timings:?}");
+    assert!(total >= 150_000, "{timings:?}");
     assert!(timings["session_write"].0 > 1, "{timings:?}");
 
     let mut runs = log
