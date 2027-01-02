@@ -15,16 +15,19 @@ use super::connect::open_log_file;
 use super::failures::{RetriesWhileInUse, database_is_full};
 use room::{RoomToMake, make_room, remove_older_profiles, remove_runs_without_rows};
 
-const PATIENCE_WITH_OTHER_PROGRAMS: Duration = Duration::from_millis(500);
 const MOST_BYTES_LEFT_AT_THE_END: u64 = 2 * 1024 * 1024;
 
-pub(crate) async fn save(path: &Path, records: &LogRecords<'_>) -> anyhow::Result<()> {
+pub(crate) async fn save(
+    path: &Path,
+    records: &LogRecords<'_>,
+    patience_with_other_programs: Duration,
+) -> anyhow::Result<()> {
     let started = Instant::now();
     let mut retries = RetriesWhileInUse::default();
     loop {
         let saved = save_once(path, records).await;
         match retries.delay_after(&saved) {
-            Some(delay) if started.elapsed() < PATIENCE_WITH_OTHER_PROGRAMS => {
+            Some(delay) if started.elapsed() < patience_with_other_programs => {
                 tokio::time::sleep(delay).await;
             }
             _ => return saved,

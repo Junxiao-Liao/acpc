@@ -19,6 +19,7 @@ use super::timings::{milliseconds_since_the_start, program_was_ready};
 use super::{LogFields, now_ms};
 use crate::db::log_database::{CpuProfile, ErrorRecord, ProgramRun, SlowOperation};
 use crate::db::{create_private_file, log_database};
+use crate::orchestration::concurrency::seconds_from_environment;
 use old_error_files::remove_old_error_files;
 use pending::PendingRecords;
 
@@ -27,6 +28,7 @@ const WRITE_INTERVAL: Duration = Duration::from_secs(60);
 const ERRORS_ARE_COLLECTED_FOR: Duration = Duration::from_secs(1);
 const INTERVAL_WITH_ERRORS: Duration = Duration::from_secs(2);
 const LONGEST_LAST_WRITE: Duration = Duration::from_secs(1);
+const LONGEST_LAST_WRITE_ENV: &str = "ACPC_LOG_WAIT_SECS";
 
 enum Message {
     Error(Box<ErrorRecord>),
@@ -37,6 +39,10 @@ enum Message {
 
 static WRITER: OnceLock<mpsc::Sender<Message>> = OnceLock::new();
 static DROPPED: AtomicI64 = AtomicI64::new(0);
+
+fn longest_last_write() -> Duration {
+    seconds_from_environment(LONGEST_LAST_WRITE_ENV).unwrap_or(LONGEST_LAST_WRITE)
+}
 
 pub(super) fn start(logs_dir: PathBuf, program: &'static str) {
     let Ok(runtime) = Handle::try_current() else {
@@ -99,7 +105,7 @@ pub async fn finish_log() {
     let Some(writer) = WRITER.get() else {
         return;
     };
-    let _ = timeout(LONGEST_LAST_WRITE, async {
+    let _ = timeout(longest_last_write(), async {
         let (written, is_written) = oneshot::channel();
         if writer.send(Message::WriteTheEnd(written)).await.is_ok() {
             let _ = is_written.await;
@@ -220,6 +226,7 @@ impl LogWriter {
                 slow_operations: self.pending.slow_operations(),
                 cpu_profile,
             },
+            longest_last_write() / 2,
         )
         .await
     }
