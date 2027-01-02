@@ -1,4 +1,4 @@
-use super::slash_command_aliases::{clear_composer, type_text};
+use super::slash_command_aliases::type_text;
 use super::support::*;
 use acpc_e2e::tui_support::mouse_click;
 
@@ -34,6 +34,7 @@ async fn every_match_can_be_reached_with_the_arrow_keys() -> anyhow::Result<()> 
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_text(&pty, "@mod").await?;
     wait_screen(&pty, "part-10/mod.rs", 8).await?;
+    wait_screen_clear(&pty, &["Reading the file names"], 8).await?;
     assert_screen_absent(&pty, "part-18/mod.rs");
     for _ in 0..29 {
         pty.write(DOWN)?;
@@ -106,21 +107,17 @@ async fn at_completion_fuzzy_accept_low_priority_and_cancellable() -> anyhow::Re
     type_text(&pty, "@cst").await?;
     wait_screen(&pty, ALPHA, 8).await?;
     wait_screen(&pty, "↑↓ move · Tab/Enter insert · Esc close", 5).await?;
-    pty.write(ENTER)?;
-    settle(200).await;
-    pty.write_str("please")?;
-    pty.write(ENTER)?;
-    wait_screen(
-        &pty,
-        "echo(model-alpha): @core/src/alpha_story.rs please",
-        8,
-    )
-    .await?;
+    press_and_wait_for_text(&pty, ENTER, "▸ @core/src/alpha_story.rs").await?;
+    let answer = "echo(model-alpha): @core/src/alpha_story.rs please";
+    send_and_wait_for_the_end(&pty, "please", answer).await?;
 
     type_text(&pty, "@alpha").await?;
-    wait_screen(&pty, TARGET_ALPHA, 8).await?;
-    wait_screen(&pty, IGNORED_ALPHA, 5).await?;
-    let screen = pty.screen_text();
+    let screen = wait_until_screen(&pty, "every file with alpha in its name", |screen| {
+        [RANK_ALPHA, TARGET_ALPHA, IGNORED_ALPHA]
+            .iter()
+            .all(|file| screen.contains(file))
+    })
+    .await?;
     let normal = line_position(&screen, RANK_ALPHA).expect("normal alpha row");
     let target = line_position(&screen, TARGET_ALPHA).expect("target alpha row");
     let ignored = line_position(&screen, IGNORED_ALPHA).expect("ignored alpha row");
@@ -135,21 +132,14 @@ async fn at_completion_fuzzy_accept_low_priority_and_cancellable() -> anyhow::Re
     let line = screen.lines().nth(line_index).unwrap_or_default();
     let byte_column = line.find(TARGET_ALPHA).expect("target column");
     let column = line[..byte_column].chars().count() as u16 + 1;
-    pty.write(&mouse_click(column, line_index as u16 + 1))?;
-    settle(250).await;
-    pty.write_str("mouse")?;
-    pty.write(ENTER)?;
-    wait_screen(
-        &pty,
-        "echo(model-alpha): @target/generated/alpha_target.rs mouse",
-        8,
-    )
-    .await?;
+    let click = mouse_click(column, line_index as u16 + 1);
+    press_and_wait_for_text(&pty, &click, "▸ @target/generated/alpha_target.rs").await?;
+    let answer = "echo(model-alpha): @target/generated/alpha_target.rs mouse";
+    send_and_wait_for_the_end(&pty, "mouse", answer).await?;
 
     type_text(&pty, "@core/src/").await?;
-    wait_screen(&pty, ALPHA, 6).await?;
-    clear_composer(&pty, 10).await?;
-    settle(250).await;
+    wait_screen(&pty, RANK_ALPHA, 6).await?;
+    clear_composer(&pty, "@core/src/").await?;
 
     type_text(&pty, "@long_file").await?;
     wait_screen(&pty, LONG_PATH, 8).await?;
@@ -162,28 +152,19 @@ async fn at_completion_fuzzy_accept_low_priority_and_cancellable() -> anyhow::Re
         !row.contains('…'),
         "long completion path is clipped without a full-path detail path:\n{screen}"
     );
-    pty.write(ESC)?;
-    settle(350).await;
-    assert!(
-        !pty.screen_text().contains(LONG_PATH),
-        "file completion popup did not close on Esc:\n{}",
-        pty.screen_text()
-    );
-    assert_screen(&pty, "@long_file");
-    clear_composer(&pty, 10).await?;
-    settle(250).await;
+    close_overlay_with_esc(&pty, LONG_PATH).await?;
+    clear_composer(&pty, "@long_file").await?;
 
     #[cfg(unix)]
     {
         type_text(&pty, "@secret").await?;
-        settle(700).await;
+        wait_screen_clear(&pty, &["Reading the file names"], 5).await?;
         let screen = pty.screen_text();
         assert!(
             !screen.contains("outside_secret.rs") && !screen.contains("linked_secret.rs"),
             "completion escaped the workspace through a symlink:\n{screen}"
         );
-        clear_composer(&pty, 7).await?;
-        settle(200).await;
+        clear_composer(&pty, "@secret").await?;
     }
 
     exit_success(pty, "file completion TUI").await?;

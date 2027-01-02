@@ -3,12 +3,15 @@ use super::support::*;
 #[cfg(unix)]
 fn long_answers(world: &AcpcWorld) -> Scenario {
     let mut scenario = generic_echo_scenario(world);
-    let words =
-        (0..300).flat_map(|number| [text(format!("word{number} ")), Step::Delay { ms: 10 }]);
     scenario.prompts = vec![PromptScript {
-        steps: words
-            .chain([text("echo: {{prompt_text}}"), finish()])
-            .collect(),
+        steps: vec![
+            Step::TextUntilFile {
+                text: "word ".into(),
+                path: world.path("profiled-{{prompt_text}}").display().to_string(),
+            },
+            text("\n\necho: {{prompt_text}}"),
+            finish(),
+        ],
         ..echo_prompt_script()
     }];
     scenario
@@ -25,16 +28,14 @@ async fn a_profile_is_taken_while_the_agent_answers() -> anyhow::Result<()> {
         type_line(&pty, refused).await?;
         wait_screen(&pty, "Usage: /profile [1-300 seconds]", 5).await?;
         assert_screen(&pty, refused);
-        pty.write(&b"\x7f".repeat(refused.len()))?;
-        wait_screen(&pty, "Type a message", 5).await?;
+        clear_composer(&pty, refused).await?;
     }
     for turn in ["first", "second"] {
         type_line(&pty, "/profile 3").await?;
         wait_screen(&pty, "Recording a CPU profile for 3s", 5).await?;
         type_line(&pty, turn).await?;
-        type_line(&pty, "/profile").await?;
-        wait_screen(&pty, "A CPU profile is already running", 2).await?;
         wait_screen(&pty, "CPU profile saved in", 20).await?;
+        std::fs::write(world.path(&format!("profiled-{turn}")), "")?;
         wait_screen(&pty, &format!("echo: {turn}"), 10).await?;
     }
     let log =
@@ -51,6 +52,8 @@ async fn a_profile_is_taken_while_the_agent_answers() -> anyhow::Result<()> {
     }
     type_line(&pty, "/profile").await?;
     wait_screen(&pty, "Recording a CPU profile for 30s", 5).await?;
+    type_line(&pty, "/profile").await?;
+    wait_screen(&pty, "A CPU profile is already running", 5).await?;
     exit_tui(&pty).await?;
     let ended = pty.wait_exit(20).await?;
     assert!(ended.status.success(), "{:?}", ended.status);

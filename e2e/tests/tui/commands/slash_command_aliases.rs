@@ -3,16 +3,8 @@ use super::support::*;
 pub async fn type_text(pty: &PtySessionHandle, value: &str) -> anyhow::Result<()> {
     for ch in value.chars() {
         pty.write_str(&ch.to_string())?;
-        settle(40).await;
     }
-    Ok(())
-}
-
-pub async fn clear_composer(pty: &PtySessionHandle, count: usize) -> anyhow::Result<()> {
-    for _ in 0..count {
-        pty.write(b"\x7f")?;
-        settle(30).await;
-    }
+    wait_for_composer_text(pty, value).await?;
     Ok(())
 }
 
@@ -63,24 +55,29 @@ async fn wait_slash_row(
     command: &str,
     needle: &str,
 ) -> anyhow::Result<String> {
-    for _ in 0..50 {
-        let row = slash_popup_row(&pty.screen_text(), command);
-        if row.contains(needle) {
-            return Ok(row);
-        }
-        settle(100).await;
-    }
-    anyhow::bail!(
-        "slash row for {command} did not contain {needle:?}:\n{}",
-        pty.screen_text()
-    )
+    let awaited = format!("{needle:?} in the row of {command}");
+    let screen = wait_until_screen(pty, &awaited, |screen| {
+        slash_popup_row(screen, command).contains(needle)
+    })
+    .await?;
+    Ok(slash_popup_row(&screen, command))
+}
+
+async fn wait_for_commands(pty: &PtySessionHandle, commands: &[&str]) -> anyhow::Result<()> {
+    wait_until_screen(pty, &format!("the command rows {commands:?}"), |screen| {
+        commands
+            .iter()
+            .all(|command| !slash_popup_row(screen, command).is_empty())
+    })
+    .await?;
+    Ok(())
 }
 
 async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("/")?;
     wait_screen(pty, "Add, log in to and choose harnesses", 5).await?;
+    wait_screen_clear(pty, &["Loading the commands"], 5).await?;
     pty.write(DOWN)?;
-    settle(150).await;
     wait_screen(pty, "Set lead, middle and workers with model and effort", 5).await?;
     wait_screen(pty, "/tiers (/tier, /fusion, /model, /effort)", 5).await?;
     let tiers_row = slash_popup_row(&pty.screen_text(), "/tiers");
@@ -89,7 +86,7 @@ async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Res
             && !tiers_row.contains('…'),
         "/tiers row is clipped: {tiers_row}"
     );
-    for command in [
+    let first_commands = [
         "/connect",
         "/tiers",
         "/theme",
@@ -98,32 +95,17 @@ async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Res
         "/remote-control",
         "/copy",
         "/fork",
-    ] {
-        assert!(
-            !slash_popup_row(&pty.screen_text(), command).is_empty(),
-            "canonical {command} missing from slash popup rows:\n{}",
-            pty.screen_text()
-        );
-    }
+    ];
+    wait_for_commands(pty, &first_commands).await?;
     for _ in 0..12 {
         pty.write(DOWN)?;
-        settle(60).await;
     }
-    for command in ["/export", "/tree", "/profile", "/help"] {
-        assert!(
-            !slash_popup_row(&pty.screen_text(), command).is_empty(),
-            "canonical {command} missing after scrolling slash popup:\n{}",
-            pty.screen_text()
-        );
-    }
+    wait_for_commands(pty, &["/export", "/tree", "/profile", "/help"]).await?;
     assert_screen_absent(pty, "/setup");
     assert_screen_absent(pty, "/switch");
     assert_screen_absent(pty, "Alias for");
     assert_screen_absent(pty, "(alias");
-    clear_composer(pty, 1).await?;
-    settle(200).await;
-
-    Ok(())
+    clear_composer(pty, "/").await
 }
 
 async fn assert_connect_aliases_stay_compact(pty: &PtySessionHandle) -> anyhow::Result<()> {
@@ -138,10 +120,7 @@ async fn assert_connect_aliases_stay_compact(pty: &PtySessionHandle) -> anyhow::
         !row.contains("(alias"),
         "/login alias did not use compact inline form: {row}"
     );
-    clear_composer(pty, 6).await?;
-    settle(200).await;
-
-    Ok(())
+    clear_composer(pty, "/login").await
 }
 
 async fn assert_export_ranks_above_effort_alias(pty: &PtySessionHandle) -> anyhow::Result<()> {
@@ -161,10 +140,7 @@ async fn assert_export_ranks_above_effort_alias(pty: &PtySessionHandle) -> anyho
         export_row < effort_row,
         "/e ranked the /effort alias above canonical /export:\n{screen}"
     );
-    clear_composer(pty, 2).await?;
-    settle(200).await;
-
-    Ok(())
+    clear_composer(pty, "/e").await
 }
 
 #[tokio::test]
@@ -174,8 +150,7 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
     seed_python_trio(&world, &scenario)?;
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
-    type_line(&pty, "seed turn").await?;
-    wait_screen(&pty, "echo(model-alpha): seed turn", 8).await?;
+    send_and_wait_for_the_end(&pty, "seed turn", "echo(model-alpha): seed turn").await?;
 
     assert_canonical_commands_listed(&pty).await?;
     type_text(&pty, "/fusion").await?;
@@ -190,8 +165,7 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
 
     type_text(&pty, "/effort").await?;
     wait_slash_row(&pty, "/tiers", "/effort").await?;
-    clear_composer(&pty, 7).await?;
-    settle(200).await;
+    clear_composer(&pty, "/effort").await?;
     type_text(&pty, "/model").await?;
     wait_slash_row(&pty, "/tiers", "/model").await?;
     pty.write(ENTER)?;
@@ -210,10 +184,8 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
     close_overlay_with_esc(&pty, "acpc › Tree").await?;
 
     type_text(&pty, "/config").await?;
-    settle(500).await;
     assert_screen_absent(&pty, "(alias");
-    clear_composer(&pty, 7).await?;
-    settle(200).await;
+    clear_composer(&pty, "/config").await?;
 
     assert_export_ranks_above_effort_alias(&pty).await?;
     type_line(&pty, "/help").await?;
@@ -224,8 +196,7 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
     assert_screen_absent(&pty, "/switch");
     pty.write(END)?;
     wait_screen(&pty, "Alt+T", 5).await?;
-    pty.write(ESC)?;
-    settle(300).await;
+    close_overlay_with_esc(&pty, "acpc › Help").await?;
     exit_success(pty, "slash alias TUI").await?;
     world.assert_clean_fixture();
     Ok(())

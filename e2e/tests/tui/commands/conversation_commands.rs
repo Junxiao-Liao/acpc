@@ -107,12 +107,13 @@ async fn conversation_commands() -> anyhow::Result<()> {
     seed_python_trio(&world, &scenario)?;
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
-    type_line(&pty, "turn one").await?;
-    wait_screen(&pty, "echo(model-alpha): turn one", 8).await?;
-    type_line(&pty, "code sample").await?;
-    wait_screen(&pty, "here is code", 8).await?;
-    type_line(&pty, "turn three").await?;
-    wait_screen(&pty, "echo(model-alpha): turn three", 8).await?;
+    for (message, answer) in [
+        ("turn one", "echo(model-alpha): turn one"),
+        ("code sample", "here is code"),
+        ("turn three", "echo(model-alpha): turn three"),
+    ] {
+        send_and_wait_for_the_end(&pty, message, answer).await?;
+    }
 
     type_line(&pty, "/copy").await?;
     wait_screen(&pty, "Copied answer · ", 5).await?;
@@ -131,22 +132,16 @@ async fn conversation_commands() -> anyhow::Result<()> {
         assert_screen(&pty, turn);
     }
     std::fs::write(world.workspace.join("rewind-marker.txt"), "untouched")?;
-    pty.write(b"\x1b[H")?;
-    pty.write(DOWN)?;
-    settle(200).await;
+    pty.write(HOME)?;
+    wait_for_marked_row(&pty, "user   turn one").await?;
+    press_and_wait_for_marked_row(&pty, DOWN).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Your next message continues from here", 6).await?;
-    settle(800).await;
-    anyhow::ensure!(
-        std::fs::read_to_string(world.workspace.join("rewind-marker.txt"))? == "untouched",
-        "rewind modified workspace files"
-    );
-    assert_screen(&pty, "turn one");
-    assert_screen_absent(&pty, "turn three");
+    wait_screen_clear(&pty, &["turn three"], 5).await?;
+    wait_screen(&pty, "turn one", 5).await?;
 
-    type_line(&pty, "branch alpha").await?;
-    wait_screen(&pty, "echo(model-alpha): <earlier_conversation>", 8).await?;
-    wait_screen(&pty, COMPOSER, 8).await?;
+    let answer = "echo(model-alpha): <earlier_conversation>";
+    send_and_wait_for_the_end(&pty, "branch alpha", answer).await?;
 
     type_line(&pty, "/tree").await?;
     wait_screen(&pty, "├─ ▾ ▌ user   branch alpha", 5).await?;
@@ -155,15 +150,18 @@ async fn conversation_commands() -> anyhow::Result<()> {
 
     type_line(&pty, "/fork").await?;
     wait_screen(&pty, ", a copy of the previous one", 6).await?;
-    settle(800).await;
-    assert_screen(&pty, "turn one");
-    assert_screen(&pty, "branch alpha");
+    wait_screen(&pty, "turn one", 5).await?;
+    wait_screen(&pty, "branch alpha", 5).await?;
 
     type_line(&pty, "/resume").await?;
     wait_screen(&pty, "Fork at turn 2 · turn one", 5).await?;
     assert_screen(&pty, "Fork at turn 1 · turn one");
     close_overlay_with_esc(&pty, "Sessions").await?;
     exit_success(pty, "conversation commands TUI").await?;
+    anyhow::ensure!(
+        std::fs::read_to_string(world.workspace.join("rewind-marker.txt"))? == "untouched",
+        "rewind modified workspace files"
+    );
 
     assert_export_is_complete(&world.workspace)?;
     let lineage = session_lineage(&world.data_dir).await?;
@@ -183,14 +181,11 @@ async fn the_first_message_of_a_fork_carries_the_conversation() -> anyhow::Resul
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
-    type_line(&pty, "turn one").await?;
-    wait_screen(&pty, "echo(model-alpha): turn one", 8).await?;
-    wait_screen(&pty, COMPOSER, 8).await?;
+    send_and_wait_for_the_end(&pty, "turn one", "echo(model-alpha): turn one").await?;
     type_line(&pty, "/fork").await?;
     wait_screen(&pty, ", a copy of the previous one", 8).await?;
-    type_line(&pty, "turn two").await?;
-    wait_screen(&pty, "turn two", 8).await?;
-    wait_screen(&pty, COMPOSER, 8).await?;
+    let answer = "echo(model-alpha): <earlier_conversation>";
+    send_and_wait_for_the_end(&pty, "turn two", answer).await?;
     exit_success(pty, "fork without a system prompt TUI").await?;
 
     let prompts: Vec<String> = acpc_e2e::orchestration_support::read_jsonl(&records)

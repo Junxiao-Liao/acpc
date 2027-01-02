@@ -9,30 +9,49 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(50);
+
 fn main() -> ExitCode {
-    let process_id_file = std::env::args_os().nth(1);
+    let process_id_file = PathBuf::from(
+        std::env::args_os()
+            .nth(1)
+            .expect("a file for the process id"),
+    );
     let state = "0123456789".repeat(40);
     println!(
         "Visit https://auth.example.invalid/device?state={state}&end=yes and enter code: ABCD-1234"
     );
     std::io::stdout().flush().expect("flush mock login");
-    if let Some(file) = process_id_file {
-        std::fs::write(&file, format!("{}\n", std::process::id()))
-            .expect("write mock login process id");
-        let refusal = wait_for_refusal(&PathBuf::from(file).with_extension("refusal"));
-        println!("{refusal}");
-        return ExitCode::FAILURE;
+    std::fs::write(&process_id_file, format!("{}\n", std::process::id()))
+        .expect("write mock login process id");
+    match wait_for_the_end(&process_id_file) {
+        LoginEnd::Accepted => {
+            println!("Authorized");
+            ExitCode::SUCCESS
+        }
+        LoginEnd::Refused(reason) => {
+            println!("{reason}");
+            ExitCode::FAILURE
+        }
     }
-    std::thread::sleep(Duration::from_secs(1));
-    println!("Authorized");
-    ExitCode::SUCCESS
 }
 
-fn wait_for_refusal(file: &Path) -> String {
-    (0..12_000)
-        .find_map(|_| {
-            std::thread::sleep(Duration::from_millis(50));
-            std::fs::read_to_string(file).ok()
-        })
-        .unwrap_or_default()
+enum LoginEnd {
+    Accepted,
+    Refused(String),
+}
+
+fn wait_for_the_end(process_id_file: &Path) -> LoginEnd {
+    let acceptance = process_id_file.with_extension("acceptance");
+    let refusal = process_id_file.with_extension("refusal");
+    for _ in 0..12_000 {
+        if acceptance.exists() {
+            return LoginEnd::Accepted;
+        }
+        if let Ok(reason) = std::fs::read_to_string(&refusal) {
+            return LoginEnd::Refused(reason);
+        }
+        std::thread::sleep(TIME_BETWEEN_LOOKS);
+    }
+    LoginEnd::Refused("nobody ended the login".to_owned())
 }

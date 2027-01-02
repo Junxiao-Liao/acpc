@@ -1,4 +1,4 @@
-use super::slash_command_aliases::{clear_composer, type_text};
+use super::slash_command_aliases::type_text;
 use super::support::*;
 
 fn command(name: &str, description: &str, hint: Option<&str>) -> serde_json::Value {
@@ -94,25 +94,14 @@ async fn wait_popup_row(
     pty: &PtySessionHandle,
     needle: &str,
 ) -> anyhow::Result<(usize, String, Vec<String>)> {
-    for _ in 0..50 {
-        let rows = popup_rows(&pty.screen_text());
-        if let Some(index) = rows.iter().position(|row| row.contains(needle)) {
-            let row = rows[index].clone();
-            return Ok((index, row, rows));
-        }
-        settle(100).await;
-    }
-    anyhow::bail!(
-        "slash popup row {needle:?} did not appear; rows {:?}; screen:\n{}",
-        popup_rows(&pty.screen_text()),
-        pty.screen_text()
-    )
-}
-
-async fn clear_input(pty: &PtySessionHandle, len: usize) -> anyhow::Result<()> {
-    clear_composer(pty, len).await?;
-    settle(200).await;
-    Ok(())
+    let index_in = |rows: &[String]| rows.iter().position(|row| row.contains(needle));
+    let screen = wait_until_screen(pty, &format!("the command row {needle:?}"), |screen| {
+        index_in(&popup_rows(screen)).is_some()
+    })
+    .await?;
+    let rows = popup_rows(&screen);
+    let index = index_in(&rows).unwrap_or_default();
+    Ok((index, rows[index].clone(), rows))
 }
 
 #[tokio::test]
@@ -123,8 +112,7 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
-    type_line(&pty, "load commands").await?;
-    wait_screen(&pty, "commands loaded", 8).await?;
+    send_and_wait_for_the_end(&pty, "load commands", "commands loaded").await?;
 
     pty.write_str("/")?;
     let (_, models_row, _) = wait_popup_row(&pty, "/models").await?;
@@ -139,7 +127,7 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
     );
     wait_popup_row(&pty, "/main:help").await?;
     wait_popup_row(&pty, "/latecmd").await?;
-    clear_input(&pty, 1).await?;
+    clear_composer(&pty, "/").await?;
 
     type_text(&pty, "/mod").await?;
     wait_popup_row(&pty, "/tiers").await?;
@@ -148,25 +136,25 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
         models_row.contains("main"),
         "harness models row lacks its source badge: {models_row}"
     );
-    clear_input(&pty, 4).await?;
+    clear_composer(&pty, "/mod").await?;
 
     type_text(&pty, "/help").await?;
-    let (index, row, rows) = wait_popup_row(&pty, "/main:help").await?;
+    let (_, row, rows) = wait_popup_row(&pty, "/main:help").await?;
     assert!(
         row.contains("Harness-native help"),
         "colliding harness help row is incomplete: {row}; rows {rows:?}"
     );
-    for _ in 0..index {
-        pty.write(DOWN)?;
-        settle(80).await;
-    }
+    focus_row_down(&pty, "/main:help", rows.len()).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "echo(model-alpha): /help", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
 
-    type_line(&pty, "/main:clear now").await?;
-    wait_screen(&pty, "echo(model-alpha): /clear now", 8).await?;
-    type_line(&pty, "/compact deep").await?;
-    wait_screen(&pty, "echo(model-alpha): /compact deep", 8).await?;
+    for (message, answer) in [
+        ("/main:clear now", "echo(model-alpha): /clear now"),
+        ("/compact deep", "echo(model-alpha): /compact deep"),
+    ] {
+        send_and_wait_for_the_end(&pty, message, answer).await?;
+    }
 
     exit_success(pty, "harness slash command TUI").await?;
     world.assert_clean_fixture();
@@ -210,9 +198,10 @@ async fn slash_harness_command_update_is_live_in_orchestration_mode() -> anyhow:
         row.contains("Late live harness command"),
         "live orchestration command row is incomplete: {row}"
     );
-    clear_input(&pty, 1).await?;
+    clear_composer(&pty, "/").await?;
     std::fs::write(world.path("live-commands-gate"), "go")?;
     wait_screen(&pty, "commands loaded", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
     type_text(&pty, "/late").await?;
     wait_popup_row(&pty, "/latecmd").await?;
     pty.write(ENTER)?;
@@ -243,11 +232,10 @@ async fn switching_lead_harness_replaces_stale_slash_commands() -> anyhow::Resul
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
-    type_line(&pty, "warm up").await?;
-    wait_screen(&pty, "echo(model-alpha): warm up", 8).await?;
+    send_and_wait_for_the_end(&pty, "warm up", "echo(model-alpha): warm up").await?;
     type_text(&pty, "/").await?;
     wait_popup_row(&pty, "/firstcmd").await?;
-    clear_input(&pty, 1).await?;
+    clear_composer(&pty, "/").await?;
 
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;

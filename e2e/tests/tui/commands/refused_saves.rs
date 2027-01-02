@@ -2,6 +2,7 @@ use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
 use acpc_e2e::db_fixtures::open_store;
 
 use super::support::*;
+use tokio::net::TcpListener;
 
 const BACK_TAB: &[u8] = b"\x1b[Z";
 
@@ -9,7 +10,8 @@ const BACK_TAB: &[u8] = b"\x1b[Z";
 async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut scenario = generic_echo_scenario(&world);
-    scenario.open_delay_ms = 1_500;
+    let gate = TcpListener::bind(("127.0.0.1", 0)).await?;
+    scenario.session_new_gate = Some(gate.local_addr()?);
     seed_python_trio(&world, &scenario)?;
     open_store(&world.data_dir)
         .await?
@@ -42,7 +44,8 @@ async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
 
     type_line(&pty, "/theme light").await?;
     wait_screen(&pty, "The theme applies here but was not saved", 5).await?;
-    assert_screen(&pty, "Connecting to main");
+    wait_screen(&pty, "Connecting to main", 5).await?;
+    let gates = tokio::spawn(open_every_gate(gate));
     wait_screen(&pty, COMPOSER, 10).await?;
     assert_screen(&pty, "The theme applies here but was not saved");
     assert_screen(&pty, "The mode applies here but was not saved");
@@ -57,14 +60,11 @@ async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
 
     pty.write_str("e")?;
     wait_screen(&pty, "Environment", 5).await?;
-    for _ in 0..5 {
-        pty.write(DOWN)?;
-        settle(60).await;
-    }
-    pty.write(RIGHT)?;
-    wait_screen(&pty, "API key or local", 5).await?;
+    pty.write(&DOWN.repeat(5))?;
+    press_and_wait_for_text(&pty, RIGHT, "API key or local").await?;
     pty.write(ESC)?;
     wait_screen(&pty, "Saved worker (the effort was not saved", 10).await?;
     exit_success(pty, "refused saves TUI").await?;
+    gates.abort();
     Ok(())
 }

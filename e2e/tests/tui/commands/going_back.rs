@@ -1,18 +1,16 @@
-use std::time::Duration;
-
 use super::conversation_commands::session_lineage;
 use super::support::*;
 use acpc_core::local_events::branch::{BranchPoint, NewBranch};
 use acpc_e2e::acpc_world::split_earlier_conversation;
 use acpc_e2e::fake_acp_spec::{FakeVersion, RpcErrorSpec};
 use acpc_e2e::orchestration_support::read_jsonl;
+use acpc_e2e::waiting::{LONGEST_WAIT, wait_until};
 use acpc_protocol::events::Event;
 use anyhow::Context;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
-const BACKSPACE: u8 = 0x7f;
 const NEXT_MESSAGE_CONTINUES: &str = "Your next message continues from here · files unchanged";
 
 fn recorded_echo(world: &AcpcWorld) -> Scenario {
@@ -42,23 +40,40 @@ fn sent_texts(world: &AcpcWorld) -> Vec<String> {
 }
 
 async fn wait_for_sent_texts(world: &AcpcWorld, count: usize) -> anyhow::Result<Vec<String>> {
-    for _ in 0..200 {
+    wait_until(&format!("{count} sent prompts"), async || {
         let texts = sent_texts(world);
-        if texts.len() >= count {
-            return Ok(texts);
-        }
-        settle(50).await;
-    }
-    anyhow::bail!("expected {count} prompts: {:?}", sent_texts(world))
+        anyhow::ensure!(texts.len() >= count, "{texts:?}");
+        Ok(texts)
+    })
+    .await
+}
+
+async fn wait_for_answers(
+    pty: &PtySessionHandle,
+    answer: &str,
+    count: usize,
+) -> anyhow::Result<()> {
+    let awaited = format!("{count} times the answer {answer:?} and the end of the turn");
+    wait_until_screen(pty, &awaited, |screen| {
+        screen.matches(answer).count() == count && screen.contains(COMPOSER)
+    })
+    .await?;
+    Ok(())
 }
 
 async fn talk_twice(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
+    talk_twice_with_answers(world, "answered").await
+}
+
+async fn talk_twice_with_answers(
+    world: &AcpcWorld,
+    answer: &str,
+) -> anyhow::Result<PtySessionHandle> {
     let pty = spawn_tui(world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     for (count, turn) in ["turn one", "turn two"].into_iter().enumerate() {
         type_line(&pty, turn).await?;
-        wait_for_sent_texts(world, count + 1).await?;
-        wait_screen(&pty, COMPOSER, 8).await?;
+        wait_for_answers(&pty, answer, count + 1).await?;
     }
     Ok(pty)
 }
@@ -75,8 +90,10 @@ async fn go_back_to_an_answer_of_the_first_turn(
     wait_screen(pty, "acpc › Tree", 5).await?;
     wait_screen(pty, "here · ", 5).await?;
     pty.write(HOME)?;
-    pty.write(&DOWN.repeat(answer))?;
-    settle(200).await;
+    wait_for_marked_row(pty, "user   turn one").await?;
+    for _ in 0..answer {
+        press_and_wait_for_marked_row(pty, DOWN).await?;
+    }
     pty.write(ENTER)?;
     wait_screen(pty, NEXT_MESSAGE_CONTINUES, 5).await?;
     wait_screen_clear(pty, &["acpc › Tree", "turn two"], 5).await?;
@@ -89,19 +106,18 @@ async fn going_back_starts_nothing_until_a_message_is_sent() -> anyhow::Result<(
     world.seed_fake_harness("main", &recorded_echo(&world));
     let pty = talk_twice(&world).await?;
     go_back_to_the_first_turn(&pty).await?;
-    pty.write_str("/com")?;
-    settle(1_500).await;
+    type_into_composer(&pty, "/com").await?;
+    assert_screen_absent(&pty, "Connecting");
     pty.write(ESC)?;
-    settle(200).await;
-    pty.write(&[BACKSPACE; 4])?;
-    settle(200).await;
+    clear_composer(&pty, "/com").await?;
     assert_eq!(sent_texts(&world), ["turn one", "turn two"]);
     assert_eq!(records_of_kind(&world, "session_new").len(), 1);
     assert_eq!(session_lineage(&world.data_dir).await?.len(), 1);
 
     type_line(&pty, "another way").await?;
+    wait_for_answers(&pty, "answered", 2).await?;
     let texts = wait_for_sent_texts(&world, 3).await?;
-    wait_screen(&pty, COMPOSER, 8).await?;
+    assert_eq!(records_of_kind(&world, "session_new").len(), 2);
     let (earlier, message) = split_earlier_conversation(&texts[2]);
     assert!(
         earlier.contains("turn one") && earlier.contains("answered"),
@@ -109,7 +125,7 @@ async fn going_back_starts_nothing_until_a_message_is_sent() -> anyhow::Result<(
     );
     assert!(!earlier.contains("turn two"), "{earlier}");
     assert_eq!(message, "another way");
-    wait_screen(&pty, "another way", 5).await?;
+    assert_screen(&pty, "another way");
     assert_screen_absent(&pty, "earlier_conversation");
     let lineage = session_lineage(&world.data_dir).await?;
     assert_eq!(lineage.len(), 2, "{lineage:?}");
@@ -139,7 +155,7 @@ async fn separate_answers_stay_separate_in_the_earlier_conversation() -> anyhow:
         finish(),
     ];
     world.seed_fake_harness("main", &scenario);
-    let pty = talk_twice(&world).await?;
+    let pty = talk_twice_with_answers(&world, "The parser is checked.").await?;
     go_back_to_an_answer_of_the_first_turn(&pty, 2).await?;
     type_line(&pty, "another way").await?;
     let texts = wait_for_sent_texts(&world, 3).await?;
@@ -181,7 +197,7 @@ async fn the_screen_stays_usable_while_the_harness_of_a_branch_starts() -> anyho
     world.write_harness_scenario("main", &scenario);
     go_back_to_the_first_turn(&pty).await?;
     type_line(&pty, "another way").await?;
-    let (mut release, _) = tokio::time::timeout(Duration::from_secs(10), gate.accept()).await??;
+    let (mut release, _) = tokio::time::timeout(LONGEST_WAIT, gate.accept()).await??;
     wait_screen(&pty, "another way", 5).await?;
     pty.write_str("typed meanwhile")?;
     wait_screen(&pty, "typed meanwhile", 3).await?;
@@ -190,8 +206,7 @@ async fn the_screen_stays_usable_while_the_harness_of_a_branch_starts() -> anyho
     let texts = wait_for_sent_texts(&world, 3).await?;
     assert_eq!(split_earlier_conversation(&texts[2]).1, "another way");
     wait_screen(&pty, "typed meanwhile", 5).await?;
-    pty.write(&[BACKSPACE; 15])?;
-    settle(200).await;
+    clear_composer(&pty, "typed meanwhile").await?;
     exit_success(pty, "slow branch TUI").await?;
     Ok(())
 }
@@ -225,9 +240,10 @@ async fn context_is_sent_again_after_a_refused_message_and_never_with_a_command(
     go_back_to_the_first_turn(&pty).await?;
     type_line(&pty, "/compact").await?;
     assert_eq!(wait_for_sent_texts(&world, 3).await?[2], "/compact");
-    wait_screen(&pty, COMPOSER, 8).await?;
+    wait_for_answers(&pty, "answered", 2).await?;
     type_line(&pty, "refused message").await?;
     wait_screen(&pty, "too many requests", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
     type_line(&pty, "second try").await?;
     let texts = wait_for_sent_texts(&world, 5).await?;
     for (text, expected) in [(&texts[3], "refused message"), (&texts[4], "second try")] {
@@ -235,7 +251,7 @@ async fn context_is_sent_again_after_a_refused_message_and_never_with_a_command(
         assert!(earlier.contains("turn one"), "{earlier}");
         assert_eq!(message, expected);
     }
-    wait_screen(&pty, COMPOSER, 8).await?;
+    wait_for_answers(&pty, "answered", 3).await?;
     type_line(&pty, "third message").await?;
     assert_eq!(wait_for_sent_texts(&world, 6).await?[5], "third message");
     exit_success(pty, "refused branch TUI").await?;
@@ -339,8 +355,8 @@ async fn a_branch_holds_only_the_words_of_the_lead_within_the_size_of_a_prompt()
     assert!(sent_texts(&world).is_empty(), "{:?}", sent_texts(&world));
     let message = "ünterwegs ".repeat(50);
     type_line(&pty, message.trim()).await?;
+    wait_for_answers(&pty, "answered", 1).await?;
     let texts = wait_for_sent_texts(&world, 1).await?;
-    wait_screen(&pty, COMPOSER, 8).await?;
     exit_success(pty, "large branch TUI").await?;
 
     assert!(texts[0].len() <= 100_000, "{} bytes", texts[0].len());

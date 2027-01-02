@@ -8,8 +8,11 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtyOutcome, PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
     DOWN, END, ENTER, ESC, HOME, LEFT, RIGHT, TAB, UP, assert_screen, assert_screen_absent,
-    close_overlay_with_esc, exit_tui, focus_row_down, plain_text, settle, wait_screen,
-    wait_screen_clear,
+    clear_composer, close_overlay_with_esc, exit_tui, focus_row_down, open_every_gate, plain_text,
+    press_and_wait_for_marked_row, press_and_wait_for_text, press_and_wait_until,
+    press_and_wait_until_gone, prove_absent_once_shown, send_and_wait_for_the_end, settle,
+    type_into_composer, wait_for_composer_text, wait_for_marked_row, wait_screen,
+    wait_screen_clear, wait_until_screen,
 };
 pub use serde_json::json;
 pub use std::collections::BTreeMap;

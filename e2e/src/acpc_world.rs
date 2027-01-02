@@ -265,6 +265,11 @@ impl WaitingLogin {
         Ok(written.trim().parse()?)
     }
 
+    pub fn accept(&self) -> anyhow::Result<()> {
+        std::fs::write(self.process_id_file.with_extension("acceptance"), "")?;
+        Ok(())
+    }
+
     pub fn refuse(&self, reason: &str) -> anyhow::Result<()> {
         let unfinished = self.process_id_file.with_extension("unfinished");
         std::fs::write(&unfinished, reason)?;

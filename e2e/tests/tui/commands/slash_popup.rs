@@ -1,4 +1,3 @@
-use super::slash_command_aliases::clear_composer;
 use super::support::*;
 
 const LONG_DESCRIPTION: &str = "Explains every setting of the harness in detail, from the first start over models, tools, rules and skills to the limits of a plan, and helps to choose between them when several would do the same thing in a different way.";
@@ -28,7 +27,7 @@ async fn harness_commands_show_before_the_first_message() -> anyhow::Result<()> 
     wait_screen(&pty, "/goal", 10).await?;
     assert_screen(&pty, "/connect");
     assert_screen(&pty, "/help");
-    clear_composer(&pty, 1).await?;
+    clear_composer(&pty, "/").await?;
     exit_success(pty, "commands before the first message TUI").await?;
     let listed = world.run(&["sessions"], 15).await;
     assert_eq!(
@@ -51,7 +50,7 @@ async fn a_closed_command_list_opens_again_with_the_next_slash() -> anyhow::Resu
     wait_screen(&pty, "/goal", 10).await?;
     pty.write(ESC)?;
     wait_screen_clear(&pty, &["/goal"], 5).await?;
-    clear_composer(&pty, 1).await?;
+    clear_composer(&pty, "/").await?;
     pty.write_str("/")?;
     wait_screen(&pty, "/goal", 5).await?;
     exit_success(pty, "reopened command list TUI").await?;
@@ -66,15 +65,16 @@ async fn the_command_list_keeps_its_height_while_moving() -> anyhow::Result<()> 
         seed_python_trio(&world, &scenario_with_commands(&world))?;
         let pty = spawn_sized_tui(&world, cols, rows)?;
         wait_screen(&pty, "Type a message", 10).await?;
+        pty.write_str("/usage")?;
+        wait_screen(&pty, "Show the usage", 10).await?;
+        clear_composer(&pty, "/usage").await?;
         pty.write_str("/")?;
-        wait_screen_clear(&pty, &["Loading the commands"], 10).await?;
-        settle(300).await;
+        wait_for_marked_row(&pty, "/connect").await?;
         let first = pty.screen_text();
         let height = popup_height(&first);
         assert!(height.is_some(), "no command list:\n{first}");
-        for step in 0..19 {
-            pty.write(DOWN)?;
-            settle(60).await;
+        for step in 0..18 {
+            press_and_wait_for_marked_row(&pty, DOWN).await?;
             let screen = pty.screen_text();
             assert_eq!(
                 popup_height(&screen),

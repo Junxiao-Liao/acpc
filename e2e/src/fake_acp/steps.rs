@@ -60,6 +60,9 @@ pub(crate) async fn run_step(
         Step::WaitFile { path, timeout_ms } => {
             wait_for_file(shared, context, path, timeout_ms.unwrap_or(15_000)).await;
         }
+        Step::TextUntilFile { text, path } => {
+            send_text_until_file(shared, context, text, path).await;
+        }
         Step::WaitCancel => wait_for_cancel(shared, cancel_baseline).await,
         Step::WaitSteer { count } => wait_for_steer(shared, count.unwrap_or(1) as u64).await,
         Step::Stderr { text } => write_stderr_line(&expand_with_vars(shared, text, context)),
@@ -118,6 +121,21 @@ async fn wait_for_file(shared: &Shared, context: &StepContext, path: &str, timeo
             break;
         }
         tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+}
+
+async fn send_text_until_file(shared: &Shared, context: &StepContext, text: &str, path: &str) {
+    let path = expand_with_vars(shared, path, context);
+    let start = std::time::Instant::now();
+    while !std::path::Path::new(&path).exists() {
+        if start.elapsed() > LONGER_THAN_A_TEST_WAITS {
+            shared.violation(format!(
+                "the file that ends the text never appeared: {path}"
+            ));
+            break;
+        }
+        send_text(shared, context, text);
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 

@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::waiting::wait_until_early_answers_count;
 
 pub fn question_bare_schema() -> serde_json::Value {
     json!({
@@ -130,9 +131,7 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
-    type_line(&pty, "detail test").await?;
-    wait_screen(&pty, "detail done", 8).await?;
-    settle(400).await;
+    send_and_wait_for_the_end(&pty, "detail test", "detail done").await?;
     assert_screen(&pty, "✓ $ echo detail-output  8 lines");
     assert_screen_absent(&pty, "detail-output-visible-only-in-full-mode");
     assert_screen_absent(&pty, "thinking deeply about the detail test");
@@ -140,13 +139,10 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     wait_screen(&pty, "thinking deeply about the detail test", 5).await?;
     assert_screen(&pty, "detail-output-visible-only-in-full-mode");
     assert_screen(&pty, "DETAIL_OUTPUT_LINE_08");
-    pty.write(b"\x0f")?;
-    settle(500).await;
-    assert_screen_absent(&pty, "thinking deeply about the detail test");
+    press_and_wait_until_gone(&pty, b"\x0f", "thinking deeply about the detail test").await?;
     assert_screen_absent(&pty, "detail-output-visible-only-in-full-mode");
 
-    type_line(&pty, "markdown link").await?;
-    wait_screen(&pty, "preserving @ on accept", 8).await?;
+    send_and_wait_for_the_end(&pty, "markdown link", "preserving @ on accept").await?;
     assert_screen_absent(&pty, "file:///");
     assert_screen(&pty, "tmp/plan/01-file.md");
     assert_screen(&pty, "tmp/plan/02-head.md");
@@ -157,22 +153,21 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     assert_screen_absent(&pty, "○");
     assert_screen(&pty, "1   Bee one");
     assert_screen_absent(&pty, "( )");
-    settle(200).await;
     pty.write_str("n")?;
-    wait_screen(&pty, "Note", 3).await?;
-    pty.write_str("bee note\r")?;
-    settle(200).await;
-    pty.write_str("1")?;
-    wait_screen(&pty, "Ay question?", 4).await?;
-    pty.write_str("1")?;
-    wait_screen(&pty, "Dee question?", 4).await?;
-    pty.write_str("1")?;
-    wait_screen(&pty, "Cee question?", 4).await?;
-    pty.write_str("1")?;
-    wait_screen(&pty, "Review answers", 4).await?;
+    press_and_wait_for_text(&pty, b"bee note", "Note: bee note").await?;
+    pty.write(ENTER)?;
+    for next in [
+        "Ay question?",
+        "Dee question?",
+        "Cee question?",
+        "Review answers",
+    ] {
+        press_and_wait_for_text(&pty, b"1", next).await?;
+    }
+    wait_until_early_answers_count().await;
     pty.write(ENTER)?;
     wait_screen(&pty, "bare:b1", 8).await?;
-    settle(500).await;
+    wait_screen(&pty, COMPOSER, 8).await?;
     assert_screen(&pty, "bee note");
     assert_screen(&pty, "Bee question?");
 
@@ -182,12 +177,12 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     type_line(&pty, "/new").await?;
     wait_screen_clear(&pty, &["bee note"], 5).await?;
     type_line(&pty, "/resume").await?;
-    wait_screen(&pty, "main · just now", 5).await?;
+    let suggested = wait_for_marked_row(&pty, "detail test").await?;
+    anyhow::ensure!(suggested.contains("main · "), "{suggested}");
     pty.write(ENTER)?;
     wait_screen(&pty, "Opened session #", 8).await?;
-    settle(500).await;
-    assert_screen(&pty, "Bee question?");
-    assert_screen(&pty, "bee note");
+    wait_screen(&pty, "Bee question?", 8).await?;
+    wait_screen(&pty, "bee note", 8).await?;
     exit_success(pty, "module05 acceptance TUI").await?;
     world.assert_clean_fixture();
     Ok(())

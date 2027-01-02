@@ -402,6 +402,10 @@ pub enum Step {
         #[serde(default)]
         timeout_ms: Option<u64>,
     },
+    TextUntilFile {
+        text: String,
+        path: String,
+    },
     WaitCancel,
     WaitSteer {
         #[serde(default)]

@@ -1,9 +1,5 @@
 use super::support::*;
 
-pub fn mock_login_command() -> PathBuf {
-    acpc_e2e::target_binary("mock_login")
-}
-
 pub fn tail_chars(text: &str, count: usize) -> String {
     let skip = text.chars().count().saturating_sub(count);
     text.chars().skip(skip).collect()
@@ -12,19 +8,20 @@ pub fn tail_chars(text: &str, count: usize) -> String {
 #[tokio::test]
 async fn a_small_terminal_keeps_the_login_code_beside_a_long_address() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let scenario = generic_echo_scenario(&world);
-    let login_command = mock_login_command();
-    seed_fake_harness_with_options(&world, "main", &scenario, true, false, Some(&login_command))?;
+    let login = world
+        .seed_waiting_login("main", &generic_echo_scenario(&world))
+        .await;
     let pty = spawn_sized_tui(&world, 60, 16)?;
     wait_screen(&pty, "Type a message", 10).await?;
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured (1)", 5).await?;
-    acpc_e2e::tui_support::focus_row_down(&pty, "main  ", 4).await?;
+    focus_row_down(&pty, "main  ", 4).await?;
     pty.write_str("l")?;
     wait_screen(&pty, "ABCD-1234", 5).await?;
     assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
     assert_screen(&pty, "more rows need a taller window");
     assert_screen(&pty, "Esc cancel");
+    login.accept()?;
     wait_screen(&pty, "Logged in", 6).await?;
     assert_screen(&pty, "Esc close");
     close_overlay_with_esc(&pty, "Logged in").await?;
@@ -43,7 +40,7 @@ async fn leaving_a_running_login_ends_it() -> anyhow::Result<()> {
     wait_screen(&pty, "Type a message", 10).await?;
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured (1)", 5).await?;
-    acpc_e2e::tui_support::focus_row_down(&pty, "● main", 4).await?;
+    focus_row_down(&pty, "● main", 4).await?;
     pty.write_str("l")?;
     wait_screen(&pty, "Esc cancel", 5).await?;
     let process = login.take_process_id().await?;
@@ -67,7 +64,7 @@ async fn a_login_goes_on_when_connect_is_closed_and_tells_how_it_ended() -> anyh
     wait_screen(&pty, "Type a message", 10).await?;
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured (1)", 5).await?;
-    acpc_e2e::tui_support::focus_row_down(&pty, "● main", 4).await?;
+    focus_row_down(&pty, "● main", 4).await?;
     pty.write_str("l")?;
     wait_screen(&pty, "ABCD-1234", 5).await?;
     pty.write(acpc_e2e::tui_support::CTRL_C)?;
@@ -82,8 +79,7 @@ async fn a_login_goes_on_when_connect_is_closed_and_tells_how_it_ended() -> anyh
 async fn connect_login_flow() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let scenario = generic_echo_scenario(&world);
-    let login_command = mock_login_command();
-    seed_fake_harness_with_options(&world, "main", &scenario, true, false, Some(&login_command))?;
+    let login = world.seed_waiting_login("main", &scenario).await;
     seed_fake_harness_with_options(&world, "lead", &scenario, false, false, None)?;
     seed_fake_harness_with_options(&world, "worker", &scenario, false, true, None)?;
     let pty = spawn_tui(&world)?;
@@ -91,21 +87,16 @@ async fn connect_login_flow() -> anyhow::Result<()> {
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;
     wait_screen(&pty, "Configured (3)", 5).await?;
-    settle(300).await;
-    for _ in 0..3 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
+    focus_row_down(&pty, "● main", 6).await?;
     pty.write_str("l")?;
     wait_screen(&pty, "ABCD-1234", 5).await?;
     assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
     assert_screen(&pty, "&end=yes");
     assert_screen_absent(&pty, "and enter code");
+    login.accept()?;
     wait_screen(&pty, "Logged in", 6).await?;
-    pty.write(ESC)?;
-    settle(300).await;
-    pty.write(ESC)?;
-    settle(300).await;
+    close_overlay_with_esc(&pty, "Logged in").await?;
+    close_overlay_with_esc(&pty, "Configured").await?;
     let outcome = exit_success(pty, "connect login TUI").await?;
     let output = plain_text(&outcome.output);
     anyhow::ensure!(
