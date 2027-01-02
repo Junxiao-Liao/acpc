@@ -14,10 +14,9 @@ async fn filters_search_and_folds_change_the_shown_rows() -> anyhow::Result<()> 
     open_tree(&pty, "third answer").await?;
     assert_screen_absent(&pty, "weighing options");
     pty.write(TAB)?;
-    settle(150).await;
-    assert_screen(&pty, "Read parser.rs");
     pty.write(HOME)?;
     wait_screen(&pty, "↑ filter", 5).await?;
+    assert_screen(&pty, "Read parser.rs");
     pty.write(UP)?;
     wait_screen(&pty, "←→ filter · ↓ tree · Esc back", 5).await?;
     pty.write(RIGHT)?;
@@ -76,9 +75,7 @@ async fn filters_search_and_folds_change_the_shown_rows() -> anyhow::Result<()> 
     wait_screen_clear(&pty, &["other direction", "second answer"], 5).await?;
     assert_screen(&pty, "▸ ▌ tool   ✓ Read parser.rs");
     pty.write(LEFT)?;
-    settle(150).await;
     pty.write(RIGHT)?;
-    settle(150).await;
     pty.write(RIGHT)?;
     wait_screen(&pty, "other direction", 5).await?;
     pty.write(ESC)?;

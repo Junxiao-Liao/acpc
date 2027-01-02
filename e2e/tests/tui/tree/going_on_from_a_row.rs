@@ -20,7 +20,6 @@ async fn a_message_can_be_changed_and_sent_again() -> anyhow::Result<()> {
     wait_screen(&pty, "▸ second question", 5).await?;
     wait_screen(&pty, "second answer", 5).await?;
     assert_screen_absent(&pty, "third answer");
-    settle(500).await;
     assert!(sent_texts(&world).is_empty(), "{:?}", sent_texts(&world));
     type_line(&pty, " with more detail").await?;
     let texts = wait_for_sent_texts(&world, 1).await?;
@@ -30,6 +29,7 @@ async fn a_message_can_be_changed_and_sent_again() -> anyhow::Result<()> {
     assert!(!earlier.contains("second question"), "{earlier}");
     assert!(!earlier.contains("third answer"), "{earlier}");
     wait_screen(&pty, "echoed", 8).await?;
+    assert_eq!(sent_texts(&world), texts);
     leave(pty).await
 }
 

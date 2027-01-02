@@ -8,8 +8,10 @@ use acpc_e2e::orchestration_support::read_jsonl;
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
     DOWN, END, ENTER, ESC, HOME, LEFT, RIGHT, TAB, UP, assert_screen, assert_screen_absent,
-    click_text, exit_tui, settle, wait_screen, wait_screen_clear,
+    click_text, exit_tui, press_and_wait_until, type_into_composer, wait_screen, wait_screen_clear,
+    wait_until_screen,
 };
+use acpc_e2e::waiting::wait_until;
 use acpc_protocol::events::Event;
 use serde_json::{Value, json};
 pub use uuid::Uuid;
@@ -103,7 +105,12 @@ pub async fn branching_conversation(world: &AcpcWorld) -> anyhow::Result<Branchi
             vec![answer("answer-4", "branch answer")],
         ))
         .collect();
-    settle(5).await;
+    let root_saved = Instant::now();
+    wait_until("a later time for the branch", async || {
+        anyhow::ensure!(root_saved.elapsed() >= Duration::from_millis(5));
+        Ok(())
+    })
+    .await?;
     let new = NewBranch {
         id: branch,
         point,
@@ -140,14 +147,12 @@ pub fn sent_texts(world: &AcpcWorld) -> Vec<String> {
 }
 
 pub async fn wait_for_sent_texts(world: &AcpcWorld, count: usize) -> anyhow::Result<Vec<String>> {
-    for _ in 0..200 {
+    wait_until(&format!("{count} sent prompts"), async || {
         let texts = sent_texts(world);
-        if texts.len() >= count {
-            return Ok(texts);
-        }
-        settle(50).await;
-    }
-    anyhow::bail!("expected {count} prompts: {:?}", sent_texts(world))
+        anyhow::ensure!(texts.len() >= count, "{texts:?}");
+        Ok(texts)
+    })
+    .await
 }
 
 pub fn spawn_tui(world: &AcpcWorld, size: (u16, u16)) -> anyhow::Result<PtySessionHandle> {
@@ -174,6 +179,7 @@ pub async fn type_line(pty: &PtySessionHandle, line: &str) -> anyhow::Result<()>
 }
 
 pub async fn open_tree(pty: &PtySessionHandle, shown: &str) -> anyhow::Result<()> {
+    wait_screen_clear(pty, &["Opening the session"], 15).await?;
     type_line(pty, "/tree").await?;
     wait_screen(pty, TREE, 5).await?;
     wait_screen(pty, shown, 5).await?;
@@ -181,48 +187,33 @@ pub async fn open_tree(pty: &PtySessionHandle, shown: &str) -> anyhow::Result<()
 }
 
 pub async fn wait_until_loaded(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    for _ in 0..100 {
-        let screen = pty.screen_text();
+    wait_until_screen(pty, "the loaded tree", |screen| {
         let search = screen.lines().nth(2).unwrap_or_default();
-        if search.contains("Search") && search.trim_end().ends_with("conversation") {
-            return Ok(());
-        }
-        settle(50).await;
-    }
-    anyhow::bail!("the tree is still loading:\n{}", pty.screen_text())
+        search.contains("Search") && search.trim_end().ends_with("conversation")
+    })
+    .await?;
+    Ok(())
 }
 
-fn selected_line(pty: &PtySessionHandle) -> Option<String> {
-    pty.screen_text()
-        .lines()
-        .find(|line| line.starts_with("▸ "))
-        .map(str::to_owned)
+fn selected_line(screen: &str) -> Option<&str> {
+    screen.lines().find(|line| line.starts_with("▸ "))
 }
 
 pub async fn select_row(pty: &PtySessionHandle, row: &str) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(20);
     pty.write(HOME)?;
-    settle(80).await;
-    while Instant::now() < deadline {
-        let selected = selected_line(pty);
-        if selected.as_ref().is_some_and(|line| line.contains(row)) {
-            settle(80).await;
-            if selected_line(pty) == selected {
-                return Ok(());
-            }
-            continue;
-        }
-        pty.write(DOWN)?;
-        let moved_by = Instant::now() + Duration::from_secs(2);
-        while selected_line(pty) == selected && Instant::now() < moved_by {
-            settle(20).await;
-        }
-        if selected_line(pty) == selected {
-            pty.write(HOME)?;
-            settle(300).await;
-        }
+    let mut screen = wait_until_screen(pty, "the first row selected", |screen| {
+        let first = screen.lines().nth(3);
+        first.is_some() && selected_line(screen) == first
+    })
+    .await?;
+    while !selected_line(&screen).is_some_and(|line| line.contains(row)) {
+        let before = screen;
+        screen = press_and_wait_until(pty, DOWN, &format!("a row below, towards {row:?}"), |now| {
+            selected_line(now).is_some() && selected_line(now) != selected_line(&before)
+        })
+        .await?;
     }
-    anyhow::bail!("{row:?} was never selected:\n{}", pty.screen_text())
+    Ok(())
 }
 
 pub fn list_rows(pty: &PtySessionHandle) -> Vec<String> {

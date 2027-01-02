@@ -1,8 +1,8 @@
 pub use acpc_e2e::orchestration_support::research::*;
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, END, ENTER, ESC, LEFT, RIGHT, assert_screen, assert_screen_absent, click_text, exit_tui,
-    settle, wait_screen, wait_screen_clear,
+    DOWN, END, ENTER, ESC, LEFT, RIGHT, assert_screen, assert_screen_absent, clear_composer,
+    click_text, exit_tui, wait_screen, wait_screen_clear,
 };
 
 pub const READY: &str = "Type a message";
@@ -42,7 +42,6 @@ pub async fn start_tui(world: &AcpcWorld, scenario: &Scenario) -> anyhow::Result
 
 pub async fn send(pty: &PtySessionHandle, line: &str) -> anyhow::Result<()> {
     pty.write_str(line)?;
-    settle(150).await;
     pty.write(ENTER)
 }
 

@@ -85,10 +85,7 @@ async fn a_command_without_a_question_is_kept_for_completion() -> anyhow::Result
     pty.write(ENTER)?;
     wait_screen(&pty, "usage: /deep-research", 5).await?;
     assert_screen(&pty, "▸ /deep-research");
-    for _ in "/deep-research ".chars() {
-        pty.write(b"\x7f")?;
-        settle(30).await;
-    }
+    clear_composer(&pty, "/deep-research ").await?;
     send(&pty, "/lead:deep-research the tower").await?;
     wait_screen(&pty, "I got /deep-research the tower", 20).await?;
     assert_screen_absent(&pty, "Deep research");

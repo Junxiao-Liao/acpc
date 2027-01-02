@@ -17,17 +17,22 @@ async fn finished_research(world: &AcpcWorld) {
     assert!(completed.success(), "{}", completed.stderr);
 }
 
-fn assert_every_text_has_a_colour(pty: &PtySessionHandle) {
+fn text_without_a_colour(pty: &PtySessionHandle) -> String {
     let (columns, rows) = LARGE;
     let mut parser = vt100::Parser::new(terminal_nonzero(rows), terminal_nonzero(columns), 0);
     parser.process(&pty.captured_output());
     let screen = parser.screen();
-    let without_colour: String = (0..rows)
+    (0..rows)
         .flat_map(|row| (0..columns).filter_map(move |column| screen.cell(row, column)))
         .filter(|cell| cell.fgcolor() == vt100::Color::Default)
         .map(vt100::Cell::contents)
-        .collect();
-    assert_eq!(without_colour.trim(), "", "{}", screen.contents());
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn assert_every_text_has_a_colour(pty: &PtySessionHandle) {
+    assert_eq!(text_without_a_colour(pty), "", "{}", pty.screen_text());
 }
 
 async fn read_every_pane(
@@ -99,7 +104,12 @@ async fn a_finished_research_is_readable_in_every_terminal() -> anyhow::Result<(
     let pty = spawn_tui(&world, LARGE, &["--continue"], &[])?;
     wait_screen(&pty, "Enter opens the report", 10).await?;
     send(&pty, "/theme light").await?;
-    settle(300).await;
+    acpc_e2e::waiting::wait_until("the light colours on the whole screen", async || {
+        let without_colour = text_without_a_colour(&pty);
+        anyhow::ensure!(without_colour.is_empty(), "{without_colour}");
+        Ok(())
+    })
+    .await?;
     read_every_pane(&pty, assert_every_text_has_a_colour).await?;
     close(&world, pty).await
 }

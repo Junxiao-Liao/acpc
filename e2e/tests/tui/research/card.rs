@@ -25,7 +25,7 @@ async fn the_card_shows_the_work_and_then_the_report() -> anyhow::Result<()> {
     wait_screen(&pty, "1 source", 20).await?;
     for part in [
         "› how tall is the tower",
-        "● Deep research · 0:0",
+        "● Deep research · ",
         &format!("○ {NEXT_QUESTION}"),
         "example.com/tower",
         "Enter shows sources and activity",
@@ -62,11 +62,8 @@ async fn the_card_shows_the_work_and_then_the_report() -> anyhow::Result<()> {
 
     std::fs::write(world.path("worker-may-end"), "")?;
     wait_screen(&pty, "✓ Height of the tower", 20).await?;
-    for part in [
-        "It is 330 metres tall [1].",
-        "1 source · 0:",
-        "Enter opens the report",
-    ] {
+    wait_screen(&pty, "1 source · ", 5).await?;
+    for part in ["It is 330 metres tall [1].", "Enter opens the report"] {
         assert_screen(&pty, part);
     }
     wait_screen(&pty, "Workers  3 done", 5).await?;
@@ -125,7 +122,7 @@ async fn one_answer_allows_web_reading_for_the_whole_research() -> anyhow::Resul
     }
     assert_screen_absent(&pty, "Enter shows");
     assert_screen_absent(&pty, "Middle");
-    settle(1_500).await;
+    acpc_e2e::waiting::wait_until_early_answers_count().await;
     pty.write(RIGHT)?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Web reading allowed for this research", 20).await?;
