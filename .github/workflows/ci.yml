@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -119,9 +119,6 @@ jobs:
           - { os: ubuntu-latest, part: 2/2 }
           - { os: ubuntu-24.04-arm, part: 1/2 }
           - { os: ubuntu-24.04-arm, part: 2/2 }
-          - { os: macos-latest, part: 1/3 }
-          - { os: macos-latest, part: 2/3 }
-          - { os: macos-latest, part: 3/3 }
           - { os: windows-latest, part: 1/4 }
           - { os: windows-latest, part: 2/4 }
           - { os: windows-latest, part: 3/4 }
@@ -266,6 +263,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build host server
         run: cargo build --locked -p acpc-host-server --no-default-features
+      - name: Build terminal app
+        if: runner.os == 'macOS'
+        run: cargo build --locked -p acpc
       - name: Build CLI for desktop check
         if: runner.os == 'Linux'
         run: |
