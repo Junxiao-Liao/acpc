@@ -35,7 +35,7 @@ pub(crate) fn sign_session(
     Ok(jsonwebtoken::encode(
         &Header::new(Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(signing_key),
+        &EncodingKey::from_secret(signing_key)?,
     )?)
 }
 
@@ -45,8 +45,11 @@ pub(crate) fn decode_session(signing_key: &[u8; 32], token: &str) -> anyhow::Res
     validation.set_issuer(&["acpc-host"]);
     validation.set_audience(&["acpc-clients"]);
     validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-    let decoded =
-        jsonwebtoken::decode::<Claims>(token, &DecodingKey::from_secret(signing_key), &validation)?;
+    let decoded = jsonwebtoken::decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(signing_key)?,
+        &validation,
+    )?;
     Ok(SessionRecord {
         subject: decoded.claims.sub,
         jti: decoded.claims.jti,
