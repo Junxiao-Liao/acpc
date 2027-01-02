@@ -1,8 +1,13 @@
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use process_wrap::tokio::{CommandWrap, KillOnDrop};
 pub use sysinfo::Signal;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+const PARTS_OF_OUR_PROGRAM_NAMES: [&str; 4] = ["acp", "mock", "sh", "sleep"];
+
+static START_TIMES_SEEN: LazyLock<Mutex<HashMap<u32, u64>>> = LazyLock::new(Mutex::default);
 
 pub fn wrapped_command(command: tokio::process::Command) -> CommandWrap {
     let mut wrapped = CommandWrap::from(command);
@@ -67,7 +72,26 @@ fn system_with_all_processes() -> System {
 }
 
 pub fn process_alive(pid: u32) -> bool {
-    system_for(pid).process(Pid::from_u32(pid)).is_some()
+    system_for(pid)
+        .process(Pid::from_u32(pid))
+        .is_some_and(|process| is_program_of_the_tests(process) && is_process_seen_first(process))
+}
+
+fn is_program_of_the_tests(process: &sysinfo::Process) -> bool {
+    let name = process.name().to_string_lossy();
+    PARTS_OF_OUR_PROGRAM_NAMES
+        .iter()
+        .any(|part| name.contains(part))
+}
+
+fn is_process_seen_first(process: &sysinfo::Process) -> bool {
+    let start_time = process.start_time();
+    *START_TIMES_SEEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(process.pid().as_u32())
+        .or_insert(start_time)
+        == start_time
 }
 
 pub fn kill_process(pid: u32) -> bool {
