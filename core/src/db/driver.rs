@@ -8,7 +8,7 @@ use toasty_core::Result;
 use toasty_core::driver::{Capability, ConnectContext, Connection, Driver};
 use toasty_driver_sqlite::{JournalMode, Sqlite, Synchronous};
 
-use super::connection_thread::connect_on_own_thread;
+use super::connection_thread::{WhenClosed, connect_on_own_thread};
 
 const WAIT_FOR_OTHER_PROGRAMS: Duration = Duration::from_secs(5);
 const WAIT_FOR_OTHER_PROGRAMS_IN_THE_LOG: Duration = Duration::from_millis(100);
@@ -21,6 +21,7 @@ pub(super) const LOG_PAGES: i64 = 32 * 1024 * 1024 / LOG_PAGE_BYTES;
 #[derive(Debug)]
 pub(super) struct SqliteOnOwnThreads {
     sqlite: Arc<Sqlite>,
+    when_closed: WhenClosed,
     _older_versions_kept_out: Option<File>,
 }
 
@@ -35,7 +36,10 @@ impl SqliteOnOwnThreads {
             .pragma("page_size", LOG_PAGE_BYTES.to_string())
             .pragma("max_page_count", LOG_PAGES.to_string())
             .busy_timeout(WAIT_FOR_OTHER_PROGRAMS_IN_THE_LOG);
-        Self::new(sqlite, None)
+        Self {
+            when_closed: WhenClosed::LeaveWrittenPagesBeside(path.to_path_buf()),
+            ..Self::new(sqlite, None)
+        }
     }
 
     pub(super) fn in_memory() -> Self {
@@ -49,6 +53,7 @@ impl SqliteOnOwnThreads {
         let sqlite = sqlite.foreign_keys(true).synchronous(Synchronous::Normal);
         Self {
             sqlite: Arc::new(sqlite),
+            when_closed: WhenClosed::MoveWrittenPagesIntoTheDatabase,
             _older_versions_kept_out: older_versions_kept_out,
         }
     }
@@ -72,7 +77,12 @@ impl Driver for SqliteOnOwnThreads {
     }
 
     async fn connect(&self, context: &ConnectContext) -> Result<Box<dyn Connection>> {
-        let connection = connect_on_own_thread(Arc::clone(&self.sqlite), context.clone()).await?;
+        let connection = connect_on_own_thread(
+            Arc::clone(&self.sqlite),
+            context.clone(),
+            self.when_closed.clone(),
+        )
+        .await?;
         Ok(Box::new(connection))
     }
 

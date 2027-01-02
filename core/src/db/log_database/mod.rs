@@ -16,6 +16,7 @@ use super::failures::{RetriesWhileInUse, database_is_full};
 use room::{RoomToMake, make_room, remove_older_profiles, remove_runs_without_rows};
 
 const PATIENCE_WITH_OTHER_PROGRAMS: Duration = Duration::from_millis(500);
+const MOST_BYTES_LEFT_AT_THE_END: u64 = 2 * 1024 * 1024;
 
 pub(crate) async fn save(path: &Path, records: &LogRecords<'_>) -> anyhow::Result<()> {
     let started = Instant::now();
@@ -33,6 +34,9 @@ pub(crate) async fn save(path: &Path, records: &LogRecords<'_>) -> anyhow::Resul
 
 async fn save_once(path: &Path, records: &LogRecords<'_>) -> anyhow::Result<()> {
     let mut db = open_log_file(path, &schema::MIGRATION_PLAN).await?;
+    if records.ended_at_ms.is_none() || write_ahead_log_bytes(path) > MOST_BYTES_LEFT_AT_THE_END {
+        move_earlier_records_into_the_database(&mut db).await;
+    }
     match write(&mut db, records).await {
         Err(error) if database_is_full(&error) => {
             remove_oldest(&mut db).await?;
@@ -69,6 +73,18 @@ async fn write(db: &mut toasty::Db, records: &LogRecords<'_>) -> anyhow::Result<
     }
     transaction.commit().await?;
     Ok(())
+}
+
+async fn move_earlier_records_into_the_database(db: &mut toasty::Db) {
+    let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .exec(db)
+        .await;
+}
+
+fn write_ahead_log_bytes(database: &Path) -> u64 {
+    let mut write_ahead_log = database.as_os_str().to_owned();
+    write_ahead_log.push("-wal");
+    std::fs::metadata(write_ahead_log).map_or(0, |metadata| metadata.len())
 }
 
 async fn remove_oldest(db: &mut toasty::Db) -> anyhow::Result<()> {

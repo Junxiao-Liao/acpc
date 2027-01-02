@@ -118,3 +118,50 @@ async fn several_programs_write_at_the_same_time() -> anyhow::Result<()> {
     assert_eq!(number(&log, ended).await?, 6);
     Ok(())
 }
+
+#[tokio::test]
+async fn the_last_write_leaves_its_rows_beside_the_database() -> anyhow::Result<()> {
+    let world = world_with_harnesses();
+    for run in 1..=3 {
+        let before = write_ahead_log_bytes(&world);
+        fail_once(&world).await;
+        let after = write_ahead_log_bytes(&world);
+        assert!(
+            after > before,
+            "run {run} moved its rows at its end: {before} to {after} bytes"
+        );
+    }
+    wait_for_exits(&world, 3).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_program_moves_earlier_rows_when_many_are_beside_the_database() -> anyhow::Result<()> {
+    let world = world_with_harnesses();
+    fail_once(&world).await;
+    let log = open_log(&world).await?;
+    log.execute(
+        "WITH RECURSIVE numbers (number) AS (
+            SELECT 1 UNION ALL SELECT number + 1 FROM numbers WHERE number < 1000
+        ) INSERT INTO errors (run_id, component, event, message, details, first_at_ms, last_at_ms, times)
+            SELECT id, 'old', 'old', number, hex(zeroblob(1500)), started_at_ms, started_at_ms, 1
+            FROM program_runs, numbers",
+        (),
+    )
+    .await?;
+    let many = write_ahead_log_bytes(&world);
+    assert!(many > 2 * 1024 * 1024, "the test leaves too few: {many}");
+    fail_once(&world).await;
+    let left = write_ahead_log_bytes(&world);
+    assert!(
+        (1..512 * 1024).contains(&left),
+        "{left} of {many} bytes are left"
+    );
+    drop(log);
+    wait_for_exits(&world, 2).await?;
+    Ok(())
+}
+
+fn write_ahead_log_bytes(world: &AcpcWorld) -> u64 {
+    std::fs::metadata(world.data_dir.join("logs/log.db-wal")).map_or(0, |file| file.len())
+}

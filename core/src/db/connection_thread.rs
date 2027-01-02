@@ -1,6 +1,9 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{Builder, JoinHandle};
 
+use rusqlite::OpenFlags;
+use rusqlite::config::DbConfig;
 use toasty_core::driver::operation::Operation;
 use toasty_core::driver::{ConnectContext, Connection, Driver, ExecResponse};
 use toasty_core::schema::app;
@@ -21,6 +24,12 @@ enum Request {
     ApplyMigration(u64, String, Migration, Reply<()>),
 }
 
+#[derive(Clone, Debug)]
+pub(super) enum WhenClosed {
+    MoveWrittenPagesIntoTheDatabase,
+    LeaveWrittenPagesBeside(PathBuf),
+}
+
 #[derive(Debug)]
 pub(super) struct ConnectionOnOwnThread {
     requests: Option<mpsc::UnboundedSender<Request>>,
@@ -31,6 +40,7 @@ pub(super) struct ConnectionOnOwnThread {
 pub(super) async fn connect_on_own_thread(
     sqlite: Arc<Sqlite>,
     context: ConnectContext,
+    when_closed: WhenClosed,
 ) -> Result<ConnectionOnOwnThread> {
     let runtime = Handle::current();
     let (requests, received) = mpsc::unbounded_channel();
@@ -38,10 +48,11 @@ pub(super) async fn connect_on_own_thread(
     let thread = Builder::new()
         .name(THREAD_NAME.to_owned())
         .spawn(move || match runtime.block_on(sqlite.connect(&context)) {
-            Ok(connection) => {
+            Ok(mut connection) => {
                 if connected.send(Ok(())).is_ok() {
-                    answer_requests(&runtime, connection, received);
+                    answer_requests(&runtime, connection.as_mut(), received);
                 }
+                close(connection, when_closed);
             }
             Err(error) => drop(connected.send(Err(error))),
         })
@@ -56,7 +67,7 @@ pub(super) async fn connect_on_own_thread(
 
 fn answer_requests(
     runtime: &Handle,
-    mut connection: Box<dyn Connection>,
+    connection: &mut dyn Connection,
     mut received: mpsc::UnboundedReceiver<Request>,
 ) {
     while let Some(request) = received.blocking_recv() {
@@ -76,6 +87,27 @@ fn answer_requests(
             }
         }
     }
+}
+
+fn close(connection: Box<dyn Connection>, when_closed: WhenClosed) {
+    let closes_later = match when_closed {
+        WhenClosed::MoveWrittenPagesIntoTheDatabase => None,
+        WhenClosed::LeaveWrittenPagesBeside(database) => {
+            connection_without_checkpoint(database).ok()
+        }
+    };
+    drop(connection);
+    drop(closes_later);
+}
+
+fn connection_without_checkpoint(database: PathBuf) -> rusqlite::Result<rusqlite::Connection> {
+    let connection = rusqlite::Connection::open_with_flags(
+        database,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    connection.pragma_query(None, "user_version", |_| Ok(()))?;
+    Ok(connection)
 }
 
 impl ConnectionOnOwnThread {

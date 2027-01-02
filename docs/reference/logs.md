@@ -14,7 +14,7 @@
 
 `run_id` names the row of `program_runs`. Columns ending in `_ms` hold milliseconds, as a time since 1970 or a duration, and those in `_us` microseconds. `details` is JSON.
 
-Any SQLite program can read the file, also while `acpc` runs. Open it read-only. For example, the last ten errors:
+Any SQLite program can read the file, also while `acpc` runs. Open it read-only. The newest entries can still be in `log.db-wal` beside it, so copy both files if you copy the log. For example, the last ten errors:
 
 ```sh
 sqlite3 -readonly log.db "SELECT datetime(last_at_ms / 1000, 'unixepoch'), event, message, times FROM errors ORDER BY last_at_ms DESC LIMIT 10"
