@@ -198,7 +198,7 @@ pub(crate) fn suggested_session_row(
     open_session: Option<Uuid>,
 ) -> usize {
     matching_sessions(sessions, query)
-        .position(|item| Some(item.id) != open_session)
+        .position(|item| Some(item.id) != open_session && item.title.is_some())
         .map_or_else(
             || matching_sessions(sessions, query).count().min(1),
             |index| index + 1,
