@@ -1,4 +1,5 @@
 use acpc_e2e::failure_details::{ShownAsyncCommand, ShownCommand};
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -118,7 +119,7 @@ async fn provider_response(
         return Err(StatusCode::BAD_REQUEST);
     }
     state.seen.notify_one();
-    if timeout(Duration::from_secs(30), state.release.notified())
+    if timeout(LONGEST_WAIT, state.release.notified())
         .await
         .is_err()
     {
@@ -456,7 +457,7 @@ async fn trial(
     let startup = started.elapsed();
     let idle = sample_window(session.pid()).await?;
     session.send_line(PROMPT).await?;
-    timeout(Duration::from_secs(30), provider.state.seen.notified())
+    timeout(LONGEST_WAIT, provider.state.seen.notified())
         .await
         .context("provider did not receive the resource-sample prompt")?;
     let active = sample_window(session.pid()).await?;

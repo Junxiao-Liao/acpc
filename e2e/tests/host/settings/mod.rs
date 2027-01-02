@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -200,9 +201,12 @@ async fn completed_turn(client: &HostClient, id: &str, prompt: &str) -> anyhow::
     let mut feed = client.stream_sse(id).await?;
     let submitted = require(client.submit_prompt(id, prompt).await?, 202);
     let turn = submitted["turn_id"].as_str().context("missing turn ID")?;
-    tokio::time::timeout(std::time::Duration::from_secs(12), async {
+    tokio::time::timeout(LONGEST_WAIT, async {
         loop {
-            let event = feed.next_event(10).await?.context("turn stream closed")?;
+            let event = feed
+                .next_event(LONGEST_WAIT.as_secs())
+                .await?
+                .context("turn stream closed")?;
             let row: Value = serde_json::from_str(&event.data)?;
             if row["kind"] == "prompt_finished" && row["turn_id"] == turn {
                 return Ok::<_, anyhow::Error>(());

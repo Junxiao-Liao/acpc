@@ -1,4 +1,5 @@
-use std::{fs, sync::Arc, time::Duration};
+use acpc_e2e::waiting::LONGEST_WAIT;
+use std::{fs, sync::Arc};
 
 use acpc_e2e::{
     acpc_world::{AcpcWorld, parse_jsonl},
@@ -46,7 +47,10 @@ fn fixture(world: &AcpcWorld) {
 }
 
 async fn sse_next(stream: &mut SseStream) -> anyhow::Result<Value> {
-    let frame = stream.next_event(10).await?.context("missing SSE event")?;
+    let frame = stream
+        .next_event(LONGEST_WAIT.as_secs())
+        .await?
+        .context("missing SSE event")?;
     assert_eq!(frame.event.as_deref(), Some("session_event"));
     let value: Value = serde_json::from_str(&frame.data)?;
     assert_eq!(frame.id, value["seq"].as_i64());
@@ -80,7 +84,7 @@ fn assert_contiguous(rows: &[Value], first: i64) {
 
 #[tokio::test]
 async fn host_live_streams_match_persisted_history() -> anyhow::Result<()> {
-    Box::pin(timeout(Duration::from_secs(45), verify_streams())).await??;
+    Box::pin(timeout(LONGEST_WAIT * 3, verify_streams())).await??;
     Ok(())
 }
 
@@ -315,7 +319,10 @@ async fn a_full_disk_is_told_to_the_open_page() -> anyhow::Result<()> {
     let refused = client.submit_prompt(&id, "resumed stream prompt").await?;
     assert!(!refused.ok(), "{refused:?}");
     for error in [json!("database or disk is full"), Value::Null] {
-        let frame = stream.next_event(10).await?.context("missing SSE event")?;
+        let frame = stream
+            .next_event(LONGEST_WAIT.as_secs())
+            .await?
+            .context("missing SSE event")?;
         assert_eq!(frame.event.as_deref(), Some("storage_problem"));
         let update: Value = serde_json::from_str(&frame.data)?;
         assert_eq!(update["error"], error);

@@ -1,8 +1,8 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Stdio,
-    time::Duration,
 };
 
 use acpc_core::LocalEventStore;
@@ -82,7 +82,7 @@ impl Wire {
             .write_all(format!("{request}\n").as_bytes())
             .await?;
         self.input.flush().await?;
-        timeout(Duration::from_secs(10), async {
+        timeout(LONGEST_WAIT, async {
             loop {
                 let row = self.read().await?;
                 if row["id"] == id && row.get("method").is_none() {
@@ -100,7 +100,7 @@ impl Wire {
         if has_models(&created) {
             return Ok(created);
         }
-        timeout(Duration::from_secs(10), async {
+        timeout(LONGEST_WAIT, async {
             let previous = std::mem::take(&mut self.updates);
             for row in previous {
                 if let Some(options) = catalog_update(&row, session_id) {
@@ -225,7 +225,7 @@ async fn probe_catalog(lh: &Path, cwd: &Path, home: &Path, path: &OsString) -> a
         );
     }
     drop(wire.input);
-    let (status, _) = timeout(Duration::from_secs(5), async {
+    let (status, _) = timeout(LONGEST_WAIT, async {
         tokio::try_join!(child.wait(), async {
             while wire.output.next_line().await?.is_some() {}
             Ok(())
@@ -238,7 +238,7 @@ async fn probe_catalog(lh: &Path, cwd: &Path, home: &Path, path: &OsString) -> a
 
 async fn wait_turn_finished(store: &LocalEventStore, id: uuid::Uuid) -> anyhow::Result<()> {
     let mut subscription = store.subscribe(id, 0).await?;
-    timeout(Duration::from_secs(10), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             if subscription
                 .next_batch()

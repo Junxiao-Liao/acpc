@@ -1,5 +1,6 @@
 mod native_lists;
 
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ async fn wait_history(
     session: &str,
     wanted: impl Fn(&Value) -> bool,
 ) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + LONGEST_WAIT;
     loop {
         let events = client.events(session, Some(0)).await?.body;
         if events
@@ -210,10 +211,14 @@ async fn a_request_between_two_messages_is_refused_and_named() -> anyhow::Result
         no_wait: true,
         ..PermissionStep::default()
     };
+    let answer_ended = world.path("answer-ended");
     let turn = vec![
         text("done"),
         finish(),
-        Step::Delay { ms: 200 },
+        Step::WaitFile {
+            path: answer_ended.display().to_string(),
+            timeout_ms: None,
+        },
         Step::Permission(late),
     ];
     let harness = odd_harness(vec![("work", vec![turn])]);
@@ -221,6 +226,11 @@ async fn a_request_between_two_messages_is_refused_and_named() -> anyhow::Result
     let (host, client, _) = launch_host(&world, true).await?;
     let session = open_session(&world, &client).await?;
     send(&client, &session, "work").await?;
+    wait_history(&client, &session, |event| {
+        event["kind"] == "prompt_finished"
+    })
+    .await?;
+    std::fs::write(&answer_ended, "ended")?;
     let notice = "Refused, because no answer was running: Tidy up later";
     wait_history(&client, &session, |event| {
         event["update"]["message"] == notice

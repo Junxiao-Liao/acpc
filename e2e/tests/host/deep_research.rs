@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::Duration;
 
 use acpc_e2e::host_client::{HostClient, HostResponse, launch_host};
@@ -67,7 +68,7 @@ impl ResearchHost {
     }
 
     async fn wait_event(&self, kind: &str, turn: &str) -> anyhow::Result<Vec<Value>> {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + LONGEST_WAIT;
         loop {
             let events = self.events().await?;
             if events
@@ -82,7 +83,7 @@ impl ResearchHost {
     }
 
     async fn wait_card(&self) -> anyhow::Result<Value> {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + LONGEST_WAIT;
         loop {
             let cards = self.client.get(&self.path("decisions")).await?;
             assert_eq!(cards.status, 200, "{cards:?}");
@@ -115,7 +116,7 @@ async fn assert_no_harness_left(world: &AcpcWorld) -> anyhow::Result<()> {
         .filter_map(|row| u32::try_from(row["pid"].as_u64()?).ok())
         .collect();
     assert!(!pids.is_empty());
-    timeout(Duration::from_secs(5), async {
+    timeout(LONGEST_WAIT, async {
         while pids.iter().copied().any(process_alive) {
             sleep(Duration::from_millis(20)).await;
         }

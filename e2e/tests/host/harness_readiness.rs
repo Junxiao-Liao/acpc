@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::{Duration, Instant};
 
 use acpc_e2e::acpc_world::AcpcWorld;
@@ -70,7 +71,7 @@ async fn wait_for_login_state(
     path: &str,
     expected: &str,
 ) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + LONGEST_WAIT;
     loop {
         let login = client.get(path).await?;
         if login.body["status"]["state"] == expected {

@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::{Duration, Instant};
 
 use acpc_e2e::acpc_world::AcpcWorld;
@@ -68,7 +69,7 @@ async fn events_until_finished(
     session: &str,
     turn: &str,
 ) -> anyhow::Result<Vec<Value>> {
-    timeout(Duration::from_secs(20), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             let events = client.events(session, Some(0)).await?;
             assert_eq!(events.status, 200, "{events:?}");

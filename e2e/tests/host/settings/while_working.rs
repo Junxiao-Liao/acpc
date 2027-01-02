@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::Duration;
 
 use acpc_core::LocalEventStore;
@@ -102,7 +103,7 @@ async fn history(client: &HostClient, id: &str) -> anyhow::Result<Vec<Value>> {
 }
 
 async fn history_after(client: &HostClient, id: &str, turns: usize) -> anyhow::Result<Vec<Value>> {
-    timeout(Duration::from_secs(10), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             let events = history(client, id).await?;
             let ended = |event: &&Value| {

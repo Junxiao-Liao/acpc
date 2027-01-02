@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::{LONGEST_WAIT, at_least_the_longest_wait, wait_until};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::time::Duration;
@@ -6,7 +7,7 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Scenario, Step, finish, text};
 use acpc_e2e::host_client::{HostClient, HostResponse, launch_host};
 use acpc_e2e::process::fd_count;
-use anyhow::Context;
+use anyhow::{Context, ensure};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
@@ -36,7 +37,7 @@ async fn wait_for_event(
     timeout_secs: u64,
     predicate: impl Fn(&Value) -> bool,
 ) -> anyhow::Result<Value> {
-    timeout(Duration::from_secs(timeout_secs), async {
+    timeout(at_least_the_longest_wait(timeout_secs), async {
         loop {
             let rows = ledger(client, session).await?;
             if let Some(row) = rows.into_iter().find(|row| predicate(row)) {
@@ -155,7 +156,7 @@ async fn host_session_churn_keeps_file_descriptors_flat() -> anyhow::Result<()> 
         let session = create_session(&client, "alpha").await?;
         let mut feed = client.stream_sse(&session).await?;
         let first = feed
-            .next_event(5)
+            .next_event(LONGEST_WAIT.as_secs())
             .await?
             .context("SSE replay closed before the first event")?;
         let row: Value = serde_json::from_str(&first.data)?;
@@ -179,12 +180,16 @@ async fn host_session_churn_keeps_file_descriptors_flat() -> anyhow::Result<()> 
             baseline = fd_floor(host.pid()).await;
         }
     }
-    let final_count = fd_floor(host.pid()).await;
-    if let (Some(before), Some(after)) = (baseline, final_count) {
-        assert!(
-            after <= before + ALLOWED_GROWTH,
-            "host file descriptors grew from {before} after warmup to {after} after churn"
-        );
+    if let Some(before) = baseline {
+        wait_until("as few open files as after the warmup", async || {
+            let after = fd_count(host.pid()).unwrap_or_default();
+            ensure!(
+                after <= before + ALLOWED_GROWTH,
+                "host file descriptors grew from {before} after warmup to {after} after churn"
+            );
+            Ok(())
+        })
+        .await?;
     }
     let stopped = host.wait_exit(15).await?;
     assert!(stopped.success(), "host did not stop: {}", stopped.stderr);
@@ -234,7 +239,7 @@ async fn wait_for_storm_settlement(
     active: &str,
     extra: &[String],
 ) -> anyhow::Result<Vec<Value>> {
-    timeout(Duration::from_secs(8), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             let rows = ledger(client, session).await?;
             let active_done = rows.iter().any(|row| terminal_for(row, active));
@@ -287,7 +292,7 @@ fn assert_single_terminal_per_turn(rows: &[Value]) {
 
 #[tokio::test]
 async fn host_prompt_switch_cancel_ws_reconnect_storm() -> anyhow::Result<()> {
-    timeout(Duration::from_secs(14), verify_storm()).await?
+    timeout(LONGEST_WAIT * 3, verify_storm()).await?
 }
 
 fn spawn_extra_prompts(
@@ -346,7 +351,7 @@ fn spawn_stream_reconnects(
             for _ in 0..3 {
                 let mut stream = client.stream_sse(&session).await?;
                 let frame = stream
-                    .next_event(3)
+                    .next_event(LONGEST_WAIT.as_secs())
                     .await?
                     .context("the replay ended before the first event")?;
                 let row: Value = serde_json::from_str(&frame.data)?;

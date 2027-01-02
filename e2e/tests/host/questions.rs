@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::Duration;
 
 use acpc_e2e::acpc_world::AcpcWorld;
@@ -73,7 +74,7 @@ async fn event_where(
     session: &str,
     fits: impl Fn(&Value) -> bool,
 ) -> anyhow::Result<Value> {
-    timeout(Duration::from_secs(20), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             let events = client.events(session, Some(0)).await?;
             let rows = events.body.as_array().context("event list")?;

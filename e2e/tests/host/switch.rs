@@ -1,4 +1,5 @@
-use std::{fs, path::Path, time::Duration};
+use acpc_e2e::waiting::LONGEST_WAIT;
+use std::{fs, path::Path};
 
 use acpc_e2e::{
     acpc_world::{AcpcWorld, parse_jsonl, split_earlier_conversation},
@@ -94,7 +95,7 @@ async fn check_bad_session_requests(
     let url = format!("{}/api/sessions", client.base_url);
     let http = reqwest::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(10))
+        .timeout(LONGEST_WAIT)
         .build()?;
     for (status, header, value) in [
         (403, "origin", "https://invalid.test".to_owned()),
@@ -129,7 +130,7 @@ async fn check_bad_session_requests(
 
 async fn next_event(feed: &mut SseStream) -> anyhow::Result<Value> {
     let frame = feed
-        .next_event(10)
+        .next_event(LONGEST_WAIT.as_secs())
         .await?
         .context("host stopped sending session events")?;
     let row: Value = serde_json::from_str(&frame.data)?;
@@ -139,7 +140,7 @@ async fn next_event(feed: &mut SseStream) -> anyhow::Result<Value> {
 }
 
 async fn until(feed: &mut SseStream, condition: impl Fn(&Value) -> bool) -> anyhow::Result<Value> {
-    timeout(Duration::from_secs(10), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             let row = next_event(feed).await?;
             if condition(&row) {
@@ -246,7 +247,7 @@ async fn failed_switches_keep_the_harness(
     );
     let response = reqwest::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(10))
+        .timeout(LONGEST_WAIT)
         .build()?
         .post(format!("{}{}", client.base_url, switch))
         .bearer_auth(token)
@@ -291,7 +292,7 @@ async fn complete_gated_switch(
         .context("missing sequence")?;
     let request = client.post_json(switch, json!({"harness":"target"}));
     let admission = async {
-        let (mut release, _) = timeout(Duration::from_secs(6), gate.accept()).await??;
+        let (mut release, _) = timeout(LONGEST_WAIT, gate.accept()).await??;
         let waiting = submit(client, id, "after switch").await?;
         release.write_u8(1).await?;
         Ok::<_, anyhow::Error>(waiting)

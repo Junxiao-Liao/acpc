@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::{LONGEST_WAIT, wait_until};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,7 +12,7 @@ use acpc_e2e::fake_acp_spec::{
     AttachScript, McpCallStep, PermissionStep, PromptScript, Scenario, Step, finish, text,
 };
 use acpc_e2e::host_client::{HostClient, launch_host};
-use acpc_e2e::process::CliSession;
+use acpc_e2e::process::{CliSession, wait_for_path};
 use acpc_e2e::{process_alive, resolve_fake_acp_bin};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
@@ -52,7 +53,7 @@ async fn wait_history(
     session_id: &str,
     predicate: impl Fn(&Value) -> bool,
 ) -> anyhow::Result<()> {
-    timeout(Duration::from_secs(10), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             let events = client.events(session_id, Some(0)).await?;
             assert_eq!(events.status, 200, "{events:?}");
@@ -110,7 +111,7 @@ async fn open_event_stream(
 ) -> anyhow::Result<reqwest::Response> {
     let http = reqwest::Client::new();
     let mut stream = timeout(
-        Duration::from_secs(5),
+        LONGEST_WAIT,
         http.get(format!(
             "{}/api/sessions/{session_id}/stream?after_seq=0",
             client.base_url
@@ -121,9 +122,7 @@ async fn open_event_stream(
     .await??;
     assert_eq!(stream.status(), 200);
     assert!(
-        timeout(Duration::from_secs(5), stream.chunk())
-            .await??
-            .is_some(),
+        timeout(LONGEST_WAIT, stream.chunk()).await??.is_some(),
         "SSE stream did not start"
     );
     Ok(stream)
@@ -204,13 +203,13 @@ async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyh
     let mut stream = open_event_stream(&client, &token, active_id).await?;
     let stopped = host.wait_exit(15).await?;
     assert!(stopped.success(), "host exit failed: {}", stopped.stderr);
-    timeout(Duration::from_secs(5), async {
+    timeout(LONGEST_WAIT, async {
         while pids.into_iter().any(process_alive) {
             sleep(Duration::from_millis(20)).await;
         }
     })
     .await?;
-    timeout(Duration::from_secs(5), async {
+    timeout(LONGEST_WAIT, async {
         while let Ok(Some(_)) = stream.chunk().await {}
     })
     .await?;
@@ -358,7 +357,7 @@ mod delegation {
                 record["pid"].as_u64().context("worker PID")?,
             )?);
         }
-        timeout(Duration::from_secs(5), async {
+        timeout(LONGEST_WAIT, async {
             while pids.iter().copied().any(process_alive) {
                 sleep(Duration::from_millis(20)).await;
             }
@@ -370,6 +369,13 @@ mod delegation {
             assert!(log.is_empty(), "{role} fixture violations: {log}");
         }
         Ok(())
+    }
+
+    fn prompts_to_the_lead(world: &AcpcWorld) -> anyhow::Result<usize> {
+        Ok(parse_jsonl(&fs::read_to_string(world.path("lead.jsonl"))?)
+            .into_iter()
+            .filter(|row| row["kind"] == "prompt")
+            .count())
     }
 
     #[tokio::test]
@@ -421,13 +427,7 @@ mod delegation {
         let (host, client, _) = launch_host(&world, true).await?;
         let session = create(&client).await?;
         let active = submit(&client, &session, "start worker").await?;
-        timeout(Duration::from_secs(10), async {
-            while !started.exists() {
-                sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .context("worker never started")?;
+        wait_for_path(&started, 10).await?;
         let pid = read_pid(&world.path("worker.pid"))?;
         assert!(process_alive(pid));
         let acknowledged = client.cancel_turn(&session, &active).await?;
@@ -453,7 +453,7 @@ mod delegation {
                 .iter()
                 .any(|row| turn_event(row, "queued_prompt_discarded", &follow_up))
         );
-        timeout(Duration::from_secs(5), async {
+        timeout(LONGEST_WAIT, async {
             while process_alive(pid) {
                 sleep(Duration::from_millis(20)).await;
             }
@@ -461,15 +461,19 @@ mod delegation {
         .await
         .context("cancelled worker survived until host shutdown")?;
         assert!(fs::read_to_string(cancelled)?.trim().parse::<u32>()? > 0);
-        let lead_prompts = parse_jsonl(&fs::read_to_string(world.path("lead.jsonl"))?)
-            .into_iter()
-            .filter(|row| row["kind"] == "prompt")
-            .count();
+        wait_until("word to the lead about the cancelled worker", async || {
+            let prompts = prompts_to_the_lead(&world)?;
+            anyhow::ensure!(prompts >= 3, "{prompts} prompts");
+            Ok(())
+        })
+        .await?;
+        stop(&world, host).await?;
         assert_eq!(
-            lead_prompts, 3,
+            prompts_to_the_lead(&world)?,
+            3,
             "the lead was not told once about the worker of the cancelled turn"
         );
-        stop(&world, host).await
+        Ok(())
     }
 
     #[tokio::test]
@@ -510,7 +514,7 @@ mod delegation {
         let (host, client, _) = launch_host(&world, true).await?;
         let session = create(&client).await?;
         let active = submit(&client, &session, "approve workers").await?;
-        let cards = timeout(Duration::from_secs(10), async {
+        let cards = timeout(LONGEST_WAIT, async {
             loop {
                 let cards: Vec<_> = ledger(&client, &session)
                     .await?

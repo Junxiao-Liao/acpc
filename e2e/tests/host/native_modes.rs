@@ -1,6 +1,7 @@
 use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
 use acpc_e2e::fake_acp_spec::{FakeOptionSpec, PromptScript, Scenario, Step, finish, text};
 use acpc_e2e::host_client::{SseStream, launch_host};
+use acpc_e2e::waiting::LONGEST_WAIT;
 use serde_json::{Value, json};
 
 const MODES: [(&str, &str); 3] = [
@@ -53,7 +54,7 @@ fn fixture_offering(
 
 async fn modes_shown_until_answer(events: &mut SseStream) -> anyhow::Result<Vec<Value>> {
     let mut shown = Vec::new();
-    while let Some(event) = events.next_event(10).await? {
+    while let Some(event) = events.next_event(LONGEST_WAIT.as_secs()).await? {
         let row: Value = serde_json::from_str(&event.data)?;
         let update = &row["update"];
         match update["sessionUpdate"].as_str() {

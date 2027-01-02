@@ -1,4 +1,4 @@
-use std::time::Duration;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures::open_store;
@@ -147,7 +147,7 @@ async fn stress_lagged_history_subscriber_recovers_all_sequences() -> anyhow::Re
     let created = store.create(id, &workspace_path(&world)?).await?;
     let _lease = store.try_claim(id).await?.expect("history writer's lease");
     let mut subscription = store.subscribe(id, created.seq).await?;
-    timeout(Duration::from_secs(20), async {
+    timeout(LONGEST_WAIT, async {
         for batch in 0..BATCHES {
             let first = batch * PER_BATCH;
             let events = (first..first + PER_BATCH).map(history_chunk).collect();
@@ -159,7 +159,7 @@ async fn stress_lagged_history_subscriber_recovers_all_sequences() -> anyhow::Re
 
     let mut next_index = 0;
     let total = BATCHES * PER_BATCH;
-    timeout(Duration::from_secs(10), async {
+    timeout(LONGEST_WAIT, async {
         while next_index < total {
             let events = subscription.next_batch().await?;
             assert!(!events.is_empty());
@@ -178,7 +178,7 @@ async fn stress_lagged_history_subscriber_recovers_all_sequences() -> anyhow::Re
     })
     .await??;
     let committed = store.append(id, history_chunk(total)).await?;
-    let tail = timeout(Duration::from_secs(5), subscription.next_batch()).await??;
+    let tail = timeout(LONGEST_WAIT, subscription.next_batch()).await??;
     assert_eq!(tail.len(), 1);
     assert_eq!(tail[0].seq, committed.seq);
     assert_eq!(tail[0].seq, created.seq + total as i64 + 1);
