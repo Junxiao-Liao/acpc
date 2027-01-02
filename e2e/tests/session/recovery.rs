@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::wait_until;
 use std::time::Duration;
 
 use acpc_e2e::acpc_world::split_earlier_conversation;
@@ -8,6 +9,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::interactive::InteractiveRun;
 use acpc_e2e::orchestration_support::read_jsonl;
+use acpc_e2e::process::wait_for_pid_exit;
 use acpc_e2e::process_control::{kill_process, process_alive};
 use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::elicitation::{ElicitationCard, FormOutcome};
@@ -62,24 +64,23 @@ async fn kill_fake_harness(world: &AcpcWorld) {
         .expect("fake harness pid");
     assert!(process_alive(pid), "fake harness was already stopped");
     assert!(kill_process(pid), "failed to kill fake harness");
-    for _ in 0..100 {
-        if !process_alive(pid) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    assert!(
+        wait_for_pid_exit(pid, 5).await,
+        "the killed fake harness goes on"
+    );
 }
 
-async fn wait_for_finished_turn(world: &AcpcWorld) -> anyhow::Result<()> {
-    const FINISHED_TURNS: &str =
-        "SELECT COUNT(*) FROM session_events WHERE kind = 'prompt_finished'";
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while db::scalar_count(&world.data_dir, FINISHED_TURNS).await? == 0 {
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+const FINISHED_TURNS: &str = "SELECT COUNT(*) FROM session_events WHERE kind = 'prompt_finished'";
+const NOTICES: &str = "SELECT COUNT(*) FROM session_events
+    WHERE json_extract(payload, '$.update.sessionUpdate') = 'session_notice'";
+
+async fn wait_until_stored(world: &AcpcWorld, number_query: &str) -> anyhow::Result<()> {
+    wait_until(number_query, async || {
+        let stored = db::scalar_count(&world.data_dir, number_query).await?;
+        anyhow::ensure!(stored > 0, "nothing is stored");
         Ok(())
     })
-    .await?
+    .await
 }
 
 fn assert_harness_got_each_prompt_once(world: &AcpcWorld, version: FakeVersion) {
@@ -118,9 +119,9 @@ async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
     run.wait_stdout_text("answer:first", 10)
         .await
         .expect("first answer streamed");
-    wait_for_finished_turn(&world).await?;
+    wait_until_stored(&world, FINISHED_TURNS).await?;
     kill_fake_harness(&world).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    wait_until_stored(&world, NOTICES).await?;
     run.write_line("second").await.expect("write second");
     run.wait_stdout_text("second", 15)
         .await

@@ -3,11 +3,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use acpc_e2e::acpc_world::split_earlier_conversation;
-use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl, session_notices};
+use acpc_e2e::acpc_world::{AcpcWorld, harness_is_closed, parse_jsonl, session_notices};
 use acpc_e2e::fake_acp_spec::{
     McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step, finish, text,
 };
 use acpc_e2e::process::CliSession;
+use acpc_e2e::waiting::wait_until;
 use serde_json::{Value, json};
 
 const SECRET: &str = "synthetic-handoff-tool-input";
@@ -19,6 +20,8 @@ const REPLAY_HEADER: &str = include_str!("../../../core/prompts/handoff/replay_h
 const NEXT_STEP: &str = include_str!("../../../core/prompts/handoff/next_step.md");
 const SUMMARIZE_PREFIX: &str = include_str!("../../../core/prompts/handoff/summarize_prefix.md");
 
+const TIME_TO_STORE_THE_SUMMARY: Duration = Duration::from_secs(1);
+
 fn script(expected: Option<&str>, steps: Vec<Step>) -> PromptScript {
     PromptScript {
         expect_text: expected.map(str::to_owned),
@@ -29,6 +32,7 @@ fn script(expected: Option<&str>, steps: Vec<Step>) -> PromptScript {
 
 fn record_harness(world: &AcpcWorld, id: &str, mut scenario: Scenario, default: bool) {
     scenario.session_id = format!("{id}-native");
+    scenario.pid_file = Some(world.path(&format!("{id}.pid")).display().to_string());
     scenario.records_file = Some(world.path(&format!("{id}.jsonl")).display().to_string());
     scenario.log_file = Some(world.path(&format!("{id}.log")).display().to_string());
     scenario.record_prompts = true;
@@ -83,16 +87,21 @@ async fn wait_for_the_summary(world: &AcpcWorld) -> anyhow::Result<()> {
     if !world.path("summarizer.jsonl.expected").exists() {
         return Ok(());
     }
-    let records = world.path("summarizer.jsonl");
-    for _ in 0..200 {
-        let seen = fs::read_to_string(&records).unwrap_or_default();
-        if seen.contains("\"kind\":\"prompt\"") {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    anyhow::bail!("no summary was asked for: {}", world.fixture_diagnostics())
+    let process = world.path("summarizer.pid");
+    wait_until(
+        "the end of the harness that writes the summary",
+        async || {
+            anyhow::ensure!(
+                process.exists() && harness_is_closed(&process),
+                "{}",
+                world.fixture_diagnostics()
+            );
+            Ok(())
+        },
+    )
+    .await?;
+    tokio::time::sleep(TIME_TO_STORE_THE_SUMMARY).await;
+    Ok(())
 }
 
 async fn run_handoff(

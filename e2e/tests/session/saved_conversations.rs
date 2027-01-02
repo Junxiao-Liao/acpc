@@ -2,6 +2,7 @@ use acpc_e2e::acpc_world::{AcpcWorld, session_notices};
 use acpc_e2e::fake_acp_spec::FakeVersion;
 use acpc_e2e::host_client::launch_host;
 use acpc_e2e::orchestration_support::read_jsonl;
+use acpc_e2e::waiting::wait_until;
 use anyhow::Context;
 use serde_json::{Value, json};
 
@@ -60,14 +61,12 @@ async fn the_desktop_host_opens_a_conversation_its_harness_cannot_load() -> anyh
         )
         .await?;
     assert!((200..300).contains(&sent.status), "{sent:?}");
-    let mut handed_over = prompts_of(&world);
-    for _ in 0..100 {
-        if handed_over.len() > 1 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        handed_over = prompts_of(&world);
-    }
+    let handed_over = wait_until("the second prompt", async || {
+        let prompts = prompts_of(&world);
+        anyhow::ensure!(prompts.len() > 1, "{prompts:?}");
+        Ok(prompts)
+    })
+    .await?;
     assert!(
         handed_over
             .iter()

@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::time::Duration;
 
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
@@ -15,7 +16,7 @@ fn chunks(pieces: &[String]) -> Step {
 
 async fn wait_for_finished_turn(world: &AcpcWorld) -> anyhow::Result<()> {
     let finished = "SELECT count(*) FROM session_events WHERE kind = 'prompt_finished'";
-    timeout(Duration::from_secs(10), async {
+    timeout(LONGEST_WAIT, async {
         while scalar_count(&world.data_dir, finished).await? == 0 {
             sleep(Duration::from_millis(50)).await;
         }
