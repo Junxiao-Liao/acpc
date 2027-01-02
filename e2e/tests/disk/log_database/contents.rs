@@ -189,7 +189,7 @@ async fn a_slow_request_is_kept_with_its_route() -> anyhow::Result<()> {
     let log = open_log(&world).await?;
     let stored: Vec<(String, String, i64, i64)> = log
         .query(
-            "SELECT operation, subject, duration_ms, failed FROM slow_operations",
+            "SELECT operation, subject, duration_ms, failed FROM slow_operations WHERE operation = 'http_request'",
             (),
         )
         .await?

@@ -26,7 +26,7 @@ async fn a_profile_is_taken_while_the_agent_answers() -> anyhow::Result<()> {
         wait_screen(&pty, "Usage: /profile [1-300 seconds]", 5).await?;
         assert_screen(&pty, refused);
         pty.write(&b"\x7f".repeat(refused.len()))?;
-        wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
+        wait_screen(&pty, "Type a message", 5).await?;
     }
     for turn in ["first", "second"] {
         type_line(&pty, "/profile 3").await?;

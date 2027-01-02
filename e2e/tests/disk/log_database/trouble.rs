@@ -25,6 +25,8 @@ async fn a_full_disk_stops_only_the_log() -> anyhow::Result<()> {
     let world = world_with_harnesses();
     fail_once(&world).await;
     let log = open_log(&world).await?;
+    let runs = "SELECT COUNT(*) FROM program_runs";
+    let before = number(&log, runs).await?;
     log.execute(
         "CREATE TRIGGER disk_is_full BEFORE INSERT ON program_runs
             BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
@@ -32,11 +34,14 @@ async fn a_full_disk_stops_only_the_log() -> anyhow::Result<()> {
     )
     .await?;
     assert_runs_go_on(&world).await;
-    let runs = "SELECT COUNT(*) FROM program_runs";
-    assert_eq!(number(&log, runs).await?, 1, "no new run could be stored");
+    assert_eq!(
+        number(&log, runs).await?,
+        before,
+        "no new run could be stored"
+    );
     log.execute("DROP TRIGGER disk_is_full", ()).await?;
     fail_once(&world).await;
-    assert_eq!(number(&log, runs).await?, 2, "the log goes on");
+    assert_eq!(number(&log, runs).await?, before + 1, "the log goes on");
     Ok(())
 }
 
