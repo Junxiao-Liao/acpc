@@ -7,7 +7,7 @@ use crate::fake_acp_runtime::{
     Frame, Shared, StepContext, expand_value_with_vars, expand_with_vars, extract_embedded_json,
     json_pointer,
 };
-use crate::fake_acp_spec::{ExtractPromptStep, Step};
+use crate::fake_acp_spec::{ExtractPromptStep, Scenario, Step};
 use crate::fake_acp_steps_mcp::{allow_reviews, run_mcp_call, run_mcp_http_probe, run_mcp_request};
 use crate::fake_acp_steps_requests::{run_elicit, run_permission};
 use crate::fake_acp_steps_updates::{
@@ -212,4 +212,14 @@ fn run_extract_prompt(shared: &Arc<Shared>, spec: &ExtractPromptStep, context: &
         return;
     };
     store_var(shared, &spec.save_as, value.clone());
+}
+
+impl Scenario {
+    pub fn opens_once_file_exists(mut self, gate: &std::path::Path) -> Self {
+        self.startup.push(Step::WaitFile {
+            path: gate.display().to_string(),
+            timeout_ms: None,
+        });
+        self
+    }
 }

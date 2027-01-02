@@ -25,6 +25,10 @@ const EFFECTS_OF_CTRL_C: [&str; 4] = [EXIT_HINT, "Message cleared", "cancelling"
 const A_CLOSING_KEY_WAS_IGNORED_AFTER: Duration = Duration::from_secs(10);
 const ANOTHER_KEY_WAS_IGNORED_AFTER: Duration = Duration::from_secs(2);
 const AN_EFFECT_FOLLOWS_A_CHANGE_WITHIN: Duration = Duration::from_secs(1);
+const A_PAGE_KEY_WAS_IGNORED_AFTER: Duration = Duration::from_millis(500);
+const BETWEEN_TWO_TYPED_LETTERS: Duration = Duration::from_millis(10);
+const BETWEEN_TWO_REPEATS_OF_A_HELD_KEY: Duration = Duration::from_millis(40);
+const BETWEEN_TWO_LOOKS: Duration = Duration::from_millis(5);
 const ENTER_FULL_SCREEN: &str = "\x1b[?1049h";
 const LEAVE_FULL_SCREEN: &str = "\x1b[?1049l";
 
@@ -106,6 +110,31 @@ pub async fn press_and_wait_for_marked_row(
     Ok(())
 }
 
+pub async fn turn_pages_until_shown(
+    pty: &PtySessionHandle,
+    page_key: &[u8],
+    text: &str,
+) -> anyhow::Result<String> {
+    let deadline = Instant::now() + LONGEST_WAIT;
+    loop {
+        let before = pty.screen_text();
+        if before.contains(text) {
+            return Ok(before);
+        }
+        anyhow::ensure!(
+            Instant::now() < deadline,
+            "turning pages never showed {text:?}\n{}",
+            pty.diagnostic_report()
+        );
+        pty.write(page_key)?;
+        let _ = pty
+            .wait_until_screen_within(A_PAGE_KEY_WAS_IGNORED_AFTER, "another page", |screen| {
+                screen != before
+            })
+            .await;
+    }
+}
+
 pub async fn wait_for_marked_row(pty: &PtySessionHandle, label: &str) -> anyhow::Result<String> {
     let screen = pty
         .wait_until_screen(&format!("a marked row with {label:?}"), |screen| {
@@ -152,6 +181,14 @@ pub async fn type_into_composer(pty: &PtySessionHandle, text: &str) -> anyhow::R
     wait_for_composer_text(pty, text).await
 }
 
+pub async fn type_letter_by_letter(pty: &PtySessionHandle, text: &str) -> anyhow::Result<()> {
+    for letter in text.chars() {
+        pty.write_str(&letter.to_string())?;
+        tokio::time::sleep(BETWEEN_TWO_TYPED_LETTERS).await;
+    }
+    Ok(())
+}
+
 pub async fn clear_composer(pty: &PtySessionHandle, typed: &str) -> anyhow::Result<()> {
     let keys = b"\x7f".repeat(typed.chars().count());
     let awaited = format!("a composer without {typed:?}");
@@ -187,17 +224,26 @@ pub async fn focus_row_down(
     label: &str,
     max_steps: usize,
 ) -> anyhow::Result<String> {
+    focus_row_with(pty, DOWN, label, max_steps).await
+}
+
+pub async fn focus_row_with(
+    pty: &PtySessionHandle,
+    key: &[u8],
+    label: &str,
+    max_steps: usize,
+) -> anyhow::Result<String> {
     for _ in 0..max_steps {
         if let Some(row) = focused_row_text(&pty.screen_text(), label) {
             return Ok(row);
         }
-        press_and_wait_for_marked_row(pty, DOWN).await?;
+        press_and_wait_for_marked_row(pty, key).await?;
     }
     if let Some(row) = focused_row_text(&pty.screen_text(), label) {
         return Ok(row);
     }
     anyhow::bail!(
-        "row {label:?} did not receive focus after {max_steps} down steps\n{}",
+        "row {label:?} did not receive focus after {max_steps} steps\n{}",
         pty.diagnostic_report()
     )
 }
@@ -242,7 +288,7 @@ pub async fn hold_key_until_seen_repeatedly(
             pty.diagnostic_report()
         );
         pty.write(key)?;
-        settle(40).await;
+        tokio::time::sleep(BETWEEN_TWO_REPEATS_OF_A_HELD_KEY).await;
         seen += usize::from(pty.screen_text().contains(needle));
     }
     Ok(())
@@ -319,7 +365,7 @@ async fn press_ctrl_c(pty: &PtySessionHandle) -> anyhow::Result<()> {
         if without_clocks_and_spinners(&screen) != without_clocks_and_spinners(&before) {
             ignored_at = ignored_at.min(Instant::now() + AN_EFFECT_FOLLOWS_A_CHANGE_WITHIN);
         }
-        settle(5).await;
+        tokio::time::sleep(BETWEEN_TWO_LOOKS).await;
     }
     Ok(())
 }
@@ -352,10 +398,7 @@ pub async fn add_harness_command(
 }
 
 pub async fn submit_add_harness_form(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    for _ in 0..7 {
-        pty.write(DOWN)?;
-        settle(40).await;
-    }
+    pty.write(&DOWN.repeat(7))?;
     wait_screen(pty, "Enter add", 3).await?;
     pty.write(ENTER)?;
     Ok(())

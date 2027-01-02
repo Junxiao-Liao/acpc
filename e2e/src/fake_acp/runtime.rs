@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::fake_acp_session::dispatch;
 use crate::fake_acp_spec::{SaveOnStop, Scenario, Step};
 use crate::fake_acp_steps::write_stderr_line;
+use crate::waiting::{LONGER_THAN_A_TEST_WAITS, wait_at_most};
 
 pub struct StepContext {
     pub prompt_text: String,
@@ -315,6 +316,9 @@ async fn write_frames(
 
 pub async fn run(scenario: Scenario) {
     exit_on_refused_argument(&scenario);
+    if let Some(path) = scenario.pid_file.as_deref() {
+        let _ = std::fs::write(path, std::process::id().to_string());
+    }
     for step in scenario.startup.clone() {
         run_startup_step(step).await;
     }
@@ -397,6 +401,14 @@ async fn run_startup_step(step: Step) {
         Step::Delay { ms } => {
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
         }
+        Step::WaitFile { path, .. } => {
+            let gate = std::path::Path::new(&path);
+            let _ = wait_at_most(LONGER_THAN_A_TEST_WAITS, "the startup file", async || {
+                anyhow::ensure!(gate.exists(), "{path} is missing");
+                Ok(())
+            })
+            .await;
+        }
         Step::Exit { code } => {
             std::process::exit(code);
         }
@@ -456,9 +468,6 @@ fn check_environment(shared: &Shared) {
     }
     if let Some(names) = &shared.scenario.record_launch_env {
         shared.record("launch", &launch_record(names));
-    }
-    if let Some(path) = shared.scenario.pid_file.as_deref() {
-        let _ = std::fs::write(path, std::process::id().to_string());
     }
 }
 

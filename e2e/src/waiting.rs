@@ -4,6 +4,8 @@ pub const LONGEST_WAIT: Duration = Duration::from_secs(45);
 pub(crate) const LONGER_THAN_A_TEST_WAITS: Duration = Duration::from_secs(90);
 const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(20);
 const LONGER_THAN_EARLY_ANSWERS_ARE_IGNORED: Duration = Duration::from_millis(400);
+const LONGER_THAN_A_MESSAGE_STAYS: Duration = Duration::from_secs(5);
+const LONGER_THAN_ENDED_WORK_MAY_STAY: Duration = Duration::from_secs(9);
 
 pub fn at_least_the_longest_wait(timeout_secs: u64) -> Duration {
     Duration::from_secs(timeout_secs).max(LONGEST_WAIT)
@@ -35,4 +37,12 @@ pub async fn wait_at_most<T>(
 
 pub async fn wait_until_early_answers_count() {
     tokio::time::sleep(LONGER_THAN_EARLY_ANSWERS_ARE_IGNORED).await;
+}
+
+pub async fn wait_until_a_message_would_be_gone() {
+    tokio::time::sleep(LONGER_THAN_A_MESSAGE_STAYS).await;
+}
+
+pub async fn wait_until_ended_work_would_be_hidden() {
+    tokio::time::sleep(LONGER_THAN_ENDED_WORK_MAY_STAY).await;
 }

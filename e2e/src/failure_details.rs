@@ -1,5 +1,5 @@
 use std::{
-    io::{self, Read},
+    io::{self, Read, Write},
     process::{Child, Command, Output, Stdio},
     sync::LazyLock,
     thread::{self, JoinHandle},
@@ -51,6 +51,7 @@ pub async fn follow_async(title: String, stream: Option<impl AsyncRead + Unpin>)
 
 pub trait ShownCommand {
     fn shown_output(&mut self) -> io::Result<Output>;
+    fn shown_output_with_input(&mut self, input: &str) -> io::Result<Output>;
 }
 
 impl ShownCommand for Command {
@@ -61,6 +62,19 @@ impl ShownCommand for Command {
             .stderr(Stdio::piped())
             .spawn()?
             .shown_wait_with_output()
+    }
+
+    fn shown_output_with_input(&mut self, input: &str) -> io::Result<Output> {
+        show("run", &format!("{self:?} with the input {input:?}"));
+        let mut child = self
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(input.as_bytes())?;
+        }
+        child.shown_wait_with_output()
     }
 }
 

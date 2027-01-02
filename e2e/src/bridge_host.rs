@@ -1,5 +1,5 @@
 use crate::failure_details::show;
-use std::time::Duration;
+use crate::waiting::LONGEST_WAIT;
 
 use acpc_protocol::remote_work::BRIDGE_MESSAGE_BYTES;
 use anyhow::{Context, bail};
@@ -13,8 +13,6 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use uuid::Uuid;
-
-const DEADLINE: Duration = Duration::from_secs(10);
 
 pub struct FakeBridgeHost {
     listener: TcpListener,
@@ -36,7 +34,7 @@ impl FakeBridgeHost {
     }
 
     pub async fn accept_silently(&self) -> anyhow::Result<TcpStream> {
-        let (stream, _) = timeout(DEADLINE, self.listener.accept())
+        let (stream, _) = timeout(LONGEST_WAIT, self.listener.accept())
             .await
             .context("no bridge connected")??;
         Ok(stream)
@@ -65,7 +63,7 @@ impl FakeBridgeHost {
             Some(WebSocketConfig::default().max_message_size(Some(BRIDGE_MESSAGE_BYTES))),
         )
         .await?;
-        let registration = next_message(&mut socket, Instant::now() + DEADLINE).await?;
+        let registration = next_message(&mut socket, Instant::now() + LONGEST_WAIT).await?;
         anyhow::ensure!(registration["type"] == "register", "{registration}");
         Ok(BridgedWork {
             socket,
@@ -102,7 +100,7 @@ impl BridgedWork {
     }
 
     pub async fn wait_unregistered(mut self) -> anyhow::Result<()> {
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + LONGEST_WAIT;
         loop {
             match timeout_at(deadline, self.socket.next())
                 .await
@@ -150,7 +148,7 @@ impl BridgedWork {
         if let Some(index) = self.received.iter().position(&matches) {
             return Ok(self.received.remove(index));
         }
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + LONGEST_WAIT;
         loop {
             let message = next_message(&mut self.socket, deadline)
                 .await
@@ -163,12 +161,12 @@ impl BridgedWork {
     }
 
     pub async fn next_frame(&mut self) -> anyhow::Result<Message> {
-        let frame = timeout(DEADLINE, self.socket.next()).await?;
+        let frame = timeout(LONGEST_WAIT, self.socket.next()).await?;
         Ok(frame.context("the bridge closed")??)
     }
 
     pub async fn wait_closed(mut self) -> anyhow::Result<()> {
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + LONGEST_WAIT;
         while next_message(&mut self.socket, deadline).await.is_ok() {}
         anyhow::ensure!(Instant::now() < deadline, "the bridge stayed connected");
         Ok(())
