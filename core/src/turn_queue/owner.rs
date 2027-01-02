@@ -22,6 +22,7 @@ pub(super) enum Question {
     IsIdle(Reply<bool>),
     MessageWaitsFirst(Reply<bool>),
     CanPromote(Uuid, Uuid, Reply<bool>),
+    WaitingSinceStart(Uuid, Reply<Vec<QueuedTurn>>),
     CancelActive(
         Uuid,
         CancellationOrigin,
@@ -52,6 +53,7 @@ pub(super) struct Owner {
     questions: mpsc::UnboundedReceiver<Question>,
     waiting: VecDeque<QueuedTurn>,
     active: Option<QueuedTurn>,
+    waiting_before_start: HashSet<Uuid>,
     finishing: bool,
     handed_over: HashSet<Uuid>,
 }
@@ -70,6 +72,7 @@ impl Owner {
             questions,
             waiting: VecDeque::new(),
             active: None,
+            waiting_before_start: HashSet::new(),
             finishing: false,
             handed_over: HashSet::new(),
         }
@@ -105,6 +108,12 @@ impl Owner {
                         .take_while(|turn| turn.may_join_running_turn())
                         .any(|turn| turn.id == id);
                 let _ = reply.send(can_promote);
+            }
+            Question::WaitingSinceStart(active_id, reply) => {
+                let since_start = self.waiting.iter().filter(|turn| {
+                    self.is_active(active_id) && !self.waiting_before_start.contains(&turn.id)
+                });
+                let _ = reply.send(since_start.cloned().collect());
             }
             Question::CancelActive(id, origin, reply) => {
                 let _ = reply.send(self.cancel_active(id, origin).await);
@@ -269,6 +278,7 @@ impl Owner {
         let stored = self.stored(vec![submitted], reply).await?;
         Some(stored.map(|stored| {
             self.waiting.pop_front();
+            self.waiting_before_start = self.waiting.iter().map(|turn| turn.id).collect();
             self.active = Some(next.clone());
             self.handed_over.clear();
             self.publish(stored);

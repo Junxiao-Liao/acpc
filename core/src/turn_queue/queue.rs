@@ -107,6 +107,14 @@ impl TurnQueue {
         .unwrap_or(false)
     }
 
+    pub(crate) async fn waiting_since_start(&self, active_id: Uuid) -> Vec<QueuedTurn> {
+        ask(&self.questions, |reply| {
+            Question::WaitingSinceStart(active_id, reply)
+        })
+        .await
+        .unwrap_or_default()
+    }
+
     pub(crate) async fn promote_waiting(&self, active_id: Uuid, id: Uuid) -> anyhow::Result<bool> {
         self.change(|reply| Change::Promote(active_id, WaitingTurn::WithId(id), reply))
             .await

@@ -201,6 +201,11 @@ pub(super) async fn take_from_queue(
     over: &CancellationToken,
 ) {
     let events = queue.subscribe();
+    for turn in queue.waiting_since_start(run).await {
+        if turn.research.is_none() {
+            add_to_run(queue, run, turn.id, &turn.text, added_text).await;
+        }
+    }
     take_from_events(queue, events, run, added_text, None, over).await;
 }
 
@@ -231,18 +236,20 @@ pub(crate) async fn take_from_events(
         {
             continue;
         }
-        if !queue.can_promote_waiting(run, id).await {
-            continue;
-        }
-        if added_text.add(text.as_str())
-            && let Err(error) = queue.promote_waiting(run, id).await
-        {
-            crate::diagnostics::log_error(
-                "research",
-                "added_text_not_recorded",
-                format!("{error:#}"),
-                &crate::diagnostics::LogFields::new(),
-            );
-        }
+        add_to_run(queue, run, id, &text, added_text).await;
+    }
+}
+
+async fn add_to_run(queue: &TurnQueue, run: Uuid, id: Uuid, text: &str, added_text: &AddedText) {
+    if queue.can_promote_waiting(run, id).await
+        && added_text.add(text)
+        && let Err(error) = queue.promote_waiting(run, id).await
+    {
+        crate::diagnostics::log_error(
+            "research",
+            "added_text_not_recorded",
+            format!("{error:#}"),
+            &crate::diagnostics::LogFields::new(),
+        );
     }
 }

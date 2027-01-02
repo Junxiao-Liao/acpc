@@ -71,6 +71,40 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn text_sent_before_a_research_has_its_harness_is_added_to_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    checker(&mut agent, "1 yes");
+    research_lead(&mut agent, writing_lead(&world));
+    agent.prompts_by_task.insert(
+        "hello".into(),
+        vec![script(vec![text("Hello."), Step::Exit { code: 9 }])],
+    );
+    let pty = start_tui(&world, &agent).await?;
+    send(&pty, "hello").await?;
+    wait_screen(&pty, "Hello.", 20).await?;
+    wait_screen_clear(&pty, &["working"], 20).await?;
+    let harness_may_open = world.path("harness-may-open");
+    world.seed_fake_harness("lead", &agent.opens_once_file_exists(&harness_may_open));
+
+    send(&pty, COMMAND).await?;
+    wait_screen(&pty, "Deep research · ", 20).await?;
+    send(&pty, ADDED).await?;
+    wait_screen(&pty, &format!("◌ {ADDED}"), 20).await?;
+    std::fs::write(harness_may_open, "")?;
+    wait_screen(&pty, &format!("› {ADDED}"), 20).await?;
+    std::fs::write(world.path("lead-may-go-on"), "")?;
+    wait_screen(&pty, "✓ Height of the tower", 20).await?;
+    let told = records(&world, "lead")
+        .iter()
+        .any(|row| row["kind"] == "saved" && row["text"].to_string().contains(ADDED));
+    assert!(told);
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_command_without_a_question_is_kept_for_completion() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
