@@ -105,7 +105,7 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
   await pageB.goto('/#/projects')
   await expect(pageA.getByRole('link', { name: /Fixture project/ })).toBeVisible()
   await expect(pageB.getByRole('link', { name: /Fixture project/ })).toBeVisible()
-  await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(2)
+  await expect.poll(() => streamRequests).toBeGreaterThanOrEqual(2)
 
   await pageA.getByRole('button', { name: 'New project', exact: true }).click()
   await pageA.getByLabel('Name').fill('Cross-tab project')
@@ -126,7 +126,7 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
     expect(body).toBe('retry: 1000\nevent: catalog_changed\ndata: {}\n\n')
   }
 
-  await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(4)
+  await expect.poll(() => streamRequests).toBeGreaterThanOrEqual(4)
   projects.push({
     id: 'aa14c3f2-0000-4000-8000-9c9f5c6c0002',
     title: 'External project',

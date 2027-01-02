@@ -72,7 +72,7 @@ test('one click changes the model of a saved chat and a refused one says why', a
   await expect(menu).toHaveCount(0)
   await expect(refused).toHaveCount(0)
   const chosen = { harness: 'alpha', model: 'alpha-deep' }
-  expect(offer.switches).toEqual([chosen, chosen])
+  await expect.poll(() => offer.switches).toEqual([chosen, chosen])
 })
 
 test('the model changes while a reply is written and its efforts follow', async ({ page }) => {
@@ -88,6 +88,7 @@ test('the model changes while a reply is written and its efforts follow', async 
   await menu.getByRole('option', { name: 'Alpha Fast' }).click()
   const changed = page.getByRole('button', { name: 'Model: Alpha Fast' })
   await expect(changed).toBeVisible()
+  await expect(menu).toHaveCount(0)
 
   await changed.click()
   await expect(menu.getByRole('option')).toHaveCount(3)

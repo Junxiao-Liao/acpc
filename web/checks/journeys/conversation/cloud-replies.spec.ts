@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-
+import { sendByEnter } from '../../support/actions'
 import { savedTurn, watchCloudChat } from '../../support/cloudChat'
 
 const ID = '88888888-8888-4888-8888-888888888888'
@@ -17,10 +17,11 @@ test('a reply grows piece by piece, can be stopped and stays in the chat', async
   const message = page.getByLabel('Message')
   await expect(page.getByText('The printed one.')).toBeVisible()
   await message.fill('Compare both lists.')
-  await message.press('Enter')
+  await sendByEnter(message)
   await expect(page.getByText('Compare both lists.')).toHaveCount(1)
   await expect(message).toHaveValue('')
   await expect(page.getByText('Starting', { exact: true })).toBeVisible()
+  await chat.messagesArrived(1)
 
   const reply = { status: 'generating', request_id: chat.sent[0].request_id, turn_id: 'turn-1' }
   await chat.show({ ...reply, head: 3, start: 0, text: 'Two stations', prompt: chat.sent[0].text })
@@ -36,7 +37,7 @@ test('a reply grows piece by piece, can be stopped and stays in the chat', async
   await expect(message).toHaveValue('And the third list?')
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(page.getByText('Stopping')).toBeVisible()
-  expect(chat.cancelled).toEqual(['turn-1'])
+  await expect.poll(() => chat.cancelled).toEqual(['turn-1'])
   chat.events = [
     ...FIRST,
     ...savedTurn(
@@ -50,7 +51,7 @@ test('a reply grows piece by piece, can be stopped and stays in the chat', async
   await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
   await expect(page.getByText(whole.text)).toHaveCount(1)
   await expect(page.getByText('Compare both lists.')).toHaveCount(1)
-  await message.press('Enter')
+  await sendByEnter(message)
   await expect
     .poll(() => chat.sent.map(({ text }) => text))
     .toEqual(['Compare both lists.', 'And the third list?'])
@@ -75,6 +76,7 @@ test('a message that failed is shown with its reason and sent again, never an ol
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByText('the server restarted')).toHaveCount(0)
   await expect(page.getByText('What about the stops?')).toHaveCount(1)
+  await chat.messagesArrived(1)
   expect(chat.sent.map(({ text }) => text)).toEqual(['What about the stops?'])
 
   chat.events = [
@@ -90,7 +92,7 @@ test('a message that failed is shown with its reason and sent again, never an ol
   await expect(page.getByText('the harness ended with an error')).toHaveCount(1)
   await expect(page.getByText('Half of them')).toHaveCount(1)
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect.poll(() => chat.sent.length).toBe(2)
+  await chat.messagesArrived(2)
   expect(chat.sent[1].text).toBe('What about the stops?')
   expect(chat.sent[1].request_id).not.toBe(chat.sent[0].request_id)
 })
@@ -112,14 +114,14 @@ test('a message follows its reply however long the network was away', async ({ p
   const answerAttempt = chat.answerAttempt
   chat.answerAttempt = (route) => {
     lost += 1
-    return lost < 3 ? route.abort() : answerAttempt(route)
+    return route.abort()
   }
   await page.goto(ADDRESS)
   await expect(page.getByText('The printed one.')).toBeVisible()
   const message = page.getByLabel('Message')
   await message.fill('Is anybody there?')
-  await message.press('Enter')
-  await expect.poll(() => lost, { timeout: 10_000 }).toBe(2)
+  await sendByEnter(message)
+  await expect.poll(() => lost).toBeGreaterThanOrEqual(2)
   await expect(page.getByText(/Could not/)).toHaveCount(0)
   chat.events = [
     ...FIRST,
@@ -131,7 +133,9 @@ test('a message follows its reply however long the network was away', async ({ p
     turn_id: 'turn-1',
     head: 6,
   }
-  await expect(page.getByText('Yes.')).toBeVisible({ timeout: 10_000 })
+  chat.answerAttempt = answerAttempt
+  await expect(page.getByText('Yes.')).toBeVisible()
+  await expect(page.getByText(/Could not/)).toHaveCount(0)
   await expect(page.getByText('Is anybody there?')).toHaveCount(1)
   await expect(message).toHaveValue('')
   expect(chat.sent).toHaveLength(1)
@@ -144,7 +148,7 @@ test('a refused message stays in the field and the page says why', async ({ page
   await page.goto(ADDRESS)
   await expect(page.getByText('The printed one.')).toBeVisible()
   await page.getByLabel('Message').fill('One more thing')
-  await page.getByLabel('Message').press('Enter')
+  await sendByEnter(page.getByLabel('Message'))
   await expect(page.getByText('Could not send: a reply is running already')).toBeVisible()
   await expect(page.getByLabel('Message')).toHaveValue('One more thing')
 })
@@ -154,9 +158,10 @@ test('a new chat opens its own page as soon as the message has arrived', async (
   chat.listed = false
   await page.goto('/')
   await page.getByLabel('Message').fill('Write the launch note.')
-  await page.getByLabel('Message').press('Enter')
+  await sendByEnter(page.getByLabel('Message'))
   await expect(page).toHaveURL(new RegExp(`#/chat/${ID}$`))
   await expect(page.getByText('Write the launch note.')).toHaveCount(1)
+  await chat.messagesArrived(1)
   const reply = { status: 'generating', request_id: chat.sent[0].request_id, turn_id: 'turn-1' }
   await chat.show({ ...reply, head: 0, start: 0, text: 'Dear readers' })
   await expect(page.getByText('Dear readers')).toBeVisible()

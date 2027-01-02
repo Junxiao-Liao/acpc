@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
@@ -21,6 +21,7 @@ import {
   reportAddress,
   WEB_DECISION,
 } from '../../gallery/samples/research'
+import { sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 
 const TOPIC = 'How do cities measure cycling?'
@@ -30,6 +31,21 @@ const message = (page: Page) => page.getByLabel('Message', { exact: true })
 const openReport = (page: Page) =>
   page.getByRole('button', { name: `Open report: ${REPORT_TITLE}` })
 const report = (page: Page) => page.getByRole('dialog', { name: REPORT_TITLE })
+
+const isScrolledTo = (heading: Locator) =>
+  heading.evaluate(async (element) => {
+    const area = element.closest('.report-text')
+    if (area === null) throw new Error('the heading is not in the report')
+    const room =
+      Number.parseFloat(getComputedStyle(element).scrollMarginTop) +
+      (Number.parseFloat(getComputedStyle(area).scrollPaddingTop) || 0)
+    const wanted = () =>
+      area.scrollTop + element.getBoundingClientRect().top - area.getBoundingClientRect().top - room
+    const end = area.scrollHeight - area.clientHeight
+    if (Math.abs(Math.min(end, wanted()) - area.scrollTop) > 2) return false
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
+    return true
+  })
 
 async function showSession(page: Page, id: string) {
   await page.evaluate((hash) => {
@@ -59,7 +75,7 @@ test('research starts from the menu with the chosen depth and is over with the m
   await page.getByRole('button', { name: 'Depth: Standard' }).click()
   await page.getByRole('menuitemradio', { name: /^Deep/ }).click()
   await message(page).fill(TOPIC)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect
     .poll(() => host.callsOf('prompt'))
     .toEqual([[SESSION_IDS.repair, TOPIC, { depth: 'deep' }]])
@@ -82,7 +98,7 @@ test('the typed command starts research and the pill takes it back', async ({ pa
   await expect(page.getByRole('button', { name: /^Depth/ })).toHaveCount(0)
   await expect(message(page)).toBeFocused()
   await message(page).fill('Only a question')
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect
     .poll(async () => (await host.callsOf('prompt')).at(0)?.slice(0, 2))
     .toEqual([SESSION_IDS.repair, 'Only a question'])
@@ -107,10 +123,12 @@ test('text added to a run stands above its card, which can still be continued', 
   page,
 }) => {
   const host = await openResearch(page, 'stoppedAfterText')
-  const added = await page.getByText(ADDED_TEXT).boundingBox()
   const card = page.getByRole('region', { name: `Deep research: ${RESEARCH_QUESTION}` })
   await expect(card).toHaveCount(1)
-  expect(added?.y).toBeLessThan((await card.boundingBox())?.y ?? 0)
+  await expect(async () => {
+    const added = await page.getByText(ADDED_TEXT).boundingBox()
+    expect(added?.y).toBeLessThan((await card.boundingBox())?.y ?? 0)
+  }).toPass()
   await card.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect
     .poll(async () => (await host.callsOf('prompt')).at(0)?.[2])
@@ -213,7 +231,8 @@ test('the contents mark the chosen section until the reader scrolls on', async (
   for (const section of ['Running a school street', 'Parents and shops', 'Traffic']) {
     await contents.getByRole('button', { name: section }).click()
     await expect(marked).toHaveText(section)
-    await page.waitForTimeout(700)
+    const heading = report(page).getByRole('heading', { name: section, exact: true })
+    await expect.poll(() => isScrolledTo(heading)).toBe(true)
     await expect(marked).toHaveText(section)
   }
   await report(page).getByRole('heading', { level: 1 }).hover()
@@ -261,7 +280,7 @@ test('a shared session is asked for research only when its computer can do it', 
   await expect(page.getByRole('button', { name: /Remove Deep research/ })).toBeVisible()
   await expect(message(page)).toHaveValue('')
   await message(page).fill(TOPIC)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect.poll(() => bodies).toEqual([{ text: TOPIC, research: { depth: 'standard' } }])
 
   await showSession(page, WORK_IDS.workers)

@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSIONS } from '../../gallery/samples/desktop'
+import { sendByEnter } from '../../support/actions'
 import { mockApi, sessionEvent } from '../../support/api'
 
 const TEXT = 'Write the launch note'
@@ -42,11 +43,13 @@ async function startSlowly(page: Page, promptReply: unknown) {
     { id: NEW_ID, sessions: SESSIONS, reply: promptReply },
   )
   await message(page).fill(TEXT)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
 }
 
-const finishStart = (page: Page) =>
-  page.evaluate(() => (window as unknown as LocalWindow).finishStart())
+async function finishStart(page: Page) {
+  await page.waitForFunction(() => (window as unknown as LocalWindow).finishStart !== undefined)
+  await page.evaluate(() => (window as unknown as LocalWindow).finishStart())
+}
 
 const sentPrompts = (page: Page) =>
   page.evaluate(() => (window as unknown as LocalWindow).prompts.map(([id, text]) => [id, text]))
@@ -59,7 +62,7 @@ test('the first message is sent although another session was opened meanwhile', 
   await expect(heading(page, 'Weekly report')).toBeVisible()
   await finishStart(page)
   await expect(sidebar(page).getByRole('link', { name: TEXT })).toBeVisible()
-  expect(await sentPrompts(page)).toEqual([[NEW_ID, TEXT]])
+  await expect.poll(() => sentPrompts(page)).toEqual([[NEW_ID, TEXT]])
   await expect(heading(page, 'Weekly report')).toBeVisible()
   await page.getByRole('link', { name: 'New session' }).click()
   await expect(message(page)).toHaveValue('')
@@ -85,7 +88,7 @@ test('coming back to a start shows it still running and then its session', async
   await expect(message(page)).toHaveValue('')
   await finishStart(page)
   await expect(heading(page, TEXT)).toBeVisible()
-  expect(await sentPrompts(page)).toEqual([[NEW_ID, TEXT]])
+  await expect.poll(() => sentPrompts(page)).toEqual([[NEW_ID, TEXT]])
 })
 
 async function startChatSlowly(page: Page, promptReply: { status: number; json: unknown }) {
@@ -112,7 +115,7 @@ async function startChatSlowly(page: Page, promptReply: { status: number; json: 
   })
   await page.goto('/')
   await message(page).fill(TEXT)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await page.getByRole('link', { name: 'Projects' }).click()
   await expect(heading(page, 'Projects')).toBeVisible()
   finishCreation()
@@ -130,7 +133,7 @@ test('the first message of a chat is sent although another page was opened meanw
     ],
   })
   await expect(sidebar(page).getByRole('link', { name: TEXT })).toBeVisible()
-  expect(prompts).toEqual([TEXT])
+  await expect.poll(() => prompts).toEqual([TEXT])
   await expect(heading(page, 'Projects')).toBeVisible()
 })
 

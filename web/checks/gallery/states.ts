@@ -264,7 +264,12 @@ const openSheet =
       return
     }
     const button = page.getByRole('button', { name, exact: true })
-    if ((await button.count()) > 0) await button.click()
+    const role = name === 'Contents' ? 'navigation' : 'complementary'
+    await button
+      .or(page.getByRole(role, { name, exact: true }))
+      .first()
+      .waitFor()
+    if (await button.isVisible()) await button.click()
   }
 
 const RESEARCH: GalleryState[] = [

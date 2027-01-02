@@ -5,10 +5,9 @@ import { QUESTION_ID } from '../../gallery/samples/catalog'
 import { severalApprovals } from '../../gallery/samples/decisions'
 import { RESEARCH_SESSION, SESSION_IDS } from '../../gallery/samples/desktop'
 import { eventLog, permissionResolved } from '../../gallery/samples/eventLog'
+import { untilKeysAnswer } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
-
-const REVIEW_GUARD_MS = 400
 
 const waiting = (page: Page) => page.getByRole('region', { name: 'Waiting for your answer' })
 
@@ -47,7 +46,7 @@ test('the keyboard is in the message box once every request is answered', async 
   )
   const known = severalApprovals(id).length
   for (const [index, answer] of answers.entries()) {
-    await page.waitForTimeout(REVIEW_GUARD_MS)
+    await untilKeysAnswer(card)
     await card.getByRole('button', { name: 'Allow once' }).press('Enter')
     await host.send([{ ...answer, seq: answer.seq + known }])
     if (index === 0) await expect(card.getByText('1 of 2')).toBeVisible()
@@ -97,7 +96,7 @@ for (const [way, answer] of Object.entries(choose))
     await openDesktopPage(page, {}, `#/session/${SESSION_IDS.question}`)
     const card = waiting(page)
     await expect(card.getByText('1 of 3')).toBeVisible()
-    await page.waitForTimeout(REVIEW_GUARD_MS)
+    await untilKeysAnswer(card)
     await answer(card)
     await expect(card.getByRole('radio', { name: 'As a page' })).toBeChecked()
     await page.keyboard.press('Enter')
@@ -120,7 +119,7 @@ async function openQuestion(page: Page, answered: string, form?: unknown) {
 async function answersOf(page: Page) {
   const host = await openQuestion(page, 'resolved')
   await expect(waiting(page).getByText('1 of 3')).toBeVisible()
-  await page.waitForTimeout(REVIEW_GUARD_MS)
+  await untilKeysAnswer(waiting(page))
   return () => host.callsOf('resolveForm').then((calls) => calls.at(0)?.at(-1))
 }
 
@@ -141,7 +140,7 @@ test('an own answer replaces the offered one and keeps its note', async ({ page 
   const oneLine = (await note.boundingBox())?.height ?? 0
   await page.keyboard.type('Only when rows are missing')
   await page.keyboard.press('Shift+Enter')
-  expect((await note.boundingBox())?.height).toBeGreaterThan(oneLine)
+  await expect.poll(async () => (await note.boundingBox())?.height).toBeGreaterThan(oneLine)
   await page.keyboard.press('Backspace')
   await page.keyboard.press('Enter')
   await expect(card.getByText('2 of 3')).toBeVisible()
@@ -170,6 +169,7 @@ test('an offered answer chosen after typing is the one that is sent', async ({ p
   await ownText(card).click()
   await page.keyboard.type('Public holidays')
   await page.keyboard.press('Enter')
+  await expect(card.getByRole('textbox', { name: 'Anything else?' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect.poll(sent).toMatchObject({
     action: 'accept',
@@ -200,7 +200,7 @@ test('an answer the host refuses stays in the question and can be corrected', as
   const card = waiting(page)
   const copies = card.getByLabel('Copies, 1 to 5')
   await copies.fill('9')
-  await page.waitForTimeout(REVIEW_GUARD_MS)
+  await untilKeysAnswer(card)
   await page.keyboard.press('Enter')
   await expect(card.getByText('Check your answers and try again.')).toBeVisible()
   await expect(copies).toHaveValue('9')

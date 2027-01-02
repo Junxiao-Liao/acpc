@@ -57,16 +57,16 @@ test('notifications stay on after a reload and after a new key of the server', a
 
   await page.reload()
   await expect(notifications).toBeChecked()
-  expect(known).toEqual([`POST ${FIRST_KEY}`, `POST ${FIRST_KEY}`])
+  await expect.poll(() => known).toEqual([`POST ${FIRST_KEY}`, `POST ${FIRST_KEY}`])
 
   key = NEXT_KEY
   await page.reload()
   await expect(notifications).toBeChecked()
-  expect(known.at(-1)).toBe(`POST ${NEXT_KEY}`)
+  await expect.poll(() => known.at(-1)).toBe(`POST ${NEXT_KEY}`)
 
   await notifications.click()
   await expect(notifications).not.toBeChecked()
-  expect(known.at(-1)).toBe(`DELETE ${NEXT_KEY}`)
+  await expect.poll(() => known.at(-1)).toBe(`DELETE ${NEXT_KEY}`)
   await page.reload()
   await expect(page.getByText('Notifications', { exact: true }).first()).toBeVisible()
   await expect(notifications).not.toBeChecked()

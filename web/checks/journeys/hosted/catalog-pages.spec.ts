@@ -43,10 +43,10 @@ test('projects and chats load one more page only when asked', async ({ page }) =
   })
 
   await page.goto('/#/projects')
-  const readPages = projectPages.length
   await page.getByRole('button', { name: 'Older projects' }).click()
-  await expect.poll(() => projectPages.length).toBeGreaterThan(readPages)
-  expect(projectPages.filter((before) => before !== null)).toEqual([expect.stringMatching(/^51:/)])
+  await expect
+    .poll(() => projectPages.filter((before) => before !== null))
+    .toEqual([expect.stringMatching(/^51:/)])
 
   expect(projectChatReads).toBe(0)
   await page.getByRole('link', { name: /Paged project/ }).click()

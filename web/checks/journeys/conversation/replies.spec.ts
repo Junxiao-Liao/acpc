@@ -6,7 +6,7 @@ import { RESEARCH_SESSION, SESSION_IDS } from '../../gallery/samples/desktop'
 import { asked, eventLog, finished } from '../../gallery/samples/eventLog'
 import { REPORT_TITLE } from '../../gallery/samples/report'
 import { reportAddress } from '../../gallery/samples/research'
-import { replyTo } from '../../support/actions'
+import { replyTo, sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 
 const PHONE = { width: 390, height: 844 }
@@ -55,7 +55,7 @@ test('the message holds each passage as a quote with its answer below', async ({
   await replyTo(page, transcript(page), 'both sides see the same text')
   await excerpts(page).getByLabel('Your reply to it').fill('Which files exactly?')
   await message(page).fill('Good.')
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect
     .poll(async () => (await host.callsOf('prompt')).map((call) => call.slice(0, 2)))
     .toEqual([

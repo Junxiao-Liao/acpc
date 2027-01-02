@@ -8,6 +8,7 @@ import { SESSION_IDS, SWARM_SESSION } from '../../gallery/samples/desktop'
 import { eventLog, queued } from '../../gallery/samples/eventLog'
 import { SWARM_POSTS, swarmConversation } from '../../gallery/samples/swarm'
 import { openBoard } from '../../gallery/swarmStates'
+import { sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 import { openWorkerRows } from '../../support/workers'
 
@@ -56,7 +57,7 @@ test('a swarm starts from the menu or the typed command, one task at a time', as
   await expect(pill(page)).toBeVisible()
   await expect(page.getByRole('button', { name: /^Depth/ })).toHaveCount(0)
   await message(page).fill(TASK)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect
     .poll(async () => (await host.callsOf('prompt')).at(0)?.slice(0, 2))
     .toEqual([SESSION_IDS.repair, `/swarm ${TASK}`])
@@ -68,7 +69,7 @@ test('a refused swarm keeps the task and the choice', async ({ page }) => {
   const host = await watchLocalHost(page)
   await host.replyWith('prompt', null, 409)
   await message(page).pressSequentially(`/swarm ${TASK}`)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect.poll(async () => (await host.callsOf('prompt')).length).toBe(1)
   await expect(message(page)).toHaveValue(TASK)
   await expect(pill(page)).toBeVisible()
@@ -138,7 +139,7 @@ test('the user posts to everyone or to one worker and keeps a refused text', asy
   const send = board(page).getByRole('button', { name: 'Send' })
   await expect(send).toBeDisabled()
   await field(page).fill('Leave the table')
-  await field(page).press('Enter')
+  await sendByEnter(field(page))
   await expect(field(page)).toHaveValue('')
   await host.replyWith('postToBoard', { number: 10, finished: ['worker-old-imports'] }, 201)
   await board(page).getByRole('button', { name: 'To everyone' }).click()
@@ -156,9 +157,9 @@ test('the user posts to everyone or to one worker and keeps a refused text', asy
     ])
   await host.replyWith('postToBoard', null, 409)
   await field(page).fill('Refused text')
-  await field(page).press('Enter')
+  await sendByEnter(field(page))
+  await expect(board(page).getByRole('status')).toContainText('did not accept')
   await expect(field(page)).toHaveValue('Refused text')
-  await expect(board(page).getByRole('status')).not.toBeEmpty()
   await field(page).fill('x'.repeat(2049))
   await expect(send).toBeDisabled()
   await expect(board(page).getByRole('status')).toHaveText('2.1 KB of 2 KB')
@@ -186,7 +187,7 @@ test('a page of another computer posts through the server', async ({ page }) => 
   })
   await openBoard(page)
   await field(page).fill('Hello')
-  await field(page).press('Enter')
+  await sendByEnter(field(page))
   await expect(board(page).getByRole('status')).toHaveText(
     'The post could not be sent: the session is closed',
   )

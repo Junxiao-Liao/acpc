@@ -133,7 +133,7 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
   await page.getByRole('textbox', { name: 'Message' }).fill('Add the next note.')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByText('<b>Saved as text.</b>', { exact: true })).toHaveCount(1)
-  expect(requests).toContain(`GET /api/cloud/chats/${chat.id}/stream`)
+  await expect.poll(() => requests).toContain(`GET /api/cloud/chats/${chat.id}/stream`)
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()

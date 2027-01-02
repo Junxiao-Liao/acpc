@@ -4,7 +4,7 @@ import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { CHAT_IDS, WORK_IDS } from '../../gallery/samples/catalog'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
-import { chooseFromAccountMenu, chooseFromTitleMenu } from '../../support/actions'
+import { chooseFromAccountMenu, chooseFromTitleMenu, sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 
 const DRAFT = 'Keep this until I am back'
@@ -25,7 +25,7 @@ async function sendAfterTheSignInEnded(page: Page) {
   await openHostedPage(page, {}, `/#/session/${WORK_IDS.running}`)
   await page.route('**/prompts', (route) => route.fulfill({ status: 401 }))
   await message(page).fill(DRAFT)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible()
 }
 
@@ -84,6 +84,7 @@ test('the message of a deleted chat is deleted too', async ({ page }) => {
 test('a message to a temporary chat is never stored', async ({ page }) => {
   await openHostedPage(page)
   await page.getByRole('button', { name: 'Temporary' }).click()
+  await expect(page).toHaveURL(/#\/temporary\//)
   await message(page).fill(DRAFT)
   expect(await storedDrafts(page)).toEqual([])
 })
@@ -105,7 +106,7 @@ test('messages that waited when acpc ended come back into the message field', as
   await host.replyWith('resume', { id, unsent_messages: ['First.', 'Second.'] }, 201)
   await host.replyWith('prompt', { turn_id: id }, 202)
   await message(page).fill(DRAFT)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect(message(page)).toHaveValue('First.\n\nSecond.')
   expect(await host.callsOf('prompt')).toEqual([[id, DRAFT, undefined]])
 })

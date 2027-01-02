@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { agentUpdate, asked, eventLog, finished } from '../../gallery/samples/eventLog'
-import { replyTo, selectText } from '../../support/actions'
+import { replyTo, selectText, sendByEnter } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 
 const TURNS = 60
@@ -84,11 +84,13 @@ const topOf = async (page: Page, turn: number) =>
   Math.round((await transcript(page).getByText(passage(turn)).boundingBox())?.y ?? Number.NaN)
 
 async function scrollUpTo(page: Page, turn: number) {
+  const wanted = transcript(page).getByText(passage(turn))
+  const isBelow = async () => (await wanted.count()) > 0 && (await topOf(page, turn)) > 0
   await transcript(page).hover()
   await expect(async () => {
-    await page.mouse.wheel(0, -700)
-    await expect(transcript(page).getByText(passage(turn))).toBeInViewport({ timeout: 250 })
-  }).toPass({ intervals: [30], timeout: 30_000 })
+    await page.mouse.wheel(0, (await isBelow()) ? 300 : -700)
+    await expect(wanted).toBeInViewport({ timeout: 250 })
+  }).toPass({ intervals: [30] })
 }
 
 test('scrolling up reads earlier messages without a click', async ({ page }) => {
@@ -112,7 +114,7 @@ test('passages of older and newer messages are answered in one message', async (
   await replyTo(page, transcript(page), passage(3))
   await expect(excerpts(page).getByRole('listitem')).toHaveCount(3)
   await page.keyboard.type('That was the start.')
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect
     .poll(async () => (await host.callsOf('prompt')).map((call) => call[1]))
     .toEqual([
@@ -174,6 +176,7 @@ test('earlier messages that cannot be read are asked for once, then on a click',
   })
   await earlier(page).click()
   await expect(transcript(page).getByText(passage(TURNS - TURNS_ON_A_PAGE - 1))).toBeAttached()
+  expect((await olderPagesAsked(page)).filter((before) => before === 145)).toHaveLength(2)
 })
 
 test('a held mouse selects on into earlier messages and ends inside the conversation', async ({
@@ -188,9 +191,7 @@ test('a held mouse selects on into earlier messages and ends inside the conversa
   await page.mouse.down()
   await page.mouse.move(from.x + 40, 60, { steps: 5 })
   await page.mouse.move(from.x + 20, 10, { steps: 5 })
-  await expect
-    .poll(async () => (await olderPagesAsked(page)).length, { timeout: 20_000 })
-    .toBeGreaterThan(0)
+  await expect.poll(async () => (await olderPagesAsked(page)).length).toBeGreaterThan(0)
   await expect(transcript(page).getByText(passage(TURNS - TURNS_ON_A_PAGE - 1))).toBeAttached()
   await page.mouse.up()
   await page.mouse.wheel(0, 300)

@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test'
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
 import { SESSION_IDS, SESSIONS } from '../../gallery/samples/desktop'
+import { untilKeysAnswer, watchFocusedFields } from '../../support/actions'
 
 const CHAT = 'Compare the two timetables'
 const titleOf = (id: string) => String(SESSIONS.find((session) => session.id === id)?.title)
@@ -48,10 +49,16 @@ test('a conversation that waits for an answer leaves the keyboard where it was',
 }) => {
   await openDesktopPage(page)
   const row = listed(page, titleOf(SESSION_IDS.several))
+  await expect(message(page)).toBeFocused()
+  const focusedFields = await watchFocusedFields(page)
   await row.click()
-  await expect(page.getByRole('region', { name: 'Waiting for your answer' })).toBeVisible()
-  await page.waitForTimeout(300)
+  const card = page.getByRole('region', { name: 'Waiting for your answer' })
+  await untilKeysAnswer(card)
+  await expect(row).toBeFocused()
+  await card.getByRole('button', { name: 'Next request' }).click()
+  await expect(card.getByText('2 of 3')).toBeVisible()
   await expect(message(page)).not.toBeFocused()
+  expect(await focusedFields()).toEqual([])
 })
 
 test('collapsing and opening the sidebar keeps the keyboard on its button', async ({ page }) => {
@@ -68,10 +75,14 @@ test.describe('on a phone', () => {
 
   test('a conversation opens without its keyboard', async ({ page }) => {
     await openHostedPage(page)
+    const focusedFields = await watchFocusedFields(page)
     await page.getByRole('button', { name: 'Open navigation' }).tap()
     await listed(page, CHAT).tap()
     await expect(title(page)).toContainText(CHAT)
-    await page.waitForTimeout(300)
+    await expect(message(page)).toBeEnabled()
+    await page.getByRole('button', { name: 'Add', exact: true }).tap()
+    await expect(page.getByRole('menuitem').first()).toBeVisible()
     await expect(message(page)).not.toBeFocused()
+    expect(await focusedFields()).toEqual([])
   })
 })

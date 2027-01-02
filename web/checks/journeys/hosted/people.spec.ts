@@ -34,6 +34,7 @@ test('the admin adds a person, sets a new password and removes them', async ({ p
   await page.getByRole('menuitem', { name: 'New password' }).click()
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
+  await expect.poll(() => passwords.length).toBe(2)
   expect(passwords[0]).toBe(suggested)
   expect(passwords[1]).not.toBe(suggested)
   await page.getByRole('button', { name: 'Options for ben' }).click()

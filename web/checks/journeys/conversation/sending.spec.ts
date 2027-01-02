@@ -5,7 +5,7 @@ import { openHostedPage } from '../../gallery/hostedPage'
 import { SECRET_ID, WORK_IDS } from '../../gallery/samples/catalog'
 import { runningConversation } from '../../gallery/samples/conversations'
 import { SESSION_IDS, SESSIONS } from '../../gallery/samples/desktop'
-import { replyTo } from '../../support/actions'
+import { replyTo, sendByEnter } from '../../support/actions'
 
 const SENT = 'Is that also true for old files?'
 const NEXT = 'And add a check.'
@@ -108,14 +108,14 @@ for (const { name, open } of VIEWS) {
   test(`what is typed after Enter in ${name} is the next message`, async ({ page }) => {
     const host = await open(page)
     await message(page).fill(SENT)
-    await message(page).press('Enter')
+    await sendByEnter(message(page))
     await expect(message(page)).toHaveValue('')
     await page.keyboard.type(NEXT)
     await expect.poll(host.sent).toEqual([SENT])
     await host.finish(true)
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
     await expect(message(page)).toHaveValue(NEXT)
-    await message(page).press('Enter')
+    await sendByEnter(message(page))
     await expect.poll(host.sent).toEqual([SENT, NEXT])
   })
 
@@ -125,7 +125,7 @@ for (const { name, open } of VIEWS) {
     const host = await open(page)
     await replyTo(page, page.getByRole('list', { name: 'Transcript' }), 'trims once')
     await page.keyboard.type(SENT)
-    await message(page).press('Enter')
+    await sendByEnter(message(page))
     await expect(message(page)).toHaveValue('')
     await expect(excerpts(page)).toHaveCount(0)
     await page.keyboard.type(NEXT)
@@ -140,7 +140,7 @@ for (const { name, open } of VIEWS) {
   }) => {
     const host = await open(page)
     await message(page).fill(SENT)
-    await message(page).press('Enter')
+    await sendByEnter(message(page))
     await expect.poll(host.sent).toEqual([SENT])
     await page.keyboard.type(NEXT)
     await expect(message(page)).toHaveValue(NEXT)
@@ -166,7 +166,7 @@ test('what is typed while a harness starts is the next message of its session', 
   )
   const host = await holdPrompts(page)
   await message(page).fill(SENT)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect(message(page)).toHaveValue('')
   await expect(page.getByRole('main').getByText(SENT)).toBeVisible()
   await page.keyboard.type(NEXT)

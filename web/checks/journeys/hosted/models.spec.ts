@@ -41,12 +41,14 @@ test('a person adds a provider of their own', async ({ page }) => {
   await page.getByRole('option', { name: 'Messages (Anthropic)' }).click()
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(sent).toEqual({
-    name: 'Lab',
-    address: 'https://models.example.test/v1',
-    format: 'messages',
-    key: null,
-  })
+  await expect
+    .poll(() => sent)
+    .toEqual({
+      name: 'Lab',
+      address: 'https://models.example.test/v1',
+      format: 'messages',
+      key: null,
+    })
 })
 
 test('the admin adds a web search and removes one', async ({ page }) => {
@@ -66,10 +68,12 @@ test('the admin adds a web search and removes one', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Remove' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect(requests).toEqual([
-    ['PUT', '/api/admin/harnesses/web-services/tavily', { key: 'a-made-up-key' }],
-    ['DELETE', '/api/admin/harnesses/web-services/deepseek', null],
-  ])
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      ['PUT', '/api/admin/harnesses/web-services/tavily', { key: 'a-made-up-key' }],
+      ['DELETE', '/api/admin/harnesses/web-services/deepseek', null],
+    ])
 })
 
 test('models are chosen one by one and by rule', async ({ page }) => {
@@ -91,7 +95,9 @@ test('models are chosen one by one and by rule', async ({ page }) => {
   await expect(dialog.getByText('15 models')).toBeVisible()
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
-  expect(saved).toEqual({ rules: ['openrouter/qwen/coder-large', 'openrouter/*:free'] })
+  await expect
+    .poll(() => saved)
+    .toEqual({ rules: ['openrouter/qwen/coder-large', 'openrouter/*:free'] })
 })
 
 test('a person signs in with a subscription by pasting its code', async ({ page }) => {
@@ -116,5 +122,5 @@ test('a person signs in with a subscription by pasting its code', async ({ page 
   await dialog.getByRole('textbox').fill(' code-from-the-page ')
   await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog).toHaveCount(0)
-  expect(sent).toEqual({ text: 'code-from-the-page' })
+  await expect.poll(() => sent).toEqual({ text: 'code-from-the-page' })
 })

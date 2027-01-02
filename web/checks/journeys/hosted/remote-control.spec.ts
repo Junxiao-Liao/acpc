@@ -40,14 +40,18 @@ async function openSharedSession(page: Page) {
   }, SESSION_IDS.repair)
   return {
     calls: () => page.evaluate(() => (window as unknown as SharingWindow).sharingCalls),
-    becomes: (state: string | null) =>
-      page.evaluate(
+    becomes: async (state: string | null) => {
+      await page.waitForFunction(
+        () => (window as unknown as SharingWindow).sharingChanged !== undefined,
+      )
+      await page.evaluate(
         ([next, address]) =>
           (window as unknown as SharingWindow).sharingChanged(
             next === null ? null : { state: next, address },
           ),
         [state, REMOTE_ADDRESS],
-      ),
+      )
+    },
   }
 }
 
@@ -63,7 +67,7 @@ test('a session is shared after a sign-in, shows its state and can be stopped', 
   await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD)
   await dialog.getByRole('button', { name: 'Sign in' }).click()
   await expect(dialog).toHaveCount(0)
-  expect(await host.calls()).toEqual([
+  await expect.poll(host.calls).toEqual([
     ['signInRemote', REMOTE_ADDRESS, NAME, PASSWORD],
     ['bridgeConnect', SESSION_IDS.repair, 'codex'],
   ])
@@ -77,9 +81,11 @@ test('a session is shared after a sign-in, shows its state and can be stopped', 
   await host.becomes('reconnecting')
   await expect(page.getByRole('button', { name: 'Reconnecting' })).toBeVisible()
   await page.getByRole('button', { name: 'Stop remote control' }).click()
+  await expect
+    .poll(async () => (await host.calls()).at(-1))
+    .toEqual(['bridgeDisconnect', SESSION_IDS.repair])
   await host.becomes(null)
   await expect(page.getByRole('button', { name: 'Remote control', exact: true })).toBeVisible()
-  expect((await host.calls()).at(-1)).toEqual(['bridgeDisconnect', SESSION_IDS.repair])
 
   await open.click()
   await expect.poll(async () => (await host.calls()).length).toBe(4)

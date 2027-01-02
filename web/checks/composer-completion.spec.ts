@@ -87,7 +87,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
     if (streamPaths.has(url.pathname))
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     if (url.pathname === '/api/works' && route.request().method() === 'GET')
       return route.fulfill({ json: [work] })
@@ -134,15 +134,17 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
 
   await typeComposer('@alpha')
   await expect(fileMenu.getByRole('option', { name: /alpha_rank/ })).toBeVisible()
-  const optionText = await fileMenu.getByRole('option').allTextContents()
-  const normal = optionText.findIndex((text) => text.includes('core/src/alpha_rank.rs'))
-  const target = optionText.findIndex((text) => text.includes('target/generated/alpha_target.rs'))
-  const ignored = optionText.findIndex((text) => text.includes('ignored/alpha_ignored.rs'))
-  expect(normal).toBeGreaterThanOrEqual(0)
-  expect(target).toBeGreaterThan(normal)
-  expect(ignored).toBeGreaterThan(normal)
+  await expect(async () => {
+    const optionText = await fileMenu.getByRole('option').allTextContents()
+    const place = (name: string) => optionText.findIndex((text) => text.includes(name))
+    const normal = place('core/src/alpha_rank.rs')
+    expect(normal).toBeGreaterThanOrEqual(0)
+    expect(place('target/generated/alpha_target.rs')).toBeGreaterThan(normal)
+    expect(place('ignored/alpha_ignored.rs')).toBeGreaterThan(normal)
+  }).toPass()
 
   await page.keyboard.press('ArrowDown')
+  await expect(fileMenu.getByRole('option', { selected: true })).toContainText('alpha_target.rs')
   await page.keyboard.press('Enter')
   await expect(composer).toHaveValue('@target/generated/alpha_target.rs ')
   await typeComposer('@alpha')

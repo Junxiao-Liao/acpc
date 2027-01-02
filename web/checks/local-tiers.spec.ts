@@ -234,7 +234,9 @@ test('a repeated candidate is marked and left out', async ({ page }) => {
     .click()
   await expect(page.getByText('Same as another, not used')).toBeVisible()
   await expect(saved(page)).toBeVisible()
-  expect(await saves(page)).toEqual([{ revision: 'first', setup: tierSetup([candidate('beta')]) }])
+  await expect
+    .poll(() => saves(page))
+    .toEqual([{ revision: 'first', setup: tierSetup([candidate('beta')]) }])
   await page.getByRole('button', { name: 'Remove Worker 2' }).click()
   await expect(page.getByText('Same as another, not used')).toHaveCount(0)
 })
@@ -279,6 +281,7 @@ test('edits made while a save is running are saved after it', async ({ page }) =
   await page.evaluate(() => (window as unknown as LocalWindow).finishSave?.())
   await expect(saved(page)).toBeVisible()
   await expect(model(page, 'Worker 1')).toContainText('beta large')
+  await expect.poll(() => saves(page)).toHaveLength(2)
   const [first, second] = await saves(page)
   expect(first.setup).toEqual({
     ...tierSetup([candidate('beta')]),
@@ -346,19 +349,21 @@ test('the fields of a candidate stand in columns and fit a phone', async ({ page
     return { ...box, middle: box.y + box.height / 2, right: box.x + box.width }
   }
   const field = (name: string) => page.getByRole('combobox', { name, exact: true })
-  const remove = await boxOf(page.getByRole('button', { name: 'Remove Worker 1' }))
-  for (const name of ['effort', 'intelligence', 'at once']) {
-    const box = await boxOf(field(`Worker 1 ${name}`))
-    expect(Math.abs(box.middle - remove.middle)).toBeLessThan(3)
-    expect(Math.abs(box.x - (await boxOf(field(`Worker 2 ${name}`))).x)).toBeLessThan(1)
-  }
+  await expect(async () => {
+    const remove = await boxOf(page.getByRole('button', { name: 'Remove Worker 1' }))
+    for (const name of ['effort', 'intelligence', 'at once']) {
+      const box = await boxOf(field(`Worker 1 ${name}`))
+      expect(Math.abs(box.middle - remove.middle)).toBeLessThan(3)
+      expect(Math.abs(box.x - (await boxOf(field(`Worker 2 ${name}`))).x)).toBeLessThan(1)
+    }
+  }).toPass()
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(async () => {
     const intelligence = await boxOf(field('Worker 1 intelligence'))
     expect(intelligence.y).toBeGreaterThan((await boxOf(model(page, 'Worker 1'))).y)
+    expect((await boxOf(field('Worker 1 at once'))).right).toBeLessThanOrEqual(390)
   }).toPass()
-  expect((await boxOf(field('Worker 1 at once'))).right).toBeLessThanOrEqual(390)
   await expectNoSidewaysScroll(page)
 })
 

@@ -57,12 +57,13 @@ test('the effort choices are never cut', async ({ page }) => {
     await page.getByRole('button', { name: /^Model/ }).click()
     const efforts = page.getByRole('radiogroup', { name: 'Effort' })
     await expect(efforts.getByRole('radio', { name: 'Extra high' })).toBeInViewport({ ratio: 1 })
-    const cut = await efforts.evaluate((group) =>
-      [...group.querySelectorAll('*')].some(
-        (element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 1,
-      ),
-    )
-    expect(cut).toBe(false)
+    const isCut = () =>
+      efforts.evaluate((group) =>
+        [...group.querySelectorAll('*')].some(
+          (element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 1,
+        ),
+      )
+    await expect.poll(isCut).toBe(false)
     await page.keyboard.press('Escape')
   }
 })

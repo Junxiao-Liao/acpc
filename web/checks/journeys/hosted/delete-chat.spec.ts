@@ -10,10 +10,11 @@ const TURN = { turn: 'turn-old', asked: 'Which list is older?', answered: 'The p
 test('a deleted chat leaves at once and comes back only when that fails', async ({ page }) => {
   const chat = await watchCloudChat(page, { id: ID, title: TITLE, events: savedTurn(ID, 1, TURN) })
   let refuse: () => void = () => {}
+  const refused = new Promise<void>((resolve) => {
+    refuse = resolve
+  })
   chat.answerDelete = async (route) => {
-    await new Promise<void>((resolve) => {
-      refuse = resolve
-    })
+    await refused
     await route.fulfill({ status: 503, body: 'unavailable' })
   }
   await page.goto(`/#/chat/${ID}`)

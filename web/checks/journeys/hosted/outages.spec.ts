@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { WORK_IDS } from '../../gallery/samples/catalog'
@@ -7,23 +7,59 @@ import { mockApi } from '../../support/api'
 
 const LISTS = ['/api/cloud/chats', '/api/cloud/projects', '/api/works']
 
+type WatchedWindow = { mostProblems: number }
+
+const watchProblems = (page: Page) =>
+  page.addInitScript(() => {
+    const watched = window as unknown as WatchedWindow
+    watched.mostProblems = 0
+    const count = () => {
+      const texts = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT)
+      let problems = 0
+      while (texts.nextNode() !== null)
+        if (texts.currentNode.textContent?.includes('Could not')) problems += 1
+      watched.mostProblems = Math.max(watched.mostProblems, problems)
+    }
+    new MutationObserver(count).observe(document, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    })
+  })
+
+const mostProblemsAtOnce = (page: Page) =>
+  page.evaluate(() => (window as unknown as WatchedWindow).mostProblems)
+
 test('an outage is told once and in one place', async ({ page }) => {
   let failing = true
-  await mockApi(page, (url, route) =>
-    failing && LISTS.includes(url.pathname)
-      ? route.fulfill({ status: 503, body: 'unavailable' })
-      : undefined,
-  )
+  const refused: string[] = []
+  await mockApi(page, (url, route) => {
+    if (!failing || !LISTS.includes(url.pathname)) return undefined
+    refused.push(url.pathname)
+    return route.fulfill({ status: 503, body: 'unavailable' })
+  })
+  await watchProblems(page)
   await page.goto('/')
   const problem = page.getByText('Could not load your chats.')
   await expect(problem).toHaveCount(1)
-  await page.getByRole('button', { name: 'Try again' }).click()
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await page.waitForTimeout(600)
+  const askedAgain = async (act: () => Promise<void>, lists: readonly string[]) => {
+    const before = refused.length
+    await act()
+    await expect.poll(() => refused.slice(before)).toEqual(expect.arrayContaining([...lists]))
+  }
+  await askedAgain(
+    () => page.getByRole('button', { name: 'Try again' }).click(),
+    ['/api/cloud/chats', '/api/cloud/projects'],
+  )
+  await askedAgain(
+    () => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange'))),
+    ['/api/works'],
+  )
   await expect(page.getByText(/Could not/)).toHaveCount(1)
   failing = false
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(problem).toHaveCount(0)
+  expect(await mostProblemsAtOnce(page)).toBe(1)
 })
 
 for (const { address, told } of [

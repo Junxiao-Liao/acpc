@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test'
 
 import { expectNoSidewaysScroll } from './support/pageChecks'
 
+const HOUR = 3_600_000
+
 const LOCAL_PAGE = 'http://localhost:4174/desktop-local.html'
 
 type SavedHarness = { command: string; args: string[]; env: Record<string, string> }
@@ -162,10 +164,10 @@ test('every harness says how it is and offers the next step', async ({ page }) =
   await expect(row(page, 'alpha')).toContainText('1 model')
   await expect(row(page, 'beta')).toContainText('Subscription')
   await expect(row(page, 'absent')).toContainText('Not installed')
-  expect(await page.evaluate(() => (window as unknown as LocalWindow).probed)).toEqual([
-    'alpha',
-    'beta',
-  ])
+  await expect(row(page, 'beta').getByRole('button', { name: 'Sign in' })).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as LocalWindow).probed))
+    .toEqual(['alpha', 'beta'])
 
   await row(page, 'beta').getByRole('button', { name: 'Sign in' }).click()
   const signIn = page.getByRole('dialog', { name: 'Sign in to beta' })
@@ -180,10 +182,13 @@ test('every harness says how it is and offers the next step', async ({ page }) =
   await expectNoSidewaysScroll(page)
 })
 
-async function signInToBeta(page: Page, answers: LocalWindow['loginAnswers']) {
-  await page.evaluate((next) => {
+const nextAnswers = (page: Page, answers: LocalWindow['loginAnswers']) =>
+  page.evaluate((next) => {
     ;(window as unknown as LocalWindow).loginAnswers = next
   }, answers)
+
+async function signInToBeta(page: Page, answers: LocalWindow['loginAnswers']) {
+  await nextAnswers(page, answers)
   await row(page, 'beta').getByRole('button', { name: 'Sign in' }).click()
   const dialog = page.getByRole('dialog', { name: 'Sign in to beta' })
   await expect(dialog).toContainText('Go')
@@ -194,10 +199,13 @@ test('a sign-in is followed until it ends or the dialog is closed', async ({ pag
   await page.clock.install()
   await openHarnesses(page, ['beta'])
   const minutes = Array.from({ length: 200 }, (_, at) => (at % 3 === 0 ? 'waiting' : 'lost'))
-  const slow = await signInToBeta(page, minutes as LocalWindow['loginAnswers'])
+  const slow = await signInToBeta(page, Array(10_000).fill('waiting'))
+  await page.clock.pauseAt(Date.now() + HOUR)
+  await nextAnswers(page, minutes as LocalWindow['loginAnswers'])
   await page.clock.runFor(199_000)
   await expect(slow).toContainText('Go')
   await page.clock.runFor(2_000)
+  await page.clock.resume()
   await expect(slow).toHaveCount(0)
   await expect(row(page, 'beta')).toContainText('Ready')
 

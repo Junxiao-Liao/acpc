@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-
+import { sendByEnter } from '../../support/actions'
 import { savedTurn, watchCloudChat } from '../../support/cloudChat'
 
 const ID = '89898989-8989-4989-8989-898989898989'
@@ -17,7 +17,7 @@ test('a chat on the server researches and shows each finding as it arrives', asy
   const message = page.getByLabel('Message')
   await message.pressSequentially('/deep-research ')
   await message.fill(TOPIC)
-  await message.press('Enter')
+  await sendByEnter(message)
   await expect
     .poll(() => chat.sent.map(({ research }) => research))
     .toEqual([{ depth: 'standard' }])
@@ -59,7 +59,7 @@ test('the first message of a new chat can be a research', async ({ page }) => {
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Deep research' }).click()
   await page.getByLabel('Message').fill(TOPIC)
-  await page.getByLabel('Message').press('Enter')
+  await sendByEnter(page.getByLabel('Message'))
   await expect
     .poll(() => chat.sent.map(({ research }) => research))
     .toEqual([{ depth: 'standard' }])

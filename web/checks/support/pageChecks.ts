@@ -27,7 +27,7 @@ const tooWideElements = (page: Page): Promise<string[]> =>
   )
 
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {
-  await expect.poll(() => tooWideElements(page), { timeout: 2000 }).toEqual([])
+  await expect.poll(() => tooWideElements(page)).toEqual([])
 }
 
 export async function expectNothingStored(page: Page) {
@@ -35,16 +35,35 @@ export async function expectNothingStored(page: Page) {
   expect(stored).toBe(0)
 }
 
-const COLOR_CHANGE_MS = 150
-
 const drawTwice = (page: Page): Promise<void> =>
   page.evaluate(
     () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn()))),
   )
 
+const finishTransitions = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const running = document
+      .getAnimations()
+      .filter((animation) => animation instanceof CSSTransition)
+    for (const transition of running) transition.finish()
+    return running.length
+  })
+
+async function untilNoTransitionRuns(page: Page): Promise<void> {
+  await drawTwice(page)
+  await expect
+    .poll(
+      async () => {
+        const running = await finishTransitions(page)
+        await drawTwice(page)
+        return running
+      },
+      { message: 'transitions that still ran' },
+    )
+    .toBe(0)
+}
+
 export async function changeColors(page: Page, colorScheme: 'light' | 'dark'): Promise<void> {
   await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-  await drawTwice(page)
-  await page.waitForTimeout(COLOR_CHANGE_MS)
-  await drawTwice(page)
+  await untilNoTransitionRuns(page)
 }

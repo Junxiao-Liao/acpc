@@ -64,7 +64,7 @@ test('a reply whose answer was lost is looked up and shown once, not sent again'
   await page.getByRole('link', { name: 'Reconciliation chat' }).click()
   await page.getByLabel('Message').fill('Confirm reconciliation.')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(page.getByText('Exactly one saved reply.')).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('Exactly one saved reply.')).toBeVisible()
   await expect(page.getByText('Exactly one saved reply.')).toHaveCount(1)
   expect(sentIds).toHaveLength(1)
   expect(sentIds[0]).toMatch(/^[0-9a-f-]{36}$/)
@@ -119,13 +119,16 @@ test('a long saved chat opens at its latest answer, below the header of a phone'
     const lastAnswer = page.getByText(/Answer 12/)
     await expect(lastAnswer).toBeInViewport({ ratio: 1 })
     const title = page.getByRole('heading', { level: 1 })
-    const [menuBox, titleBox, answerBox, composerBox] = await Promise.all(
-      [navigation, title, lastAnswer, page.getByLabel('Message')].map((part) => part.boundingBox()),
-    )
-    if (!menuBox || !titleBox || !answerBox || !composerBox) throw new Error('a part is not shown')
-    expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(titleBox.x)
-    expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(answerBox.y)
-    expect(answerBox.y + answerBox.height).toBeLessThanOrEqual(composerBox.y)
+    const parts = [navigation, title, lastAnswer, page.getByLabel('Message')]
+    await expect(async () => {
+      const boxes = await Promise.all(parts.map((part) => part.boundingBox()))
+      const [menuBox, titleBox, answerBox, composerBox] = boxes
+      if (!menuBox || !titleBox || !answerBox || !composerBox)
+        throw new Error('a part is not shown')
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(titleBox.x)
+      expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(answerBox.y)
+      expect(answerBox.y + answerBox.height).toBeLessThanOrEqual(composerBox.y)
+    }).toPass()
     await expect(page.getByText('stale overlapping prefix')).toHaveCount(0)
   }
 })
@@ -195,7 +198,7 @@ test('earlier messages load page by page and leave nothing of an old state behin
 })
 
 test('what cannot be read is left out in the open, and the rest is shown', async ({ page }) => {
-  let answers = 0
+  let broken = true
   const events = [
     agentMessage(1, 'first', 'Before the broken part'),
     { logical_session_id: CHAT_ID, kind: 'agent_update' },
@@ -212,18 +215,17 @@ test('what cannot be read is left out in the open, and the rest is shown', async
     if (url.pathname === `/api/cloud/chats/${CHAT_ID}/stream`)
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: `retry: 60000\n${live.join('')}`,
+        body: `retry: 3600000\n${live.join('')}`,
       })
     if (url.pathname !== `/api/cloud/chats/${CHAT_ID}/history`) return undefined
-    answers += 1
-    if (answers === 1)
-      return route.fulfill({ contentType: 'application/json', body: '{"version":1' })
+    if (broken) return route.fulfill({ contentType: 'application/json', body: '{"version":1' })
     return route.fulfill({ json: { ...historyPage(1, 4, null), events } })
   })
 
   await page.goto('/')
   await page.getByRole('link', { name: 'Broken chat' }).click()
   await expect(page.getByText('Reconnecting')).toBeVisible()
+  broken = false
   await expect(page.getByText('And still going on')).toBeVisible()
   await expect(page.getByText('Reconnecting')).toHaveCount(0)
   await expect(page.getByText('Before the broken part')).toBeVisible()

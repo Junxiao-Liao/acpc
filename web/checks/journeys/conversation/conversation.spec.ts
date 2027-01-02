@@ -21,10 +21,10 @@ import {
   tool,
   worksAgain,
 } from '../../gallery/samples/eventLog'
+import { sendByEnter, untilKeysAnswer } from '../../support/actions'
 import { watchLocalHost } from '../../support/localHost'
 
 const DECISION = 'dddddddd-0000-4000-8000-000000000001'
-const REVIEW_GUARD_MS = 400
 
 const transcript = (page: Page) => page.getByRole('list', { name: 'Transcript' })
 const message = (page: Page) => page.getByLabel('Message', { exact: true })
@@ -183,7 +183,7 @@ test('an approval never takes the keyboard and is answered with the arrow keys',
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
   await expect(approval(page).getByRole('button', { name: 'Deny' })).toBeFocused()
-  await page.waitForTimeout(REVIEW_GUARD_MS)
+  await untilKeysAnswer(approval(page))
   await page.keyboard.press('Enter')
   await expect.poll(() => host.callsOf('resolvePermission')).toEqual([[id, DECISION, 'deny']])
 })
@@ -273,7 +273,7 @@ test('a message over the limit stays in the box and says why', async ({ page }) 
   expect(await host.callsOf('prompt')).toEqual([])
   await message(page).fill('short again')
   await expect(page.getByText('This message is too long to send at once.')).toHaveCount(0)
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect.poll(() => host.callsOf('prompt')).toEqual([[SESSION_IDS.repair, 'short again']])
 })
 
@@ -296,7 +296,7 @@ test('a new session is named after its first message at once', async ({ page }) 
     { id, cwd: '/home/reader/import', created_at_ms: 0, active: true, harness: 'codex' },
   ])
   await message(page).fill('Sort the stations\nby their code')
-  await message(page).press('Enter')
+  await sendByEnter(message(page))
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sort the stations')
   await expect(
     page
@@ -310,9 +310,11 @@ for (const width of [1440, 390])
     await page.setViewportSize({ width, height: 844 })
     await openDesktopPage(page, {}, `#/session/${SESSION_IDS.approval}`)
     const row = transcript(page).getByRole('button', { name: /waiting$/ })
-    const rowBox = await row.boundingBox()
-    const textBox = await transcript(page).boundingBox()
-    if (rowBox === null || textBox === null) throw new Error('The row is not on the page')
-    expect(rowBox.x - textBox.x).toBeCloseTo(-8, 0)
-    expect(rowBox.x + rowBox.width - textBox.x - textBox.width).toBeCloseTo(8, 0)
+    await expect(async () => {
+      const rowBox = await row.boundingBox()
+      const textBox = await transcript(page).boundingBox()
+      if (rowBox === null || textBox === null) throw new Error('The row is not on the page')
+      expect(rowBox.x - textBox.x).toBeCloseTo(-8, 0)
+      expect(rowBox.x + rowBox.width - textBox.x - textBox.width).toBeCloseTo(8, 0)
+    }).toPass()
   })

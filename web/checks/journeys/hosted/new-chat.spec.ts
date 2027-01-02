@@ -1,4 +1,5 @@
 import { expect, type Request, type Route, test } from '@playwright/test'
+import { sendByEnter } from '../../support/actions'
 import { answer, eventsAfter, mockApi, sessionEvent } from '../../support/api'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
 
@@ -83,7 +84,7 @@ test('a phone composer takes several lines, sends with Enter and stays in view',
   await expect(message).toHaveValue('first line\nsecond line')
   await expect(page.getByText('What should we work on?')).toBeInViewport({ ratio: 1 })
   await expectNoSidewaysScroll(page)
-  await message.press('Enter')
+  await sendByEnter(message)
   await expect(page.getByText(UNCERTAIN)).toBeVisible()
   await expect(message).toHaveValue('first line\nsecond line')
 

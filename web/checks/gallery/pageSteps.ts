@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { replyTo, selectText } from '../support/actions'
+import { openSearch, replyTo, selectText } from '../support/actions'
 import { watchLocalHost } from '../support/localHost'
 import { openWorkerRows } from '../support/workers'
 import { runningConversation } from './samples/conversations'
@@ -44,8 +44,7 @@ export const inTurn =
 export const search =
   (text: string): Prepare =>
   async (page) => {
-    await page.keyboard.press('Control+k')
-    await page.getByRole('dialog').getByRole('combobox').fill(text)
+    await (await openSearch(page)).getByRole('combobox').fill(text)
   }
 
 export const addKeyForAnthropic: Prepare = async (page) => {

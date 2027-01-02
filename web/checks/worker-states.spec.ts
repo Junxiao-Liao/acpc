@@ -95,8 +95,12 @@ test('worker rows tell how each worker ended, and a failure leads to its failed 
   await expect(anchors.nth(1)).not.toContainText('Waiting for a free place')
   await expect(page.getByRole('button', { name: 'Workers: 2 running', exact: true })).toBeVisible()
   await page.setViewportSize(PHONE)
-  const row = await rows.nth(1).boundingBox()
-  expect((row?.x ?? PHONE.width) + (row?.width ?? 0)).toBeLessThanOrEqual(PHONE.width)
+  await expect
+    .poll(async () => {
+      const row = await rows.nth(1).boundingBox()
+      return (row?.x ?? PHONE.width) + (row?.width ?? 0)
+    })
+    .toBeLessThanOrEqual(PHONE.width)
   await page.setViewportSize({ width: 1280, height: 720 })
 
   held.release()

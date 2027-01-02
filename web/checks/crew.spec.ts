@@ -127,10 +127,10 @@ test('what a worker tells the lead stays folded where it arrived until it is ope
   await expect(transcript.getByText('parser.rs')).toHaveCount(0)
   const report = transcript.getByRole('button', { name: /^planner/, expanded: false })
   const failure = transcript.getByRole('button', { name: /^helper/, expanded: false })
-  const heights = await Promise.all(
-    [report, failure].map(async (row) => (await row.boundingBox())?.height),
-  )
-  expect(heights[0]).toBe(heights[1])
+  await expect(async () => {
+    const heightOf = async (row: Locator) => (await row.boundingBox())?.height
+    expect(await heightOf(report)).toBe(await heightOf(failure))
+  }).toPass()
   await report.click()
   await expect(transcript.locator('strong', { hasText: 'parser.rs' })).toBeVisible()
   await expect(transcript.getByText('Two files differ.')).toHaveCount(1)

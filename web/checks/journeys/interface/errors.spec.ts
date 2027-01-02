@@ -8,6 +8,7 @@ const MINUTE = 60_000
 
 test('an error stays until it is closed or the action works', async ({ page }) => {
   let failing = true
+  let refused = 0
   await page.clock.install()
   await mockApi(page, (url, route, request) => {
     if (url.pathname === '/api/cloud/chats')
@@ -17,7 +18,9 @@ test('an error stays until it is closed or the action works', async ({ page }) =
     if (url.pathname === `/api/cloud/chats/${CHAT_ID}/events`) return route.fulfill({ json: [] })
     if (url.pathname !== `/api/cloud/chats/${CHAT_ID}` || request.method() !== 'DELETE')
       return undefined
-    return route.fulfill({ status: failing ? 500 : 204 })
+    if (!failing) return route.fulfill({ status: 204 })
+    refused += 1
+    return route.fulfill({ status: 500 })
   })
   await page.goto('/')
   const remove = async () => {
@@ -31,6 +34,8 @@ test('an error stays until it is closed or the action works', async ({ page }) =
   await page.clock.runFor(MINUTE)
   await expect(problem).toBeVisible()
   await remove()
+  await expect.poll(() => refused).toBe(2)
+  await expect(page.getByRole('link', { name: 'Old notes' })).toBeVisible()
   await expect(problem).toHaveCount(1)
   failing = false
   await remove()
@@ -78,7 +83,9 @@ test('the whole reason of the host is shown', async ({ page }) => {
   await expect(reason).toBeVisible()
   await expect(reason).toContainText('line 39 of the output')
   await expect(page.getByLabel('Message')).toHaveValue('A question')
-  const box = await reason.boundingBox()
-  expect(box?.height ?? 0).toBeGreaterThan(100)
-  expect(box?.height ?? 0).toBeLessThan(320)
+  await expect(async () => {
+    const height = (await reason.boundingBox())?.height ?? 0
+    expect(height).toBeGreaterThan(100)
+    expect(height).toBeLessThan(320)
+  }).toPass()
 })

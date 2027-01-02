@@ -22,6 +22,48 @@ export async function chooseFromAccountMenu(page: Page, name: string) {
   await page.getByRole('menuitem', { name, exact: true }).click()
 }
 
+export async function sendByEnter(text: Locator) {
+  const form = text.page().locator('form').filter({ has: text })
+  await expect(form.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
+  await text.press('Enter')
+}
+
+const takesKeys = (card: Locator) =>
+  card
+    .locator('button, input, [role=radio]')
+    .first()
+    .evaluate((control) =>
+      control.dispatchEvent(
+        new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+      ),
+    )
+
+export async function untilKeysAnswer(card: Locator) {
+  await expect
+    .poll(() => takesKeys(card), { message: 'the card takes an answer by key' })
+    .toBe(true)
+}
+
+export async function watchFocusedFields(page: Page) {
+  await page.evaluate(() => {
+    const watched = window as unknown as { focusedFields: string[] }
+    watched.focusedFields = []
+    document.addEventListener('focusin', ({ target }) => {
+      if (target instanceof HTMLTextAreaElement) watched.focusedFields.push(target.placeholder)
+    })
+  })
+  return () => page.evaluate(() => (window as unknown as { focusedFields: string[] }).focusedFields)
+}
+
+export async function openSearch(page: Page) {
+  const search = page.getByRole('dialog', { name: 'Search' })
+  await expect(async () => {
+    await page.keyboard.press('Control+k')
+    await expect(search).toBeVisible({ timeout: 500 })
+  }).toPass()
+  return search
+}
+
 export async function selectText(place: Locator, text: string) {
   await place.evaluate((element, wanted) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)

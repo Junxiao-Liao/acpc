@@ -58,7 +58,9 @@ test('a project takes a file as a whole or says how large it is', async ({ page 
   await expect(dialog.getByText('Larger than 1 MB')).toHaveCount(0)
   await add.click()
   await expect(dialog).toHaveCount(0)
-  expect(added.map((file) => [file.name, file.content === whole])).toEqual([[name, true]])
+  await expect
+    .poll(() => added.map((file) => [file.name, file.content === whole]))
+    .toEqual([[name, true]])
 
   refusal = 'this is not a text'
   await page.getByRole('button', { name: 'Add file' }).click()

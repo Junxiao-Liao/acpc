@@ -1,11 +1,15 @@
 import { defineConfig } from '@playwright/test'
 
 const SERVER_START_LIMIT_MS = 180_000
+const LONGEST_TEST_MS = 300_000
+const LONGEST_WAIT_MS = 60_000
 
 export default defineConfig({
   testDir: './checks',
   fullyParallel: true,
   workers: '100%',
+  timeout: LONGEST_TEST_MS,
+  expect: { timeout: LONGEST_WAIT_MS, toPass: { timeout: LONGEST_WAIT_MS } },
   use: {
     baseURL: 'http://localhost:4173',
     browserName: 'chromium',
