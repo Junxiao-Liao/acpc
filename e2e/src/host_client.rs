@@ -1,4 +1,5 @@
 use crate::failure_details::{show_bytes, shown_answer};
+use crate::waiting::at_least_the_longest_wait;
 use std::net::SocketAddr;
 
 use serde_json::Value;
@@ -311,7 +312,7 @@ impl SseStream {
         needle: &str,
         timeout_secs: u64,
     ) -> anyhow::Result<Value> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+        let deadline = std::time::Instant::now() + at_least_the_longest_wait(timeout_secs);
         loop {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             if remaining.is_zero() {

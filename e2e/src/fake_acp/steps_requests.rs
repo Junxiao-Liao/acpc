@@ -1,11 +1,11 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use crate::fake_acp_runtime::{Shared, StepContext, expand_value_with_vars, expand_with_vars};
 use crate::fake_acp_spec::{ElicitStep, FakeVersion, PermissionStep, standard_permission_options};
+use crate::waiting::LONGER_THAN_A_TEST_WAITS;
 
 fn permission_frame(shared: &Shared, spec: &PermissionStep, context: &StepContext) -> Value {
     let options = if spec.options.is_empty() {
@@ -86,7 +86,7 @@ async fn successful_response(
     request: &str,
     expect_error_code: Option<i64>,
 ) -> Option<Value> {
-    let Ok(Ok(response)) = tokio::time::timeout(Duration::from_secs(30), receiver).await else {
+    let Ok(Ok(response)) = tokio::time::timeout(LONGER_THAN_A_TEST_WAITS, receiver).await else {
         shared.violation(format!("{request} response missing"));
         return None;
     };

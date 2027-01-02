@@ -15,6 +15,7 @@ use crate::fake_acp_steps_updates::{
 };
 use crate::fake_acp_steps_worker::run_worker_command;
 use crate::fake_acp_subagent_update::extract_subagent_update;
+use crate::waiting::LONGER_THAN_A_TEST_WAITS;
 
 pub(crate) async fn run_step(
     shared: &Arc<Shared>,
@@ -109,9 +110,10 @@ async fn exit_if_file_missing(shared: &Shared, context: &StepContext, path: &str
 
 async fn wait_for_file(shared: &Shared, context: &StepContext, path: &str, timeout_ms: u64) {
     let path = expand_with_vars(shared, path, context);
+    let longest = Duration::from_millis(timeout_ms).max(LONGER_THAN_A_TEST_WAITS);
     let start = std::time::Instant::now();
     while !std::path::Path::new(&path).exists() {
-        if start.elapsed().as_millis() > u128::from(timeout_ms) {
+        if start.elapsed() > longest {
             shared.violation(format!("wait file never appeared: {path}"));
             break;
         }
@@ -122,7 +124,7 @@ async fn wait_for_file(shared: &Shared, context: &StepContext, path: &str, timeo
 async fn wait_for_cancel(shared: &Shared, cancel_baseline: u64) {
     let mut receiver = shared.cancel_watch.subscribe();
     if *receiver.borrow() == cancel_baseline {
-        let _ = tokio::time::timeout(Duration::from_secs(30), receiver.changed()).await;
+        let _ = tokio::time::timeout(LONGER_THAN_A_TEST_WAITS, receiver.changed()).await;
     }
 }
 
@@ -135,7 +137,7 @@ async fn wait_for_steer(shared: &Shared, target: u64) {
             }
         }
     };
-    if tokio::time::timeout(Duration::from_secs(30), wait)
+    if tokio::time::timeout(LONGER_THAN_A_TEST_WAITS, wait)
         .await
         .is_err()
     {

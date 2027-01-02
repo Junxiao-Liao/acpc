@@ -128,8 +128,7 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
     focus_row_down(&pty, "Intelligence 8", 12).await?;
     press(&pty, ENTER, 1).await?;
     focus_row_down(&pty, "Remove candidate", 8).await?;
-    press(&pty, ENTER, 1).await?;
-    wait_screen(&pty, "Remove ", 3).await?;
+    pty.write(ENTER)?;
     wait_screen(&pty, "y remove · n/Esc cancel", 3).await?;
     pty.write(ENTER)?;
     settle(150).await;

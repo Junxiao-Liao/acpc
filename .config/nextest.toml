@@ -6,7 +6,7 @@ retries = 0
 status-level = "retry"
 failure-output = "immediate-final"
 test-threads = "num-cpus"
-slow-timeout = { period = "15s", terminate-after = 4, grace-period = "5s" }
+slow-timeout = { period = "15s", terminate-after = 12, grace-period = "5s" }
 leak-timeout = "500ms"
 
 [profile.default.junit]

@@ -105,6 +105,6 @@ async fn a_new_sign_in_replaces_only_the_earlier_one_of_the_same_harness() -> an
     assert_eq!(client.delete(&current).await?.status, 204);
     assert!(wait_for_pid_exit(current_process, 5).await);
     wait_for_login_state(&client, &current, "failed").await?;
-    assert!(!wait_for_pid_exit(untouched_process, 0).await);
+    assert!(acpc_e2e::process_alive(untouched_process));
     Ok(())
 }

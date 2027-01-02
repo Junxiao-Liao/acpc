@@ -26,12 +26,12 @@ pub mod mock_http;
 pub mod orchestration_support;
 pub mod process;
 pub mod process_control;
-pub mod pty;
 pub mod sqlite;
+pub mod terminal;
+pub use terminal::pty;
 pub mod tui_support;
 pub mod unwritable_output;
-mod whole_frames;
-mod windows_terminal_keys;
+pub mod waiting;
 
 use crate::failure_details::{ShownAsyncCommand, ShownCommand};
 use std::path::{Path, PathBuf};

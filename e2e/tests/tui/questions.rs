@@ -1,6 +1,7 @@
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::fake_acp_spec::{ElicitStep, FakeVersion, PromptScript, Step, finish, text};
 use acpc_e2e::pty::PtySession;
+use acpc_e2e::waiting::wait_until_early_answers_count;
 use serde_json::json;
 
 #[tokio::test]
@@ -72,16 +73,9 @@ async fn question_tabs_do_not_take_focus_from_note_editor() -> anyhow::Result<()
         "missing draft in review: {}",
         pty.screen_text()
     );
+    wait_until_early_answers_count().await;
     pty.write_str("\r")?;
-    if pty
-        .wait_for_text("implementation confirmed", 1)
-        .await
-        .is_err()
-    {
-        assert!(pty.screen_text().contains("Review answers"));
-        pty.write_str("\r")?;
-        pty.wait_for_text("implementation confirmed", 5).await?;
-    }
+    pty.wait_for_text("implementation confirmed", 5).await?;
     pty.wait_for_text("Type a message", 5).await?;
     pty.write(b"\x03")?;
     pty.wait_for_text("Ctrl+C again to exit", 5).await?;

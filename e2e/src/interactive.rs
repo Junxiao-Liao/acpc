@@ -3,8 +3,11 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 use crate::failure_details::show;
+use crate::process::{read_the_last_output, wait_for_path};
+use crate::waiting::{at_least_the_longest_wait, wait_at_most};
 
 pub struct InteractiveRun {
     child: Box<dyn process_wrap::tokio::ChildWrapper>,
@@ -12,6 +15,7 @@ pub struct InteractiveRun {
     stdout: Arc<Mutex<Vec<u8>>>,
     stderr: Arc<Mutex<Vec<u8>>>,
     notify: Arc<Notify>,
+    readers: Vec<JoinHandle<()>>,
 }
 
 impl InteractiveRun {
@@ -29,18 +33,17 @@ impl InteractiveRun {
         let stdout = Arc::new(Mutex::new(Vec::new()));
         let stderr = Arc::new(Mutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
-        if let Some(pipe) = stdout_pipe {
-            spawn_reader("stdout", pipe, Arc::clone(&stdout), Arc::clone(&notify));
-        }
-        if let Some(pipe) = stderr_pipe {
-            spawn_reader("stderr", pipe, Arc::clone(&stderr), Arc::clone(&notify));
-        }
+        let stdout_reader = stdout_pipe
+            .map(|pipe| spawn_reader("stdout", pipe, Arc::clone(&stdout), Arc::clone(&notify)));
+        let stderr_reader = stderr_pipe
+            .map(|pipe| spawn_reader("stderr", pipe, Arc::clone(&stderr), Arc::clone(&notify)));
         Ok(Self {
             child,
             stdin,
             stdout,
             stderr,
             notify,
+            readers: stdout_reader.into_iter().chain(stderr_reader).collect(),
         })
     }
 
@@ -99,7 +102,7 @@ impl InteractiveRun {
         count: usize,
         timeout_secs: u64,
     ) -> anyhow::Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+        let deadline = Instant::now() + at_least_the_longest_wait(timeout_secs);
         loop {
             if self.stderr_count(needle) >= count {
                 return Ok(());
@@ -120,7 +123,7 @@ impl InteractiveRun {
     }
 
     pub async fn wait_stdout_text(&self, needle: &str, timeout_secs: u64) -> anyhow::Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+        let deadline = Instant::now() + at_least_the_longest_wait(timeout_secs);
         loop {
             if self.stdout_text().contains(needle) {
                 return Ok(());
@@ -156,15 +159,18 @@ impl InteractiveRun {
 
     pub async fn wait_exit(&mut self, timeout_secs: u64) -> anyhow::Result<Option<i32>> {
         let result =
-            tokio::time::timeout(Duration::from_secs(timeout_secs), self.child.wait()).await;
+            tokio::time::timeout(at_least_the_longest_wait(timeout_secs), self.child.wait()).await;
         match result {
-            Ok(Ok(status)) => Ok(status.code()),
+            Ok(Ok(status)) => {
+                read_the_last_output(&mut self.readers).await?;
+                Ok(status.code())
+            }
             Ok(Err(error)) => anyhow::bail!("wait failed: {error}"),
             Err(_) => {
                 let _ = self.child.start_kill();
                 let _ = self.child.wait().await;
                 anyhow::bail!(
-                    "process timed out after {timeout_secs}s; stdout: {} stderr: {}",
+                    "process did not end in time; stdout: {} stderr: {}",
                     self.stdout_text(),
                     self.stderr_text()
                 )
@@ -183,7 +189,7 @@ fn spawn_reader(
     mut pipe: impl AsyncReadExt + Unpin + Send + 'static,
     sink: Arc<Mutex<Vec<u8>>>,
     notify: Arc<Notify>,
-) {
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut buffer = [0u8; 4096];
         loop {
@@ -202,20 +208,11 @@ fn spawn_reader(
                 }
             }
         }
-    });
+    })
 }
 
 pub async fn wait_for_file(path: &std::path::Path, timeout_secs: u64) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        if path.exists() {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            anyhow::bail!("timed out waiting for file {}", path.display());
-        }
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_for_path(path, timeout_secs).await
 }
 
 pub async fn wait_for_file_content(
@@ -223,16 +220,14 @@ pub async fn wait_for_file_content(
     needle: &str,
     timeout_secs: u64,
 ) -> anyhow::Result<String> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        if let Ok(text) = std::fs::read_to_string(path)
-            && text.contains(needle)
-        {
-            return Ok(text);
-        }
-        if Instant::now() >= deadline {
-            anyhow::bail!("timed out waiting for {needle:?} in {}", path.display());
-        }
-        tokio::time::sleep(Duration::from_millis(15)).await;
-    }
+    wait_at_most(
+        at_least_the_longest_wait(timeout_secs),
+        &format!("{needle:?} in {}", path.display()),
+        async || {
+            let text = std::fs::read_to_string(path)?;
+            anyhow::ensure!(text.contains(needle), "{text}");
+            Ok(text)
+        },
+    )
+    .await
 }

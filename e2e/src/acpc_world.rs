@@ -1,6 +1,6 @@
 use crate::failure_details::{ShownAsyncChild, show};
+use crate::waiting::at_least_the_longest_wait;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde_json::Value;
 
@@ -189,7 +189,7 @@ pub async fn run_capture(command: &mut tokio::process::Command, timeout_secs: u6
     show("start", &format!("{:?}", command.as_std()));
     let child = command.spawn().expect("spawn acpc");
     let waited = tokio::time::timeout(
-        Duration::from_secs(timeout_secs),
+        at_least_the_longest_wait(timeout_secs),
         child.shown_wait_with_output(),
     )
     .await;
@@ -200,7 +200,7 @@ pub async fn run_capture(command: &mut tokio::process::Command, timeout_secs: u6
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         },
         Ok(Err(error)) => panic!("acpc spawn failed: {error}"),
-        Err(_) => panic!("acpc timed out after {timeout_secs}s"),
+        Err(_) => panic!("acpc did not end in time"),
     }
 }
 

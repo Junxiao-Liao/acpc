@@ -1,14 +1,16 @@
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
 use crate::failure_details::show;
-use crate::whole_frames::WholeFrameScreen;
-use crate::windows_terminal_keys::write_like_a_windows_terminal;
+use crate::terminal::clipboard::{CapturedClipboard, Osc52Tap};
+use crate::terminal::whole_frames::WholeFrameScreen;
+use crate::terminal::windows_terminal_keys::write_like_a_windows_terminal;
+use crate::waiting::{LONGEST_WAIT, at_least_the_longest_wait};
 
 const RAW_OUTPUT_TAIL_BYTES: usize = 2048;
 const PAUSE_THAT_ENDS_A_FRAME: Duration = Duration::from_millis(80);
@@ -41,86 +43,13 @@ impl CursorQueryScanner {
     }
 }
 
-struct Osc52Tap {
-    sequences: Vec<Vec<u8>>,
-    current: Vec<u8>,
-    prefix: u8,
-    in_sequence: bool,
-    escape_pending: bool,
-}
-
-impl Osc52Tap {
-    fn new() -> Self {
-        Self {
-            sequences: Vec::new(),
-            current: Vec::new(),
-            prefix: 0,
-            in_sequence: false,
-            escape_pending: false,
-        }
-    }
-
-    fn feed(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            if self.in_sequence {
-                self.current.push(byte);
-                if self.escape_pending {
-                    if byte == b'\\' {
-                        let sequence = std::mem::take(&mut self.current);
-                        self.sequences.push(sequence);
-                        self.in_sequence = false;
-                    }
-                    self.escape_pending = false;
-                } else if byte == 0x07 {
-                    let sequence = std::mem::take(&mut self.current);
-                    self.sequences.push(sequence);
-                    self.in_sequence = false;
-                } else if byte == 0x1b {
-                    self.escape_pending = true;
-                }
-                continue;
-            }
-            self.prefix = match (self.prefix, byte) {
-                (0, 0x1b) => 1,
-                (1, b']') => 2,
-                (2, b'5') => 3,
-                (3, b'2') => 4,
-                (4, b';') => {
-                    self.in_sequence = true;
-                    self.current = vec![0x1b, b']', b'5', b'2', b';'];
-                    0
-                }
-                (_, 0x1b) => 1,
-                _ => 0,
-            };
-        }
-    }
-}
-
-pub struct CapturedClipboard {
-    pub raw_sequence: Vec<u8>,
-    pub payload_base64: String,
-}
-
-impl CapturedClipboard {
-    pub fn decoded(&self) -> Option<String> {
-        decode_base64(&self.payload_base64)
-    }
-}
-
-fn decode_base64(payload: &str) -> Option<String> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(payload)
-        .ok()?;
-    String::from_utf8(bytes).ok()
-}
-
 pub struct PtySession {
     screen: Arc<Mutex<WholeFrameScreen>>,
     tap: Arc<Mutex<Osc52Tap>>,
     capture: Arc<Mutex<Vec<u8>>>,
     tail: Arc<Mutex<Vec<u8>>>,
     notify: Arc<Notify>,
+    output_ended: Arc<AtomicBool>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
     started: Instant,
@@ -178,12 +107,14 @@ impl PtySession {
         let capture = Arc::new(Mutex::new(Vec::new()));
         let tail = Arc::new(Mutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
+        let output_ended = Arc::new(AtomicBool::new(false));
         let inner = PtySession {
             screen: Arc::clone(&screen),
             tap: Arc::clone(&tap),
             capture: Arc::clone(&capture),
             tail: Arc::clone(&tail),
             notify: Arc::clone(&notify),
+            output_ended: Arc::clone(&output_ended),
             writer: Arc::clone(&writer),
             child: Mutex::new(child),
             started: Instant::now(),
@@ -195,6 +126,7 @@ impl PtySession {
             capture,
             tail,
             notify,
+            output_ended,
             writer,
         };
         std::thread::spawn(move || run_pty_reader(reader, &targets));
@@ -338,79 +270,92 @@ impl PtySessionHandle {
             .tap
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sequences
-            .iter()
-            .map(|raw| {
-                let text = String::from_utf8_lossy(raw).into_owned();
-                let payload = text.split(';').nth(2).map_or_default(|part| {
-                    part.trim_end_matches(['\x07', '\\', '\x1b']).to_owned()
-                });
-                CapturedClipboard {
-                    raw_sequence: raw.clone(),
-                    payload_base64: payload,
-                }
-            })
-            .collect()
+            .captured()
     }
 
     pub fn clipboard_decoded(&self) -> Vec<String> {
         self.clipboard_sequences()
             .iter()
-            .filter_map(|capture| decode_base64(&capture.payload_base64))
+            .filter_map(CapturedClipboard::decoded)
             .collect()
     }
 
-    pub async fn wait_for_text(&self, needle: &str, timeout_secs: u64) -> anyhow::Result<()> {
-        show("wait for screen text", needle);
-        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    async fn wait_for_output<T>(
+        &self,
+        awaited: &str,
+        longest: Duration,
+        look: impl AsyncFn() -> Option<T>,
+    ) -> anyhow::Result<T> {
+        let deadline = Instant::now() + longest;
         loop {
             let notified = self.inner.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if self.screen_text().contains(needle) {
-                self.finish_drawing().await;
-                show("screen", &self.screen_text());
-                return Ok(());
+            if let Some(found) = look().await {
+                return Ok(found);
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
+            if remaining.is_zero() || tokio::time::timeout(remaining, notified).await.is_err() {
                 anyhow::bail!(
-                    "timed out waiting for screen text {needle:?}\n{}",
-                    self.diagnostic_report()
-                );
-            }
-            if tokio::time::timeout(remaining, notified).await.is_err() {
-                anyhow::bail!(
-                    "timed out waiting for screen text {needle:?}\n{}",
+                    "timed out waiting for {awaited}\n{}",
                     self.diagnostic_report()
                 );
             }
         }
     }
 
-    pub async fn wait_for_clipboard(&self, previous: usize) -> anyhow::Result<String> {
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                let notified = self.inner.notify.notified();
-                tokio::pin!(notified);
-                notified.as_mut().enable();
-                if let Some(payload) = self.clipboard_decoded().into_iter().nth(previous) {
-                    return payload;
+    pub async fn wait_for_text(&self, needle: &str, timeout_secs: u64) -> anyhow::Result<()> {
+        show("wait for screen text", needle);
+        let longest = at_least_the_longest_wait(timeout_secs);
+        self.wait_for_output(&format!("screen text {needle:?}"), longest, async || {
+            self.screen_text().contains(needle).then_some(())
+        })
+        .await?;
+        self.finish_drawing().await;
+        show("screen", &self.screen_text());
+        Ok(())
+    }
+
+    pub async fn wait_until_screen(
+        &self,
+        awaited: &str,
+        holds: impl Fn(&str) -> bool,
+    ) -> anyhow::Result<String> {
+        self.wait_until_screen_within(LONGEST_WAIT, awaited, holds)
+            .await
+    }
+
+    pub(crate) async fn wait_until_screen_within(
+        &self,
+        longest: Duration,
+        awaited: &str,
+        holds: impl Fn(&str) -> bool,
+    ) -> anyhow::Result<String> {
+        show("wait until the screen shows", awaited);
+        let screen = self
+            .wait_for_output(awaited, longest, async || {
+                if !holds(&self.screen_text()) {
+                    return None;
                 }
-                notified.await;
-            }
+                self.finish_drawing().await;
+                Some(self.screen_text()).filter(|screen| holds(screen))
+            })
+            .await?;
+        show("screen", &screen);
+        Ok(screen)
+    }
+
+    pub async fn wait_for_clipboard(&self, previous: usize) -> anyhow::Result<String> {
+        let awaited = format!("a clipboard copy after {previous} payloads");
+        self.wait_for_output(&awaited, LONGEST_WAIT, async || {
+            self.clipboard_decoded().into_iter().nth(previous)
         })
         .await
-        .map_err(|_| {
-            anyhow::anyhow!(
-                "timed out waiting for clipboard copy after {previous} payloads\n{}",
-                self.diagnostic_report()
-            )
-        })
     }
 
     pub async fn wait_exit(self, timeout_secs: u64) -> anyhow::Result<PtyOutcome> {
-        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+        let longest = at_least_the_longest_wait(timeout_secs);
+        let deadline = Instant::now() + longest;
         let status = loop {
             let mut finished = None;
             let mut expired = false;
@@ -432,18 +377,32 @@ impl PtySessionHandle {
             }
             if expired {
                 anyhow::bail!(
-                    "pty child did not exit within {timeout_secs}s\n{}",
+                    "pty child did not exit within {longest:?}\n{}",
                     self.diagnostic_report()
                 );
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         };
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        self.read_the_last_output().await?;
         Ok(PtyOutcome {
             status,
             screen: self.screen_text(),
             output: self.captured_output(),
         })
+    }
+
+    async fn read_the_last_output(&self) -> anyhow::Result<()> {
+        if cfg!(windows) {
+            self.finish_drawing().await;
+            return Ok(());
+        }
+        self.wait_for_output("the end of the terminal output", LONGEST_WAIT, async || {
+            self.inner
+                .output_ended
+                .load(Ordering::Acquire)
+                .then_some(())
+        })
+        .await
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -486,6 +445,7 @@ struct PtyReaderTargets {
     capture: Arc<Mutex<Vec<u8>>>,
     tail: Arc<Mutex<Vec<u8>>>,
     notify: Arc<Notify>,
+    output_ended: Arc<AtomicBool>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
 }
 
@@ -564,5 +524,6 @@ fn run_pty_reader(mut reader: Box<dyn Read + Send>, targets: &PtyReaderTargets) 
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .end_unfinished_frame();
+    targets.output_ended.store(true, Ordering::Release);
     targets.notify.notify_waiters();
 }

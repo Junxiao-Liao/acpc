@@ -13,6 +13,7 @@ use futures_util::StreamExt;
 use tokio::sync::{Notify, oneshot};
 
 use crate::failure_details::show;
+use crate::waiting::at_least_the_longest_wait;
 
 #[derive(Debug, Clone)]
 pub struct RecordedRequest {
@@ -85,7 +86,7 @@ impl RequestLog {
         count: usize,
         timeout_secs: u64,
     ) -> anyhow::Result<Vec<RecordedRequest>> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+        let deadline = std::time::Instant::now() + at_least_the_longest_wait(timeout_secs);
         loop {
             let current = self.all();
             if current.len() >= count {

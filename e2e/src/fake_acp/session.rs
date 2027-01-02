@@ -289,7 +289,7 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Va
     let Some(id) = id else { return };
     if let Some(address) = shared.scenario.session_new_gate {
         let released = address.ip().is_loopback()
-            && tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            && tokio::time::timeout(crate::waiting::LONGER_THAN_A_TEST_WAITS, async {
                 let mut gate = tokio::net::TcpStream::connect(address).await?;
                 gate.read_u8().await
             })

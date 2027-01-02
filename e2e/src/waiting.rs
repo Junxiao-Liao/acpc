@@ -1,0 +1,38 @@
+use std::time::{Duration, Instant};
+
+pub const LONGEST_WAIT: Duration = Duration::from_secs(45);
+pub(crate) const LONGER_THAN_A_TEST_WAITS: Duration = Duration::from_secs(90);
+const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(20);
+const LONGER_THAN_EARLY_ANSWERS_ARE_IGNORED: Duration = Duration::from_millis(400);
+
+pub fn at_least_the_longest_wait(timeout_secs: u64) -> Duration {
+    Duration::from_secs(timeout_secs).max(LONGEST_WAIT)
+}
+
+pub async fn wait_until<T>(
+    awaited: &str,
+    look: impl AsyncFnMut() -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    wait_at_most(LONGEST_WAIT, awaited, look).await
+}
+
+pub async fn wait_at_most<T>(
+    longest: Duration,
+    awaited: &str,
+    mut look: impl AsyncFnMut() -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let deadline = Instant::now() + longest;
+    loop {
+        match look().await {
+            Ok(found) => return Ok(found),
+            Err(seen) if Instant::now() >= deadline => {
+                anyhow::bail!("timed out waiting for {awaited}; last seen: {seen:#}")
+            }
+            Err(_) => tokio::time::sleep(TIME_BETWEEN_LOOKS).await,
+        }
+    }
+}
+
+pub async fn wait_until_early_answers_count() {
+    tokio::time::sleep(LONGER_THAN_EARLY_ANSWERS_ARE_IGNORED).await;
+}

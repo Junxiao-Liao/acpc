@@ -3,8 +3,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::pty::PtySessionHandle;
+use crate::waiting::{LONGEST_WAIT, at_least_the_longest_wait};
 use sha2::Digest;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 pub const ESC: &[u8] = b"\x1b[27u";
 pub const ENTER: &[u8] = b"\r";
@@ -17,7 +19,12 @@ pub const HOME: &[u8] = b"\x1b[H";
 pub const END: &[u8] = b"\x1b[F";
 pub const RIGHT: &[u8] = b"\x1b[C";
 pub const LEFT: &[u8] = b"\x1b[D";
-const KEY_DRAWN_WITHIN: Duration = Duration::from_secs(1);
+const COMPOSER_BETWEEN_TURNS: &str = "Type a message · / commands · @ files";
+const EXIT_HINT: &str = "Ctrl+C again to exit";
+const EFFECTS_OF_CTRL_C: [&str; 4] = [EXIT_HINT, "Message cleared", "cancelling", "Cancelled: "];
+const A_CLOSING_KEY_WAS_IGNORED_AFTER: Duration = Duration::from_secs(10);
+const ANOTHER_KEY_WAS_IGNORED_AFTER: Duration = Duration::from_secs(2);
+const AN_EFFECT_FOLLOWS_A_CHANGE_WITHIN: Duration = Duration::from_secs(1);
 const ENTER_FULL_SCREEN: &str = "\x1b[?1049h";
 const LEAVE_FULL_SCREEN: &str = "\x1b[?1049l";
 
@@ -40,21 +47,139 @@ fn marked_rows(screen: &str) -> Vec<String> {
         .collect()
 }
 
+pub async fn wait_until_screen(
+    pty: &PtySessionHandle,
+    awaited: &str,
+    holds: impl Fn(&str) -> bool,
+) -> anyhow::Result<String> {
+    pty.wait_until_screen(awaited, holds).await
+}
+
+pub async fn press_and_wait_until(
+    pty: &PtySessionHandle,
+    keys: &[u8],
+    awaited: &str,
+    holds: impl Fn(&str) -> bool,
+) -> anyhow::Result<String> {
+    anyhow::ensure!(
+        !holds(&pty.screen_text()),
+        "{awaited} was there before {:?} was pressed\n{}",
+        String::from_utf8_lossy(keys),
+        pty.diagnostic_report()
+    );
+    pty.write(keys)?;
+    pty.wait_until_screen(awaited, holds).await
+}
+
+pub async fn press_and_wait_for_text(
+    pty: &PtySessionHandle,
+    keys: &[u8],
+    text: &str,
+) -> anyhow::Result<String> {
+    press_and_wait_until(pty, keys, &format!("screen text {text:?}"), |screen| {
+        screen.contains(text)
+    })
+    .await
+}
+
+pub async fn press_and_wait_until_gone(
+    pty: &PtySessionHandle,
+    keys: &[u8],
+    text: &str,
+) -> anyhow::Result<String> {
+    press_and_wait_until(pty, keys, &format!("a screen without {text:?}"), |screen| {
+        !screen.contains(text)
+    })
+    .await
+}
+
 pub async fn press_and_wait_for_marked_row(
     pty: &PtySessionHandle,
     key: &[u8],
 ) -> anyhow::Result<()> {
     let before = marked_rows(&pty.screen_text());
-    pty.write(key)?;
-    let drawn_by = Instant::now() + KEY_DRAWN_WITHIN;
-    while Instant::now() < drawn_by {
-        settle(20).await;
-        let now = marked_rows(&pty.screen_text());
-        if now != before && now.len() >= before.len() {
-            break;
-        }
-    }
+    press_and_wait_until(pty, key, "another marked row", |screen| {
+        let now = marked_rows(screen);
+        now != before && now.len() >= before.len()
+    })
+    .await?;
     Ok(())
+}
+
+pub async fn wait_for_marked_row(pty: &PtySessionHandle, label: &str) -> anyhow::Result<String> {
+    let screen = pty
+        .wait_until_screen(&format!("a marked row with {label:?}"), |screen| {
+            focused_row_text(screen, label).is_some()
+        })
+        .await?;
+    Ok(focused_row_text(&screen, label).unwrap_or_default())
+}
+
+pub async fn prove_absent_once_shown(
+    pty: &PtySessionHandle,
+    absent: &[&str],
+    shown_later: &str,
+) -> anyhow::Result<String> {
+    let screen = pty
+        .wait_until_screen(&format!("screen text {shown_later:?}"), |screen| {
+            screen.contains(shown_later)
+        })
+        .await?;
+    for text in absent {
+        anyhow::ensure!(
+            !screen.contains(text),
+            "unexpected {text:?} on screen together with {shown_later:?}\n{}",
+            pty.diagnostic_report()
+        );
+    }
+    Ok(screen)
+}
+
+fn composer_shows(screen: &str, text: &str) -> bool {
+    let row = format!("▸ {}", text.trim_end());
+    screen.lines().any(|line| line.starts_with(&row))
+}
+
+pub async fn wait_for_composer_text(pty: &PtySessionHandle, text: &str) -> anyhow::Result<String> {
+    pty.wait_until_screen(&format!("{text:?} in the composer"), |screen| {
+        composer_shows(screen, text)
+    })
+    .await
+}
+
+pub async fn type_into_composer(pty: &PtySessionHandle, text: &str) -> anyhow::Result<String> {
+    pty.write_str(text)?;
+    wait_for_composer_text(pty, text).await
+}
+
+pub async fn clear_composer(pty: &PtySessionHandle, typed: &str) -> anyhow::Result<()> {
+    let keys = b"\x7f".repeat(typed.chars().count());
+    let awaited = format!("a composer without {typed:?}");
+    press_and_wait_until(pty, &keys, &awaited, |screen| {
+        !composer_shows(screen, typed)
+    })
+    .await?;
+    Ok(())
+}
+
+pub async fn send_and_wait_for_the_end(
+    pty: &PtySessionHandle,
+    message: &str,
+    answer: &str,
+) -> anyhow::Result<String> {
+    let keys = format!("{message}\r");
+    let awaited = format!("the answer {answer:?} and the end of the turn");
+    press_and_wait_until(pty, keys.as_bytes(), &awaited, |screen| {
+        screen.contains(answer) && screen.contains(COMPOSER_BETWEEN_TURNS)
+    })
+    .await
+}
+
+pub async fn open_every_gate(listener: TcpListener) -> anyhow::Result<()> {
+    loop {
+        let (mut gate, _) = listener.accept().await?;
+        gate.write_u8(1).await?;
+    }
 }
 
 pub async fn focus_row_down(
@@ -91,7 +216,6 @@ pub async fn type_bridge_token(
     pty.write(DOWN)?;
     pty.write_str(token)?;
     pty.write(DOWN)?;
-    settle(200).await;
     pty.write(ENTER)
 }
 
@@ -109,7 +233,7 @@ pub async fn hold_key_until_seen_repeatedly(
     needle: &str,
 ) -> anyhow::Result<()> {
     const REPEATS_WHILE_SEEN: usize = 12;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + LONGEST_WAIT;
     let mut seen = 0;
     while seen < REPEATS_WHILE_SEEN {
         anyhow::ensure!(
@@ -129,21 +253,13 @@ pub async fn wait_screen_clear(
     markers: &[&str],
     timeout_secs: u64,
 ) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        let screen = pty.screen_text();
-        if markers.iter().all(|marker| !screen.contains(marker)) {
-            pty.finish_drawing().await;
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            anyhow::bail!(
-                "timed out waiting for screen to clear {markers:?}\n{}",
-                pty.diagnostic_report()
-            );
-        }
-        settle(25).await;
-    }
+    let longest = at_least_the_longest_wait(timeout_secs);
+    let awaited = format!("a screen without {markers:?}");
+    pty.wait_until_screen_within(longest, &awaited, |screen| {
+        markers.iter().all(|marker| !screen.contains(marker))
+    })
+    .await?;
+    Ok(())
 }
 
 pub const END_OF_INPUT: &[u8] = if cfg!(windows) { b"\x1a" } else { b"\x04" };
@@ -167,36 +283,54 @@ pub fn assert_screen_absent(pty: &PtySessionHandle, needle: &str) {
 }
 
 pub async fn close_overlay_with_esc(pty: &PtySessionHandle, marker: &str) -> anyhow::Result<()> {
-    for _ in 0..5 {
-        if !pty.screen_text().contains(marker) {
-            return Ok(());
-        }
-        pty.write(ESC)?;
-        settle(300).await;
-    }
-    if pty.screen_text().contains(marker) {
-        anyhow::bail!(
-            "overlay marker {marker:?} still visible after Esc attempts\n{}",
-            pty.diagnostic_report()
-        );
-    }
+    press_and_wait_until_gone(pty, ESC, marker).await?;
     Ok(())
 }
 
 pub async fn exit_tui(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    for _ in 0..6 {
-        if is_closing(pty) {
-            return Ok(());
-        }
-        pty.write(CTRL_C)?;
-        for _ in 0..10 {
-            settle(50).await;
-            if is_closing(pty) {
-                return Ok(());
-            }
-        }
+    let deadline = Instant::now() + LONGEST_WAIT;
+    while !is_closing(pty) {
+        anyhow::ensure!(
+            Instant::now() < deadline,
+            "Ctrl+C does not end the app\n{}",
+            pty.diagnostic_report()
+        );
+        press_ctrl_c(pty).await?;
     }
     Ok(())
+}
+
+async fn press_ctrl_c(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    let before = pty.screen_text();
+    let may_close_now = before.contains(EXIT_HINT);
+    pty.write(CTRL_C)?;
+    let mut ignored_at = Instant::now()
+        + if may_close_now {
+            A_CLOSING_KEY_WAS_IGNORED_AFTER
+        } else {
+            ANOTHER_KEY_WAS_IGNORED_AFTER
+        };
+    while Instant::now() < ignored_at && !is_closing(pty) {
+        let screen = pty.screen_text();
+        let is_new = |effect: &&str| screen.contains(*effect) && !before.contains(*effect);
+        if EFFECTS_OF_CTRL_C.iter().any(is_new) {
+            break;
+        }
+        if without_clocks_and_spinners(&screen) != without_clocks_and_spinners(&before) {
+            ignored_at = ignored_at.min(Instant::now() + AN_EFFECT_FOLLOWS_A_CHANGE_WITHIN);
+        }
+        settle(5).await;
+    }
+    Ok(())
+}
+
+fn without_clocks_and_spinners(screen: &str) -> String {
+    screen
+        .chars()
+        .filter(|character| {
+            !character.is_ascii_digit() && !('\u{2800}'..='\u{28ff}').contains(character)
+        })
+        .collect()
 }
 
 fn is_closing(pty: &PtySessionHandle) -> bool {
@@ -320,7 +454,7 @@ pub struct StaticHttpServer {
 
 impl StaticHttpServer {
     pub async fn start(routes: Vec<(String, Vec<u8>)>) -> anyhow::Result<Self> {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
         let bodies: Arc<HashMap<String, Vec<u8>>> = Arc::new(routes.into_iter().collect());
         let task = tokio::spawn(async move {

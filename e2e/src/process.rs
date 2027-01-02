@@ -5,8 +5,10 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 use crate::failure_details::{ShownAsyncCommand, show};
+use crate::waiting::{LONGEST_WAIT, at_least_the_longest_wait, wait_at_most};
 
 pub struct ChildGuard {
     child: Box<dyn process_wrap::tokio::ChildWrapper>,
@@ -203,11 +205,23 @@ async fn drain_stream(
     }
 }
 
+pub(crate) async fn read_the_last_output(readers: &mut Vec<JoinHandle<()>>) -> anyhow::Result<()> {
+    let all = async {
+        for reader in readers.drain(..) {
+            let _ = reader.await;
+        }
+    };
+    tokio::time::timeout(LONGEST_WAIT, all)
+        .await
+        .map_err(|_| anyhow::anyhow!("the process ended but another one keeps its output open"))
+}
+
 pub struct CliSession {
     guard: ChildGuard,
     stdin: Option<tokio::process::ChildStdin>,
     stderr: Arc<StreamCapture>,
     stdout: Arc<StreamCapture>,
+    readers: Vec<JoinHandle<()>>,
 }
 
 pub struct CliOutcome {
@@ -267,21 +281,24 @@ impl CliSession {
             .ok_or_else(|| anyhow::anyhow!("stderr unavailable"))?;
         let stdout_capture = Arc::new(StreamCapture::new());
         let stderr_capture = Arc::new(StreamCapture::new());
-        tokio::spawn(drain_stream(
-            format!("{id} stdout"),
-            stdout,
-            Arc::clone(&stdout_capture),
-        ));
-        tokio::spawn(drain_stream(
-            format!("{id} stderr"),
-            stderr,
-            Arc::clone(&stderr_capture),
-        ));
+        let readers = vec![
+            tokio::spawn(drain_stream(
+                format!("{id} stdout"),
+                stdout,
+                Arc::clone(&stdout_capture),
+            )),
+            tokio::spawn(drain_stream(
+                format!("{id} stderr"),
+                stderr,
+                Arc::clone(&stderr_capture),
+            )),
+        ];
         Ok(Self {
             guard,
             stdin: Some(stdin),
             stderr: stderr_capture,
             stdout: stdout_capture,
+            readers,
         })
     }
 
@@ -326,7 +343,7 @@ impl CliSession {
                     })
                 },
                 "complete logical session ID",
-                Duration::from_secs(timeout_secs),
+                at_least_the_longest_wait(timeout_secs),
             )
             .await
     }
@@ -338,7 +355,11 @@ impl CliSession {
         timeout_secs: u64,
     ) -> anyhow::Result<()> {
         self.stderr
-            .wait_for(needle.as_bytes(), count, Duration::from_secs(timeout_secs))
+            .wait_for(
+                needle.as_bytes(),
+                count,
+                at_least_the_longest_wait(timeout_secs),
+            )
             .await
     }
 
@@ -349,7 +370,11 @@ impl CliSession {
         timeout_secs: u64,
     ) -> anyhow::Result<()> {
         self.stdout
-            .wait_for(needle.as_bytes(), count, Duration::from_secs(timeout_secs))
+            .wait_for(
+                needle.as_bytes(),
+                count,
+                at_least_the_longest_wait(timeout_secs),
+            )
             .await
     }
 
@@ -366,44 +391,27 @@ impl CliSession {
     }
 
     pub async fn wait_exit(mut self, timeout_secs: u64) -> anyhow::Result<CliOutcome> {
-        drop(self.stdin.take());
-        let status =
-            match tokio::time::timeout(Duration::from_secs(timeout_secs), self.guard.child.wait())
-                .await
-            {
-                Ok(status) => status?,
-                Err(_) => {
-                    self.guard.terminate().await;
-                    anyhow::bail!(
-                        "process did not exit within {timeout_secs}s; stderr: {}",
-                        self.stderr_so_far()
-                    );
-                }
-            };
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        show("ended", &status.to_string());
-        Ok(CliOutcome {
-            status,
-            stdout: self.stdout_so_far(),
-            stderr: self.stderr_so_far(),
-        })
+        self.close_stdin();
+        self.wait_exit_keep_stdin(timeout_secs).await
     }
 
     pub async fn wait_exit_keep_stdin(mut self, timeout_secs: u64) -> anyhow::Result<CliOutcome> {
-        let status =
-            match tokio::time::timeout(Duration::from_secs(timeout_secs), self.guard.child.wait())
-                .await
-            {
-                Ok(status) => status?,
-                Err(_) => {
-                    self.guard.terminate().await;
-                    anyhow::bail!(
-                        "process did not exit within {timeout_secs}s; stderr: {}",
-                        self.stderr_so_far()
-                    );
-                }
-            };
-        tokio::time::sleep(Duration::from_millis(120)).await;
+        let status = match tokio::time::timeout(
+            at_least_the_longest_wait(timeout_secs),
+            self.guard.child.wait(),
+        )
+        .await
+        {
+            Ok(status) => status?,
+            Err(_) => {
+                self.guard.terminate().await;
+                anyhow::bail!(
+                    "process did not exit in time; stderr: {}",
+                    self.stderr_so_far()
+                );
+            }
+        };
+        read_the_last_output(&mut self.readers).await?;
         show("ended", &status.to_string());
         Ok(CliOutcome {
             status,
@@ -434,9 +442,12 @@ pub async fn run_acpc_env(
     for (key, value) in env {
         command.env(key, value);
     }
-    let output = tokio::time::timeout(Duration::from_secs(timeout_secs), command.shown_output())
-        .await
-        .map_err(|_| anyhow::anyhow!("acpc run timed out after {timeout_secs}s"))??;
+    let output = tokio::time::timeout(
+        at_least_the_longest_wait(timeout_secs),
+        command.shown_output(),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("acpc run did not end in time"))??;
     Ok(CliOutcome {
         status: output.status,
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -474,20 +485,20 @@ pub fn descendant_pids(pid: u32) -> Vec<u32> {
 }
 
 pub async fn wait_for_path(path: &Path, timeout_secs: u64) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        if path.exists() {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            anyhow::bail!("timed out waiting for {}", path.display());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let longest = at_least_the_longest_wait(timeout_secs);
+    wait_at_most(
+        longest,
+        &format!("the file {}", path.display()),
+        async || {
+            anyhow::ensure!(path.exists(), "no such file");
+            Ok(())
+        },
+    )
+    .await
 }
 
 pub async fn wait_for_pid_exit(pid: u32, timeout_secs: u64) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let deadline = Instant::now() + at_least_the_longest_wait(timeout_secs);
     while crate::process_alive(pid) {
         if Instant::now() >= deadline {
             return false;

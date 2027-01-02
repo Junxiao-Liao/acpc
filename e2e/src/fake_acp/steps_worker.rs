@@ -5,6 +5,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::fake_acp_runtime::{Shared, StepContext, expand_with_vars};
 use crate::fake_acp_spec::WorkerCommandStep;
+use crate::waiting::LONGER_THAN_A_TEST_WAITS;
 
 pub(crate) async fn run_worker_command(
     shared: &Arc<Shared>,
@@ -51,9 +52,7 @@ pub(crate) async fn run_worker_command(
         }
     }
     let output =
-        match tokio::time::timeout(std::time::Duration::from_secs(12), child.wait_with_output())
-            .await
-        {
+        match tokio::time::timeout(LONGER_THAN_A_TEST_WAITS, child.wait_with_output()).await {
             Ok(Ok(output)) => output,
             Ok(Err(error)) => {
                 shared.violation(format!("acpc-worker wait failed: {error}"));
