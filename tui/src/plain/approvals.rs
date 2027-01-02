@@ -133,19 +133,20 @@ pub(crate) async fn drive_queued_turn(
     let events = broker.subscribe();
     let turn_over = CancellationToken::new();
     let prompt = async {
-        prompt.await?;
+        let ended = prompt.await;
         turn_over.cancel();
-        Ok(())
+        Ok(ended)
     };
     let result = tokio::try_join!(
         prompt,
         decisions.follow_input(turn, lines, bridge, events, &turn_over)
-    );
+    )
+    .and_then(|(ended, ())| ended);
     if result.is_err() {
         cancel_all(broker).await.ok();
         queue.finish(turn.id, TurnOutcome::Failed).await.ok();
     }
-    result.map(|_| ())
+    result
 }
 
 async fn handle_input_line(
