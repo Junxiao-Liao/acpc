@@ -1,7 +1,7 @@
 use acpc_e2e::failure_details::ShownCommand;
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use acpc_e2e::deploy_support::run_output;
 use acpc_e2e::hosted_support::cloud_runtime::private_folder;
@@ -39,7 +39,7 @@ pub struct RealRuntime {
 pub async fn podman(args: Vec<String>) -> anyhow::Result<std::process::Output> {
     let mut command = Command::new("podman");
     command.args(args);
-    timeout(Duration::from_secs(30), run_output(&mut command))
+    timeout(LONGEST_WAIT, run_output(&mut command))
         .await
         .context("podman command timed out")?
 }

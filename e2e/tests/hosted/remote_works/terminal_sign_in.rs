@@ -4,7 +4,10 @@ use acpc_e2e::hosted_support::public_address::PublicAddress;
 use acpc_e2e::hosted_support::{HostedFixture, NAME, PASSWORD, native_auth};
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
 use acpc_e2e::resolve_acpc_bin;
-use acpc_e2e::tui_support::{DOWN, ENTER, ESC, RIGHT, UP, exit_tui, settle, wait_screen};
+use acpc_e2e::tui_support::{
+    DOWN, ENTER, ESC, RIGHT, UP, exit_tui, press_and_wait_for_text, press_and_wait_until_gone,
+    wait_screen,
+};
 use anyhow::Context;
 use reqwest::{Method, StatusCode};
 use serde_json::Value;
@@ -26,11 +29,16 @@ fn spawn_acpc(world: &AcpcWorld, cols: u16, rows: u16) -> anyhow::Result<PtySess
 }
 
 async fn type_line(pty: &PtySessionHandle, text: &str) -> anyhow::Result<()> {
-    pty.write_str(text)?;
-    settle(100).await;
-    pty.write(ENTER)?;
-    settle(100).await;
-    Ok(())
+    type_and_enter(pty, text, &text[text.len().saturating_sub(20)..]).await
+}
+
+async fn type_password(pty: &PtySessionHandle, password: &str) -> anyhow::Result<()> {
+    type_and_enter(pty, password, &"•".repeat(password.len())).await
+}
+
+async fn type_and_enter(pty: &PtySessionHandle, text: &str, shown: &str) -> anyhow::Result<()> {
+    press_and_wait_for_text(pty, text.as_bytes(), shown).await?;
+    pty.write(ENTER)
 }
 
 #[tokio::test]
@@ -54,14 +62,14 @@ async fn the_remote_control_screen_signs_in_and_remembers_it() -> anyhow::Result
     pty.write(ENTER)?;
     wait_screen(&pty, "Web address, name and password are required.", 8).await?;
     type_line(&pty, NAME).await?;
-    type_line(&pty, "a wrong password").await?;
+    type_password(&pty, "a wrong password").await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Not signed in: the name or the password is wrong", 8).await?;
     assert!(!saved_token.exists(), "a refused password saved a token");
     assert!(!pty.screen_text().contains("a wrong password"));
     pty.write(UP)?;
-    pty.write(&[0x7f; 16])?;
-    type_line(&pty, PASSWORD).await?;
+    press_and_wait_until_gone(&pty, &[0x7f; 16], "•").await?;
+    type_password(&pty, PASSWORD).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Remote control · connected", 10).await?;
     wait_screen(&pty, "/#/session/", 5).await?;

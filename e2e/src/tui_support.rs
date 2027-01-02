@@ -32,10 +32,6 @@ const BETWEEN_TWO_LOOKS: Duration = Duration::from_millis(5);
 const ENTER_FULL_SCREEN: &str = "\x1b[?1049h";
 const LEAVE_FULL_SCREEN: &str = "\x1b[?1049l";
 
-pub async fn settle(millis: u64) {
-    tokio::time::sleep(Duration::from_millis(millis)).await;
-}
-
 pub fn focused_row_text(screen: &str, label: &str) -> Option<String> {
     screen
         .lines()

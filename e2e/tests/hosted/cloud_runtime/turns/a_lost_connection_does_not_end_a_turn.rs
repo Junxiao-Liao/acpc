@@ -1,4 +1,5 @@
 use super::super::support::*;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 #[tokio::test]
 async fn a_lost_connection_does_not_end_a_turn() -> anyhow::Result<()> {
@@ -22,7 +23,7 @@ async fn a_lost_connection_does_not_end_a_turn() -> anyhow::Result<()> {
     )
     .await?;
     let mut terminal = None;
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + LONGEST_WAIT;
     while Instant::now() < deadline {
         let data = expect_sse_data(&mut view, "preview", SSE_WINDOW).await?;
         if data.get("request_id") == Some(&json!(disconnect_id))
@@ -44,7 +45,7 @@ async fn a_lost_connection_does_not_end_a_turn() -> anyhow::Result<()> {
     );
     drop(view);
     drop(disconnected);
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + LONGEST_WAIT;
     let mut committed = false;
     while Instant::now() < deadline {
         let count = events(host, &chat, token, disconnect_head).await?.len();

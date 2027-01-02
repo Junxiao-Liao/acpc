@@ -1,3 +1,4 @@
+use crate::waiting::LONGEST_WAIT;
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
@@ -7,7 +8,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
+const PUSH_TIMEOUT: Duration = LONGEST_WAIT;
 const MAX_HEAD_BYTES: usize = 16 * 1024;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 

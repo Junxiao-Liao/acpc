@@ -1,17 +1,20 @@
+use acpc_e2e::hosted_support::agent_turns::HELD_TURN;
+
 use super::super::support::*;
 
 async fn assert_both_previews_follow_attempt(
-    host: &CloudHost,
+    boot: &CloudBoot,
     chat: &str,
-    token: &str,
     request_id: Uuid,
 ) -> anyhow::Result<()> {
+    let (host, token) = (&boot.host, &boot.token);
     let mut first_view = host
         .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)
         .await?;
     let mut second_view = host
         .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)
         .await?;
+    std::fs::write(boot.runtime_dir.join("release"), "")?;
     let mut seen = Vec::<String>::new();
     let deadline = Instant::now() + SSE_WINDOW;
     while Instant::now() < deadline && !seen.iter().any(|status| status == "saved") {
@@ -41,19 +44,20 @@ async fn a_repeated_request_is_one_turn() -> anyhow::Result<()> {
     let chat = id_text(&chat)?;
     let slow_after = current_head(host, &chat, token).await?;
     let request_id = Uuid::new_v4();
+    let text = format!("{HELD_TURN}release");
     let handle = spawn_post_turn(
         host,
         TurnRequest {
             chat: &chat,
             token,
-            text: "slow answer",
+            text: &text,
             after_seq: slow_after,
             request_id: Some(request_id),
-            wait: Duration::from_secs(20),
+            wait: TURN_TIMEOUT,
         },
     );
     wait_attempt_visible(host, &chat, token, request_id, &["starting", "generating"]).await?;
-    assert_both_previews_follow_attempt(host, &chat, token, request_id).await?;
+    assert_both_previews_follow_attempt(&boot, &chat, request_id).await?;
     let (status, committed) = finish_post(handle).await?;
     ensure!(status == StatusCode::OK, "{status} {committed}");
     let final_attempt = wait_attempt_finished(host, &chat, token, request_id).await?;
@@ -80,7 +84,7 @@ async fn a_repeated_request_is_one_turn() -> anyhow::Result<()> {
         TurnRequest {
             chat: &chat,
             token,
-            text: "slow answer",
+            text: &text,
             after_seq: slow_after,
             request_id: Some(request_id),
             wait: TURN_TIMEOUT,

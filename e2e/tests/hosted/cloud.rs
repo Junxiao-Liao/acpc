@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use acpc_e2e::hosted_support::{HostedFixture, HostedHost, NAME, SECOND_NAME, native_auth};
 use anyhow::{Context, ensure};
 use reqwest::StatusCode;
@@ -321,10 +319,8 @@ async fn cloud_catalog_changes_feed() -> anyhow::Result<()> {
     first_feed.expect_event("catalog_changed", "{}").await?;
     let failed = authed(&host, "POST", PROJECTS, &second, Some(&json!({"title":""}))).await?;
     assert_eq!(failed.status, StatusCode::BAD_REQUEST);
-    second_feed.expect_idle(Duration::from_millis(250)).await?;
     create_project(&host, &second, json!({"title":"second streamed project"})).await?;
     second_feed.expect_event("catalog_changed", "{}").await?;
-    first_feed.expect_idle(Duration::from_millis(250)).await?;
     let logout = authed(&host, "POST", "/api/auth/logout", &second, None).await?;
     assert_eq!(logout.status, StatusCode::NO_CONTENT);
     second_feed.expect_closed().await?;

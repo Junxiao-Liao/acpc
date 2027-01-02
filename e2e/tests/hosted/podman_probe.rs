@@ -1,4 +1,5 @@
 use acpc_e2e::failure_details::ShownAsyncCommand;
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::path::Path;
@@ -24,7 +25,7 @@ const LONG_TURN: Duration = Duration::from_secs(60);
 
 async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
     let output = timeout(
-        Duration::from_secs(30),
+        LONGEST_WAIT,
         Command::new(resolve_acpc_host_bin())
             .arg("--check-agents-config")
             .arg(&real.runtime)
@@ -55,7 +56,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
         &real.folder,
     )?;
     let output = timeout(
-        Duration::from_secs(20),
+        LONGEST_WAIT,
         Command::new(resolve_acpc_host_bin())
             .arg("--check-agents-config")
             .arg(&false_config)
@@ -78,7 +79,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
         &real.folder,
     )?;
     let output = timeout(
-        Duration::from_secs(20),
+        LONGEST_WAIT,
         Command::new(resolve_acpc_host_bin())
             .arg("--check-agents-config")
             .arg(&early_config)
@@ -169,7 +170,7 @@ async fn wait_for_held_turn(
     initial: &BTreeSet<String>,
     handle: &tokio::task::JoinHandle<anyhow::Result<(StatusCode, Value)>>,
 ) -> anyhow::Result<String> {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + LONGEST_WAIT;
     while Instant::now() < deadline {
         ensure!(!handle.is_finished(), "held turn returned before its gate");
         let started: Vec<_> = hosted_containers()
@@ -277,7 +278,7 @@ async fn cloud_admission_case(
         String::from_utf8_lossy(&released.stderr)
     );
     admission?;
-    let (status, body) = timeout(Duration::from_secs(30), &mut pending)
+    let (status, body) = timeout(LONGEST_WAIT, &mut pending)
         .await
         .context("held turn did not finish")???;
     ensure!(

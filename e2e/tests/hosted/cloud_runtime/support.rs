@@ -6,6 +6,7 @@ pub use acpc_e2e::hosted_support::cloud_runtime::{
 };
 pub use acpc_e2e::hosted_support::{ADMIN, NAME, SECOND_NAME};
 pub use acpc_e2e::resolve_acpc_host_bin;
+use acpc_e2e::waiting::LONGEST_WAIT;
 pub use anyhow::{Context, ensure};
 pub use reqwest::{Method, StatusCode};
 pub use serde_json::{Value, json};
@@ -17,9 +18,9 @@ pub use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub use tokio::task::JoinHandle;
 pub use tokio::time::{Instant, timeout};
 pub use uuid::Uuid;
-pub const TURN_TIMEOUT: Duration = Duration::from_secs(15);
+pub const TURN_TIMEOUT: Duration = LONGEST_WAIT;
 pub const LONG_TURN_TIMEOUT: Duration = Duration::from_secs(60);
-pub const SSE_WINDOW: Duration = Duration::from_secs(6);
+pub const SSE_WINDOW: Duration = LONGEST_WAIT;
 pub struct CloudBoot {
     pub directory: TempDir,
     pub runtime_dir: PathBuf,
@@ -97,7 +98,7 @@ pub async fn wait_attempt_visible(
     request_id: Uuid,
     statuses: &[&str],
 ) -> anyhow::Result<Value> {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + LONGEST_WAIT;
     while Instant::now() < deadline {
         if let Ok((status, body)) = attempt(host, chat, token, request_id).await
             && status == StatusCode::OK
@@ -131,7 +132,7 @@ pub async fn expect_sse_data(
 pub async fn finish_post(
     handle: JoinHandle<anyhow::Result<(StatusCode, Value)>>,
 ) -> anyhow::Result<(StatusCode, Value)> {
-    timeout(Duration::from_secs(15), handle)
+    timeout(LONGEST_WAIT, handle)
         .await
         .context("posted turn did not finish")??
 }

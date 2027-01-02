@@ -1,7 +1,8 @@
 use super::support::*;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 async fn wait_for_slow_change(boot: &CloudBoot, value: &str) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + LONGEST_WAIT;
     while Instant::now() < deadline {
         if read_text_or_empty(&boot.runtime_dir.join("slow-changes.txt"))
             .lines()
@@ -70,7 +71,7 @@ async fn a_changed_choice_is_kept_after_a_disconnect() -> anyhow::Result<()> {
             .await?;
         wait_for_slow_change(&boot, chosen).await?;
         drop(client);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + LONGEST_WAIT;
         let mut listed = listed_controls(&boot, &work).await?;
         while !listed.contains(shown) && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;

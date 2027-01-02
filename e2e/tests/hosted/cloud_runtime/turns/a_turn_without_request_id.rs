@@ -1,4 +1,7 @@
+use acpc_e2e::hosted_support::agent_turns::HELD_TURN;
+
 use super::super::support::*;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 #[tokio::test]
 async fn a_turn_without_request_id() -> anyhow::Result<()> {
@@ -13,17 +16,17 @@ async fn a_turn_without_request_id() -> anyhow::Result<()> {
         TurnRequest {
             chat: &chat,
             token,
-            text: "slow answer",
+            text: &format!("{HELD_TURN}release"),
             after_seq: immediate_head,
             request_id: None,
-            wait: Duration::from_secs(20),
+            wait: TURN_TIMEOUT,
         },
     );
     let mut view = host
         .open_sse(&format!("/api/cloud/chats/{chat}/preview"), token)
         .await?;
     let mut immediate_seen = None;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + LONGEST_WAIT;
     while Instant::now() < deadline {
         let data = expect_sse_data(&mut view, "preview", SSE_WINDOW).await?;
         let active = data
@@ -38,6 +41,7 @@ async fn a_turn_without_request_id() -> anyhow::Result<()> {
         }
     }
     drop(view);
+    std::fs::write(boot.runtime_dir.join("release"), "")?;
     let seen = immediate_seen.context("attempt without a request id was not visible")?;
     ensure!(
         seen.get("turn_id")

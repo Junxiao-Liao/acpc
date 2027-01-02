@@ -36,19 +36,6 @@ impl EventFeed {
         Ok(())
     }
 
-    pub async fn expect_idle(&mut self, window: Duration) -> anyhow::Result<()> {
-        ensure!(
-            self.buffer.is_empty(),
-            "stream has unconsumed buffered bytes"
-        );
-        match timeout(window, self.response.chunk()).await {
-            Err(_) => Ok(()),
-            Ok(Ok(None)) => bail!("stream closed while expecting silence"),
-            Ok(Ok(Some(chunk))) => bail!("unexpected stream bytes: {chunk:?}"),
-            Ok(Err(error)) => Err(error.into()),
-        }
-    }
-
     pub async fn expect_closed(&mut self) -> anyhow::Result<()> {
         ensure!(
             self.buffer.is_empty(),

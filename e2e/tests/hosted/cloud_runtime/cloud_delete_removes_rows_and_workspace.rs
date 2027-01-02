@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 const CHAT_TABLES: [(&str, &str); 10] = [
     ("chats", "id"),
@@ -160,7 +161,7 @@ async fn seed_probe_rows(
 }
 
 async fn wait_paths_removed(paths: &[PathBuf]) -> anyhow::Result<()> {
-    timeout(Duration::from_secs(5), async {
+    timeout(LONGEST_WAIT, async {
         loop {
             if paths.iter().all(|path| !path.exists()) {
                 return;

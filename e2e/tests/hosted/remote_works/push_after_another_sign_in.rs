@@ -1,6 +1,8 @@
 use acpc_e2e::hosted_support::{SECOND_NAME, native_auth};
 
-use super::hosted_bridge_push_and_projects::{authed, work_event};
+use super::hosted_bridge_push_and_projects::{
+    agent_update_event, authed, snapshot_at_head, work_event,
+};
 use super::support::*;
 
 #[tokio::test]
@@ -23,8 +25,10 @@ async fn a_browser_gets_the_requests_of_the_person_who_signed_in_last() -> anyho
     let mut decisions = Vec::new();
     let mut bridges = Vec::new();
     for token in [&first, &second] {
-        let (mut bridge, work) = register_bridge(&host, token).await?;
-        sleep(Duration::from_millis(1500)).await;
+        let (mut bridge, work) = register_bridge_with(&host, token, &json!({"head":1})).await?;
+        bridge
+            .send_json(&agent_update_event(work, 1, "at work"))
+            .await?;
         let decision = Uuid::new_v4();
         let card = json!({
             "decision_id":decision,
@@ -36,11 +40,12 @@ async fn a_browser_gets_the_requests_of_the_person_who_signed_in_last() -> anyho
         bridge
             .send_json(&work_event(
                 work,
-                1,
+                2,
                 "permission_requested",
                 &json!({"card":card}),
             ))
             .await?;
+        snapshot_at_head(&host, token, work, 2).await?;
         decisions.push(decision.simple().to_string());
         bridges.push(bridge);
     }

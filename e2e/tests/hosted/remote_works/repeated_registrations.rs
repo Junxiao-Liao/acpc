@@ -1,4 +1,5 @@
 use acpc_e2e::hosted_support::{HostedFixture, HostedHost, NAME, SECOND_NAME, native_auth};
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 use super::hosted_bridge_push_and_projects::{
     agent_update_event, snapshot_at_head, spawn_post, work_event,
@@ -89,7 +90,7 @@ async fn a_call_ends_when_its_computer_goes_away() -> anyhow::Result<()> {
     let waiting = spawn_post(&host, &token, &path, json!({"harness":"other"}));
     assert_eq!(bridge.next_message().await?["type"], "switch_harness");
     drop(bridge);
-    let (status, reason) = timeout(Duration::from_secs(5), waiting).await???;
+    let (status, reason) = timeout(LONGEST_WAIT, waiting).await???;
     assert_eq!(status, StatusCode::GONE, "{reason}");
     assert_eq!(reason, "remote work disconnected");
     Ok(())

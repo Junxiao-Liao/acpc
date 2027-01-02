@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
-const DEADLINE: Duration = Duration::from_secs(10);
+const DEADLINE: Duration = LONGEST_WAIT;
 const PROMPT_TEXT: &str = "hold this secret turn open";
 const CHATS_PER_PERSON: usize = 32;
 
@@ -206,7 +207,7 @@ fn pids_with_environ_needle(needle: &[u8]) -> Vec<u32> {
 
 async fn assert_no_container_orphans(scenario: &Path) -> anyhow::Result<()> {
     let needle = scenario.display().to_string().into_bytes();
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + LONGEST_WAIT;
     loop {
         let hits = pids_with_environ_needle(&needle);
         if hits.is_empty() {
@@ -221,7 +222,7 @@ async fn assert_no_container_orphans(scenario: &Path) -> anyhow::Result<()> {
 
 async fn assert_container_scan_matches(scenario: &Path) -> anyhow::Result<()> {
     let needle = scenario.display().to_string().into_bytes();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + LONGEST_WAIT;
     loop {
         let hits = pids_with_environ_needle(&needle);
         if !hits.is_empty() {

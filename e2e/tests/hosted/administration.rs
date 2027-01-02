@@ -1,3 +1,4 @@
+use acpc_e2e::waiting::LONGEST_WAIT;
 use acpc_e2e::hosted_support::{
     ADMIN, HostedFixture, HostedHost, NAME, PASSWORD, native_auth, post_sign_in,
 };
@@ -64,7 +65,7 @@ async fn the_admin_adds_and_removes_people() -> anyhow::Result<()> {
     assert_eq!(remove(&host, &admin, NAME).await?, StatusCode::OK);
     assert_eq!(session(&host, &friend).await?.0, StatusCode::UNAUTHORIZED);
     let ended = async { while let Ok(Some(_)) = stream.chunk().await {} };
-    tokio::time::timeout(std::time::Duration::from_secs(5), ended).await?;
+    tokio::time::timeout(LONGEST_WAIT, ended).await?;
 
     host.stop().await?;
     let host = fixture.start().await?;

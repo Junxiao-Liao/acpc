@@ -1,4 +1,5 @@
 use acpc_e2e::hosted_support::HostedHost;
+use acpc_e2e::waiting::LONGEST_WAIT;
 use anyhow::{Context, ensure};
 use reqwest::{Response, StatusCode, header};
 use std::time::Duration;
@@ -7,7 +8,7 @@ use tokio::time::timeout;
 use super::remote_works::support::register_bridge;
 
 const LIVE_CHANGES: &str = "/api/live/changes";
-const DEADLINE: Duration = Duration::from_secs(20);
+const DEADLINE: Duration = LONGEST_WAIT;
 
 async fn open(host: &HostedHost, path: &str, token: Option<&str>) -> anyhow::Result<Response> {
     let request = host

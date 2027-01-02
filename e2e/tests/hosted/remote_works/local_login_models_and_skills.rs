@@ -1,7 +1,12 @@
 use acpc_e2e::failure_details::ShownCommand;
+use acpc_e2e::waiting::wait_until;
 use std::path::Path;
 
 use super::support::*;
+
+fn login_may_end(world: &AcpcWorld) -> std::path::PathBuf {
+    world.path("login-may-end")
+}
 
 pub fn seed_demo_harness(world: &AcpcWorld) -> anyhow::Result<()> {
     let mut scenario = Scenario::v2();
@@ -21,10 +26,13 @@ pub fn seed_demo_harness(world: &AcpcWorld) -> anyhow::Result<()> {
     let login_script = world.path("login.sh");
     std::fs::write(
         &login_script,
-        "echo 'Key sk-0123456789abcdefghij, password=hunter2, task-force sk-shop'\n\
+        format!(
+            "echo 'Key sk-0123456789abcdefghij, password=hunter2, task-force sk-shop'\n\
          echo 'Visit https://auth.example.invalid/desk-task-1?code=a1 and enter code: ABCD-1234'\n\
          echo 'Authorization: Bearer abc.def.ghi and \"access_token\": \"tok-1\" stay hidden'\n\
-         sleep 0.35\necho 'Authorized'\n",
+         while [ ! -e '{}' ]; do sleep 0.05; done\necho 'Authorized'\n",
+            login_may_end(world).display()
+        ),
     )?;
     let mut command = std::process::Command::new(resolve_acpc_bin());
     command
@@ -91,6 +99,7 @@ pub async fn launch_local_host(
 async fn assert_login_succeeds_without_leaking(
     host: &LocalHost,
     token: &str,
+    login_may_end: &Path,
 ) -> anyhow::Result<()> {
     let client = &host.client;
     let base = &host.base;
@@ -107,9 +116,8 @@ async fn assert_login_succeeds_without_leaking(
     let attempt_id = login_start["attempt_id"]
         .as_str()
         .context("missing login attempt id")?;
-    let mut succeeded = false;
-    let mut shown = Vec::new();
-    for _ in 0..40 {
+    let masked = json!("Authorization: Bearer *** and \"access_token\": \"***\" stay hidden");
+    wait_until("the end of the sign-in", async || {
         let (status, polled) = api_json(
             client,
             base,
@@ -130,19 +138,14 @@ async fn assert_login_succeeds_without_leaking(
                 "https://auth.example.invalid/desk-task-1?code=a1"
             );
             assert_eq!(polled["status"]["code"], "ABCD-1234");
-            shown.push(polled["status"]["message"].clone());
+            if polled["status"]["message"] == masked {
+                std::fs::write(login_may_end, "now")?;
+            }
         }
-        if polled["status"]["state"] == "succeeded" {
-            succeeded = true;
-            break;
-        }
-        sleep(Duration::from_millis(100)).await;
-    }
-    assert!(succeeded, "harness login did not complete");
-    let masked = json!("Authorization: Bearer *** and \"access_token\": \"***\" stay hidden");
-    assert!(shown.contains(&masked), "{shown:?}");
-
-    Ok(())
+        ensure!(polled["status"]["state"] == "succeeded", "{polled}");
+        Ok(())
+    })
+    .await
 }
 
 async fn assert_model_search_and_switch(
@@ -223,7 +226,7 @@ pub async fn verify_local_login_models_and_skills() -> anyhow::Result<()> {
         "{names:?}"
     );
 
-    assert_login_succeeds_without_leaking(&host, &token).await?;
+    assert_login_succeeds_without_leaking(&host, &token, &login_may_end(&world)).await?;
     let (status, created) = api_json(
         client,
         base,

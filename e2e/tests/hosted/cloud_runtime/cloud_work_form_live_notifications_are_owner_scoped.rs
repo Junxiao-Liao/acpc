@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::waiting::LONGEST_WAIT;
 
 pub fn json_truthy(value: Option<&Value>) -> bool {
     match value {
@@ -18,7 +19,7 @@ async fn wait_for_form_attention(
     token: &str,
     work: &str,
 ) -> anyhow::Result<String> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + LONGEST_WAIT;
     let mut form_id = None;
     let mut last_attention = Value::Null;
     while Instant::now() < deadline {
@@ -74,10 +75,6 @@ async fn cloud_work_form_live_notifications_are_owner_scoped() -> anyhow::Result
     let work = id_text(&created)?;
     let data = expect_sse_data(&mut owner_live, "live_changed", SSE_WINDOW).await?;
     ensure!(data == json!({}), "{data}");
-    foreign_live
-        .expect_idle(Duration::from_millis(150))
-        .await
-        .context("foreign owner received work live notification")?;
     let (status, accepted) = host
         .api_json(
             Method::POST,
@@ -120,5 +117,14 @@ async fn cloud_work_form_live_notifications_are_owner_scoped() -> anyhow::Result
     ensure!(status == StatusCode::NO_CONTENT, "{status} {closed}");
     let data = expect_sse_data(&mut owner_live, "live_changed", SSE_WINDOW).await?;
     ensure!(data == json!({}), "{data}");
+    let (status, signed_out) = host
+        .api_json(Method::POST, "/api/auth/logout", &foreign, None)
+        .await?;
+    ensure!(status == StatusCode::NO_CONTENT, "{status} {signed_out}");
+    let received = foreign_live.next_event(SSE_WINDOW).await?;
+    ensure!(
+        received.is_none(),
+        "foreign owner received a live notification: {received:?}"
+    );
     Ok(())
 }

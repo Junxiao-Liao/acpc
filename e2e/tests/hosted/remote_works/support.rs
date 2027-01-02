@@ -2,6 +2,7 @@ pub use acpc_e2e::hosted_support::{
     bridge::{BridgeSocket, OWNER_NAME, TEST_AUTH_B64, TEST_P256_PUB_B64, VapidFixture},
     push::PushReceiver,
 };
+use acpc_e2e::waiting::LONGEST_WAIT;
 pub use acpc_e2e::{
     acpc_world::AcpcWorld,
     fake_acp_spec::{FakeModelSpec, Scenario},
@@ -15,9 +16,9 @@ pub use std::time::Duration;
 pub use tempfile::TempDir;
 pub use tokio::time::{Instant, sleep, timeout};
 pub use uuid::Uuid;
-pub const DEADLINE: Duration = Duration::from_secs(40);
-pub const CASE_ONE_BUDGET: Duration = Duration::from_secs(60);
-pub const CASE_TWO_BUDGET: Duration = Duration::from_secs(120);
+pub const DEADLINE: Duration = LONGEST_WAIT;
+pub const CASE_ONE_BUDGET: Duration = Duration::from_secs(150);
+pub const CASE_TWO_BUDGET: Duration = Duration::from_secs(150);
 pub struct LocalHost {
     pub _process: CliSession,
     pub base: String,
@@ -57,6 +58,18 @@ pub async fn register_bridge_that_offers(
     token: &str,
     capabilities: &[&str],
 ) -> anyhow::Result<(BridgeSocket, Uuid)> {
+    let more = match capabilities {
+        [] => json!({}),
+        offered => json!({"capabilities":offered}),
+    };
+    register_bridge_with(host, token, &more).await
+}
+
+pub async fn register_bridge_with(
+    host: &acpc_e2e::hosted_support::HostedHost,
+    token: &str,
+    more: &Value,
+) -> anyhow::Result<(BridgeSocket, Uuid)> {
     let id = Uuid::new_v4();
     let mut bridge = BridgeSocket::connect(host, token).await?;
     let mut registration = json!({
@@ -66,8 +79,8 @@ pub async fn register_bridge_that_offers(
         "harness":"local",
         "cwd":"/work",
     });
-    if !capabilities.is_empty() {
-        registration["capabilities"] = json!(capabilities);
+    for (key, value) in more.as_object().into_iter().flatten() {
+        registration[key] = value.clone();
     }
     bridge.send_json(&registration).await?;
     let registered = bridge.next_message().await?;

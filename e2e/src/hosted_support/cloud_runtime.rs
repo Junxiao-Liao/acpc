@@ -1,4 +1,5 @@
 use crate::failure_details::{show_bytes, shown_answer};
+use crate::waiting::LONGEST_WAIT;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -15,9 +16,9 @@ pub use super::turns::{TurnRequest, is_attempt_finished, post_turn, spawn_post_t
 
 use crate::hosted_support::{ADMIN, HOSTNAME, auth_settings, sign_in_at};
 
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+const STARTUP_TIMEOUT: Duration = LONGEST_WAIT;
 const ROOM_FOR_EVERY_TEST_MB: u64 = 64 * 1024;
-const API_TIMEOUT: Duration = Duration::from_secs(10);
+const API_TIMEOUT: Duration = LONGEST_WAIT;
 
 pub struct CloudFixture {
     config: PathBuf,
@@ -31,6 +32,7 @@ pub struct CloudHost {
     address: SocketAddr,
 }
 
+#[derive(Debug)]
 pub struct SseFrame {
     pub event: String,
     pub data: Value,
@@ -201,19 +203,6 @@ impl Drop for CloudHost {
 }
 
 impl SseReader {
-    pub async fn expect_idle(&mut self, window: Duration) -> anyhow::Result<()> {
-        ensure!(
-            self.buffer.is_empty(),
-            "stream has unconsumed buffered bytes"
-        );
-        match timeout(window, self.response.chunk()).await {
-            Err(_) => Ok(()),
-            Ok(Ok(None)) => anyhow::bail!("stream closed while expecting silence"),
-            Ok(Ok(Some(chunk))) => anyhow::bail!("unexpected stream bytes: {chunk:?}"),
-            Ok(Err(error)) => Err(error.into()),
-        }
-    }
-
     pub async fn next_event(&mut self, window: Duration) -> anyhow::Result<Option<SseFrame>> {
         let deadline = Instant::now() + window;
         loop {
@@ -446,7 +435,7 @@ pub async fn wait_attempt_finished(
     token: &str,
     request_id: Uuid,
 ) -> anyhow::Result<Value> {
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + LONGEST_WAIT;
     loop {
         let (status, body) = attempt(host, chat, token, request_id).await?;
         ensure!(
@@ -479,7 +468,7 @@ fn pinned_client() -> anyhow::Result<Client> {
         .default_headers(headers)
         .no_proxy()
         .http1_only()
-        .connect_timeout(Duration::from_secs(5))
+        .connect_timeout(LONGEST_WAIT)
         .build()?)
 }
 

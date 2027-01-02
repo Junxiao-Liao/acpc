@@ -1,3 +1,4 @@
+use crate::waiting::LONGEST_WAIT;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use tokio::time::timeout;
 use super::HOSTNAME;
 use crate::failure_details::show;
 
-const RAW_TIMEOUT: Duration = Duration::from_secs(10);
+const RAW_TIMEOUT: Duration = LONGEST_WAIT;
 
 #[derive(Debug)]
 pub struct RawResponse {

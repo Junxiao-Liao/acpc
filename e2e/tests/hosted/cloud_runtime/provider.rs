@@ -42,6 +42,7 @@ pub(crate) fn real_refresh_token(number: usize) -> String {
 
 fn seconds_to_wait(request: &str, refusals: &AtomicUsize) -> Option<u32> {
     if request.starts_with("POST /busy-for-an-hour ") {
+        refusals.fetch_add(1, Ordering::SeqCst);
         return Some(3600);
     }
     let is_busy = request.starts_with("POST /busy-for-a-moment ");

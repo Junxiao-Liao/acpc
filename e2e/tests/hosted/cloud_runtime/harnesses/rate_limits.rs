@@ -29,11 +29,15 @@ async fn chats_that_share_a_key_wait_together_at_its_rate_limit() -> anyhow::Res
             "{answer}"
         );
     }
-    assert!(boot.provider.refusals() >= 2);
+    let refused_before = boot.provider.refusals();
+    assert!(refused_before >= 2);
 
-    let started = Instant::now();
     let refused = first.answer_to(&ask("busy-for-an-hour")).await?;
     assert!(refused.starts_with("429"), "{refused}");
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(
+        boot.provider.refusals(),
+        refused_before + 1,
+        "the request was sent again"
+    );
     Ok(())
 }

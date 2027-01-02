@@ -309,22 +309,19 @@ async fn assert_duplicate_event_is_ignored(
             &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"duplicate"}}}),
         ))
         .await?;
-    sleep(Duration::from_millis(250)).await;
-    let snapshot = snapshot_at_head(host, token, work_id, 1001).await?;
+    bridge
+        .send_json(&agent_update_event(work_id, 1002, "after duplicate"))
+        .await?;
+    let snapshot = snapshot_at_head(host, token, work_id, 1002).await?;
     ensure!(
         !snapshot["events"]
             .as_array()
             .is_some_and(|rows| rows.iter().any(|row| {
                 row["seq"] == 1001
-                    && serde_json::to_string(row).is_ok_and(|text| text.contains("duplicate"))
+                    && serde_json::to_string(row).is_ok_and(|text| text.contains("\"duplicate\""))
             })),
         "duplicate sequence entered the snapshot"
     );
-
-    bridge
-        .send_json(&agent_update_event(work_id, 1002, "after duplicate"))
-        .await?;
-    let snapshot = snapshot_at_head(host, token, work_id, 1002).await?;
     ensure!(
         snapshot["floor"] == 3
             && snapshot["events"]

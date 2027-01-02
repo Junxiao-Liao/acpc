@@ -1,5 +1,6 @@
 use super::super::support::*;
 
+const HELD_PROMPT: &str = "held turn never released";
 const INTERRUPTED: &str = "the server restarted before this reply was finished";
 
 #[tokio::test]
@@ -15,7 +16,7 @@ async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
     let chat = create_chat(&host, &token, json!({"title":"crash chat"})).await?;
     let chat = id_text(&chat)?;
     let request_id = Uuid::new_v4();
-    let mut sent = send_raw_prompt(&host, &chat, &token, "slow answer", 0, request_id).await?;
+    let mut sent = send_raw_prompt(&host, &chat, &token, HELD_PROMPT, 0, request_id).await?;
     let mut answer = String::new();
     timeout(TURN_TIMEOUT, sent.read_to_string(&mut answer)).await??;
     ensure!(answer.starts_with("HTTP/1.1 202"), "{answer}");
@@ -31,7 +32,7 @@ async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
         "{status} {attempt}"
     );
     ensure!(
-        attempt.get("prompt") == Some(&json!("slow answer"))
+        attempt.get("prompt") == Some(&json!(HELD_PROMPT))
             && attempt.get("head") == Some(&json!(0)),
         "{attempt}"
     );
@@ -46,7 +47,7 @@ async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
         TurnRequest {
             chat: &chat,
             token: &token,
-            text: "slow answer",
+            text: HELD_PROMPT,
             after_seq: 0,
             request_id: Some(request_id),
             wait: TURN_TIMEOUT,
