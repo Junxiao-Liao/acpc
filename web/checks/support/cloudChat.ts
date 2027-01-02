@@ -26,7 +26,7 @@ type SentPrompt = {
 type WatchedWindow = {
   previewStreams: Set<EventTarget>
   catalogStreams: Set<EventTarget>
-  firstPreview: unknown
+  firstPreview?: Attempt
 }
 
 const askedFor = (id: string, seq: number, text: string, turn: string) =>
@@ -67,10 +67,10 @@ async function replaceEventStreams(page: Page) {
         if (address === '/api/cloud/catalog/changes') watched.catalogStreams.add(this)
         if (!address.endsWith('/preview')) return
         watched.previewStreams.add(this)
-        const first = watched.firstPreview ?? { status: 'idle' }
-        setTimeout(() =>
-          this.dispatchEvent(new MessageEvent('preview', { data: JSON.stringify(first) })),
-        )
+        setTimeout(() => {
+          const first = watched.firstPreview ?? { status: 'idle' }
+          this.dispatchEvent(new MessageEvent('preview', { data: JSON.stringify(first) }))
+        })
       }
       close() {
         watched.previewStreams.delete(this)
@@ -141,6 +141,16 @@ export async function watchCloudChat(
       chat.attempt = { ...attempt, text: undefined, start: undefined, prompt: undefined }
       await page.evaluate((shown) => {
         const watched = window as unknown as WatchedWindow
+        const before = watched.firstPreview
+        const textBefore = before?.text ?? ''
+        const startsAgain = shown.start === undefined || shown.start === 0
+        if (startsAgain || shown.start === textBefore.length)
+          watched.firstPreview = {
+            ...before,
+            ...shown,
+            start: 0,
+            text: startsAgain ? (shown.text ?? textBefore) : textBefore + (shown.text ?? ''),
+          }
         for (const stream of [...watched.previewStreams])
           stream.dispatchEvent(new MessageEvent('preview', { data: JSON.stringify(shown) }))
       }, attempt)
