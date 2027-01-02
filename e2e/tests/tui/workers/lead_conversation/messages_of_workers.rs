@@ -43,8 +43,7 @@ async fn a_report_is_folded_where_it_arrived_and_opens_by_key_and_click() -> any
     mark_worker_consumer(&world).await?;
     let pty = spawn_tui(&world, &ARGUMENTS, COLS)?;
     type_prompt(&pty, "fix the parser").await?;
-    wait_screen(&pty, "lead-final", 15).await?;
-    let screen = pty.screen_text();
+    let screen = wait_for_the_end_with(&pty, "lead-final").await?;
     let folded = row_of(&screen, FOLDED)?;
     ensure!(folded < row_of(&screen, "lead-final")?, "{screen}");
     for hidden in ["read the parser", "bold finding"] {
@@ -54,16 +53,13 @@ async fn a_report_is_folded_where_it_arrived_and_opens_by_key_and_click() -> any
         );
     }
 
-    pty.write(ALT_T)?;
-    wait_screen(&pty, "▸ ▸ helper: FIRST-LINE", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "│  • bold finding", 5).await?;
+    press_and_wait_for_text(&pty, ALT_T, "▸ ▸ helper: FIRST-LINE").await?;
+    press_and_wait_for_text(&pty, ENTER, "│  • bold finding").await?;
     let opened = conversation_part(&pty.screen_text());
     ensure!(opened.matches("FIRST-LINE").count() == 1, "{opened}");
     pty.write(ENTER)?;
     wait_screen_clear(&pty, &["bold finding"], 5).await?;
-    pty.write(ESC)?;
-    settle(200).await;
+    press_and_wait_until_gone(&pty, ESC, "▸ ▸ helper: FIRST-LINE").await?;
     pty.write(&mouse_click(10, folded + 1))?;
     wait_screen(&pty, "│  • bold finding", 5).await?;
     pty.write(&mouse_click(10, folded + 1))?;
@@ -88,6 +84,7 @@ async fn a_report_is_folded_where_it_arrived_and_opens_by_key_and_click() -> any
 async fn a_report_does_not_split_an_answer_without_a_message_id() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let answer_begun = world.path("answer-begun").display().to_string();
+    let report_was_shown = world.path("report-was-shown");
     let lead_steps = vec![
         delegate("helper", "read the parser"),
         text("Everything is **written"),
@@ -95,7 +92,7 @@ async fn a_report_does_not_split_an_answer_without_a_message_id() -> anyhow::Res
             path: answer_begun.clone(),
             content: String::new(),
         },
-        Step::Delay { ms: 1_500 },
+        wait_for_gate(&report_was_shown),
         text(" in one piece** here."),
         finish(),
     ];
@@ -105,7 +102,7 @@ async fn a_report_does_not_split_an_answer_without_a_message_id() -> anyhow::Res
     let worker_steps = vec![
         Step::WaitFile {
             path: answer_begun,
-            timeout_ms: Some(10_000),
+            timeout_ms: None,
         },
         text(REPORT),
         finish(),
@@ -114,8 +111,9 @@ async fn a_report_does_not_split_an_answer_without_a_message_id() -> anyhow::Res
     mark_worker_consumer(&world).await?;
     let pty = spawn_tui(&world, &ARGUMENTS, COLS)?;
     type_prompt(&pty, "fix the parser").await?;
-    wait_screen(&pty, "lead-final", 15).await?;
-    let screen = pty.screen_text();
+    wait_screen(&pty, "Worker · helper · done", 15).await?;
+    std::fs::write(&report_was_shown, "")?;
+    let screen = wait_for_the_end_with(&pty, "lead-final").await?;
     row_of(&screen, FOLDED)?;
     row_of(&screen, "Everything is written in one piece here.")?;
     exit_success(pty, "report during an answer TUI").await
@@ -134,7 +132,7 @@ async fn the_report_of_a_failed_worker_is_marked() -> anyhow::Result<()> {
     mark_worker_consumer(&world).await?;
     let pty = spawn_tui(&world, &ARGUMENTS, COLS)?;
     type_prompt(&pty, "fix the parser").await?;
-    wait_screen(&pty, "lead-final", 15).await?;
-    row_of(&pty.screen_text(), "▸ helper × ")?;
+    let screen = wait_for_the_end_with(&pty, "lead-final").await?;
+    row_of(&screen, "▸ helper × ")?;
     exit_success(pty, "failed report TUI").await
 }

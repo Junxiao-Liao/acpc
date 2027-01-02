@@ -7,12 +7,16 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::resolve_acpc_bin;
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, RIGHT, UP, assert_screen, assert_screen_absent, exit_tui, mouse_click,
-    mouse_drag_rows, settle, wait_screen, wait_screen_clear,
+    DOWN, ENTER, ESC, RIGHT, UP, assert_screen, assert_screen_absent, clear_composer, exit_tui,
+    mouse_click, mouse_drag_rows, press_and_wait_for_marked_row, press_and_wait_for_text,
+    press_and_wait_until, press_and_wait_until_gone, settle, type_into_composer,
+    wait_for_composer_text, wait_screen, wait_screen_clear, wait_until_screen,
 };
+pub use acpc_e2e::waiting::{LONGEST_WAIT, wait_until_early_answers_count};
 pub use anyhow::{Context, ensure};
 pub use serde_json::{Value, json};
 pub use std::collections::BTreeMap;
+pub use std::path::Path;
 pub use std::time::{Duration, Instant};
 pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
@@ -22,6 +26,7 @@ pub const END: &[u8] = b"\x1b[F";
 pub const ALT_T: &[u8] = b"\x1bt";
 pub const CTRL_O: &[u8] = b"\x0f";
 pub const ALT_WORKERS: &[u8] = b"\x1bw";
+pub const WORKERS_LIST: &str = "▸ Workers";
 pub fn effort_options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
         .iter()
@@ -210,15 +215,32 @@ pub fn worker_tool(status: &str) -> Step {
         }),
     }
 }
-pub fn worker_success_steps(delay_ms: u64) -> Vec<Step> {
-    let mut steps = vec![worker_thought(), worker_tool("running"), worker_usage()];
-    if delay_ms > 0 {
-        steps.push(Step::Delay { ms: delay_ms });
+pub fn wait_for_gate(gate: &Path) -> Step {
+    Step::WaitFile {
+        path: gate.display().to_string(),
+        timeout_ms: None,
     }
-    steps.push(worker_tool("completed"));
-    steps.push(text("worker-done({{model}}): ok"));
-    steps.push(finish());
-    steps
+}
+fn worker_begins() -> Vec<Step> {
+    vec![worker_thought(), worker_tool("running"), worker_usage()]
+}
+fn worker_succeeds() -> Vec<Step> {
+    vec![
+        worker_tool("completed"),
+        text("worker-done({{model}}): ok"),
+        finish(),
+    ]
+}
+pub fn worker_success_steps() -> Vec<Step> {
+    [worker_begins(), worker_succeeds()].concat()
+}
+pub fn worker_success_steps_after(gate: &Path) -> Vec<Step> {
+    [
+        worker_begins(),
+        vec![wait_for_gate(gate)],
+        worker_succeeds(),
+    ]
+    .concat()
 }
 pub fn seed_harnesses(world: &AcpcWorld, scenarios: &[(&str, &Scenario, bool)]) {
     for (id, scenario, default) in scenarios {
@@ -280,23 +302,20 @@ pub async fn exit_success(pty: PtySessionHandle, label: &str) -> anyhow::Result<
     );
     Ok(())
 }
-pub async fn wait_for(
-    pty: &PtySessionHandle,
-    label: &str,
-    timeout_secs: u64,
-    predicate: impl Fn(&str) -> bool,
-) -> anyhow::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    loop {
-        let screen = pty.screen_text();
-        if predicate(&screen) {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            anyhow::bail!("timed out waiting for {label}; screen:\n{screen}");
-        }
-        settle(100).await;
-    }
+pub async fn wait_for_the_end_with(pty: &PtySessionHandle, answer: &str) -> anyhow::Result<String> {
+    let awaited = format!("the answer {answer:?} and the end of the turn");
+    wait_until_screen(pty, &awaited, |screen| {
+        screen.contains(answer) && screen.contains(COMPOSER)
+    })
+    .await
+}
+pub async fn open_workers_list(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    press_and_wait_for_text(pty, ALT_WORKERS, WORKERS_LIST).await?;
+    Ok(())
+}
+pub async fn leave_workers_list(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    press_and_wait_until_gone(pty, ESC, WORKERS_LIST).await?;
+    Ok(())
 }
 pub fn char_prefix(line: &str, count: usize) -> String {
     line.chars().take(count).collect()

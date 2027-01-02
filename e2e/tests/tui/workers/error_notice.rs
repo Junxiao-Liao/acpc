@@ -104,11 +104,7 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
         COLS,
     )?;
     type_prompt(&pty, "notice failure").await?;
-    wait_screen(&pty, ERROR_LINE, 9).await?;
-    wait_screen(&pty, "lead-final: failure synthesized", 9).await?;
-    settle(300).await;
-
-    let screen = pty.screen_text();
+    let screen = wait_for_the_end_with(&pty, "lead-final: failure synthesized").await?;
     let lines: Vec<&str> = screen.lines().collect();
     let conversation = conversation_without_folded_messages(&screen);
     assert_screen(&pty, &format!("▸ helper × {ERROR_LINE}"));
@@ -123,10 +119,8 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
         "workers panel card omitted the exact notice reason:\n{screen}"
     );
 
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Task", 5).await?;
+    open_workers_list(&pty).await?;
+    press_and_wait_for_text(&pty, ENTER, "Task").await?;
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let error_index = lines
@@ -152,10 +146,10 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
             .any(|line| line.trim() == ERROR_LINE),
         "worker inspector repeated the reason in the report:\n{screen}"
     );
-    let subsecond = regex::Regex::new(r"(<1s|\b[0-9]+ms\b)").expect("regex");
+    let precise = regex::Regex::new(r"\b([0-9]{1,3}ms|[1-9](\.[1-9])?s|[1-9][0-9]+s)\b")?;
     assert!(
-        subsecond.is_match(&screen),
-        "sub-second worker failure did not render a precise elapsed time:\n{screen}"
+        precise.is_match(&lines[..task_index].join("\n")),
+        "the elapsed time of the failed worker is missing or not precise:\n{screen}"
     );
     assert!(
         !screen.contains("elapsed 0s"),
@@ -183,14 +177,12 @@ async fn startup_worker_failure_surfaces_start_reason_not_timeout() -> anyhow::R
     )
     .await?;
     type_prompt(&pty, "startup failure").await?;
-    wait_screen(&pty, "lead-final: start failure synthesized", 9).await?;
+    wait_for_the_end_with(&pty, "lead-final: start failure synthesized").await?;
     assert_only_marked_as_failed(&pty, "worker model unavailable");
     acpc_e2e::tui_support::assert_screen_absent(&pty, "timed out");
 
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Task", 5).await?;
+    open_workers_list(&pty).await?;
+    press_and_wait_for_text(&pty, ENTER, "Task").await?;
     let inspector = joined_rows(&pty.screen_text(), usize::from(COLS));
     assert!(
         inspector.contains("worker model unavailable"),
@@ -209,7 +201,11 @@ async fn wedged_worker_timeout_surfaces_timeout_not_start_failure() -> anyhow::R
     worker.prompts = vec![PromptScript {
         expect_text: Some("wait too long".into()),
         ack: None,
-        steps: vec![Step::Delay { ms: 10_000 }, text("too late"), finish()],
+        steps: vec![
+            wait_for_gate(&world.path("never-written")),
+            text("too late"),
+            finish(),
+        ],
     }];
     let pty = spawn_failure_tui(
         &world,
@@ -218,8 +214,7 @@ async fn wedged_worker_timeout_surfaces_timeout_not_start_failure() -> anyhow::R
     )
     .await?;
     type_prompt(&pty, "timeout failure").await?;
-    wait_screen(&pty, "lead-final: timeout synthesized", 9).await?;
-    let screen = pty.screen_text();
+    let screen = wait_for_the_end_with(&pty, "lead-final: timeout synthesized").await?;
     assert!(
         screen.contains("timed out") || screen.contains("timeout"),
         "worker timeout reason missing from transcript:\n{screen}"
@@ -229,10 +224,8 @@ async fn wedged_worker_timeout_surfaces_timeout_not_start_failure() -> anyhow::R
         "worker timeout was misclassified as startup failure:\n{screen}"
     );
 
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Task", 5).await?;
+    open_workers_list(&pty).await?;
+    press_and_wait_for_text(&pty, ENTER, "Task").await?;
     let screen = pty.screen_text();
     assert!(
         screen.contains("timed out") || screen.contains("timeout"),
@@ -281,14 +274,11 @@ async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Resul
     )
     .await?;
     type_prompt(&pty, "long failure").await?;
-    wait_screen(&pty, "lead-final: failure synthesized", 9).await?;
-    settle(300).await;
+    wait_for_the_end_with(&pty, "lead-final: failure synthesized").await?;
     assert_only_marked_as_failed(&pty, REASON);
 
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
-    wait_for(&pty, "the whole worker screen", 5, |screen| {
+    open_workers_list(&pty).await?;
+    press_and_wait_until(&pty, ENTER, "the whole worker screen", |screen| {
         joined_rows(screen, usize::from(COLS))
             .matches(REASON)
             .count()

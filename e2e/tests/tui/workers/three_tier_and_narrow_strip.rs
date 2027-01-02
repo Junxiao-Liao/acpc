@@ -48,7 +48,7 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
             ]),
         ],
     );
-    let worker = worker_scenario(&world, worker_success_steps(800));
+    let worker = worker_scenario(&world, worker_success_steps());
     let main = main_scenario(&world);
     seed_harnesses(
         &world,
@@ -78,25 +78,17 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
         80,
     )?;
     type_prompt(&pty, "a5 nested").await?;
-    wait_screen(&pty, "lead-final:", 9).await?;
-    wait_screen(&pty, "Type a message", 20).await?;
-    let screen = pty.screen_text();
+    let screen = wait_for_the_end_with(&pty, "lead-final:").await?;
     assert_worker_nested_below_middle(&screen);
     wait_screen(&pty, "ctx 13%", 9).await?;
 
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "middle/model-alpha/medium", 5).await?;
-    pty.write(ESC)?;
-    wait_screen(&pty, "Type a message", 5).await?;
+    open_workers_list(&pty).await?;
+    press_and_wait_for_text(&pty, ENTER, "middle/model-alpha/medium").await?;
+    press_and_wait_for_text(&pty, ESC, WORKERS_LIST).await?;
     pty.write(DOWN)?;
-    settle(150).await;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "worker/model-beta/medium", 5).await?;
+    press_and_wait_for_text(&pty, ENTER, "worker/model-beta/medium").await?;
     acpc_e2e::tui_support::assert_screen(&pty, "nested check");
-    pty.write(ESC)?;
-    wait_screen(&pty, "Type a message", 5).await?;
+    press_and_wait_for_text(&pty, ESC, WORKERS_LIST).await?;
     exit_success(pty, "A5 narrow 3-tier TUI").await?;
     assert_logs_clean(&world, &["lead", "middle", "worker"]);
     Ok(())
@@ -110,7 +102,7 @@ async fn a_narrow_worker_screen_breaks_its_header_between_words() -> anyhow::Res
         &world,
         lead_scripts_single("check header", "lead-final: header checked"),
     );
-    let worker = worker_scenario(&world, worker_success_steps(100));
+    let worker = worker_scenario(&world, worker_success_steps());
     let main = main_scenario(&world);
     seed_harnesses(
         &world,
@@ -135,17 +127,14 @@ async fn a_narrow_worker_screen_breaks_its_header_between_words() -> anyhow::Res
         NARROW_COLS,
     )?;
     type_prompt(&pty, "narrow header").await?;
-    wait_screen(&pty, "lead-final: header checked", 9).await?;
-    let screen = pty.screen_text();
+    let screen = wait_for_the_end_with(&pty, "lead-final: header checked").await?;
     let bottom = screen.lines().last().unwrap_or_default();
     anyhow::ensure!(
         bottom.contains("Manual") && bottom.contains("[Workers 1]"),
         "{screen}"
     );
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "128/1000 · 0.0020 USD", 5).await?;
+    open_workers_list(&pty).await?;
+    press_and_wait_for_text(&pty, ENTER, "128/1000 · 0.0020 USD").await?;
     let shown: String = pty.screen_text().split_whitespace().collect();
     let folder = world.workspace.display().to_string();
     anyhow::ensure!(shown.contains(&folder), "{}", pty.screen_text());

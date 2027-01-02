@@ -15,7 +15,7 @@ async fn plain_mode_names_each_worker_on_a_line_of_its_own() -> anyhow::Result<(
         expect_outcome: Some("selected".into()),
         ..acpc_e2e::fake_acp_spec::PermissionStep::default()
     })];
-    steps.extend(worker_success_steps(0));
+    steps.extend(worker_success_steps());
     let worker = worker_scenario(&world, steps);
     let main = main_scenario(&world);
     seed_harnesses(

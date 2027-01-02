@@ -2,8 +2,7 @@ use super::support::*;
 
 async fn look_at_the_worker_without_answering(pty: &PtySessionHandle) -> anyhow::Result<()> {
     acpc_e2e::tui_support::assert_screen(pty, "Esc Cancel");
-    pty.write(ALT_WORKERS)?;
-    wait_screen(pty, "▸ Workers", 5).await?;
+    open_workers_list(pty).await?;
     acpc_e2e::tui_support::assert_screen_absent(pty, "Esc Cancel");
     pty.write(ENTER)?;
     wait_screen(pty, "running · approval needed", 5).await?;
@@ -40,7 +39,7 @@ async fn world_with_an_asking_worker() -> anyhow::Result<AcpcWorld> {
         ask,
         text("Allowed, so I go on."),
     ];
-    steps.extend(worker_success_steps(0));
+    steps.extend(worker_success_steps());
     let worker = worker_scenario(&world, steps);
     let main = main_scenario(&world);
     seed_harnesses(
@@ -71,19 +70,17 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     wait_screen(&pty, "Approval needed · Worker · helper", 8).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "worker mutating tool");
     acpc_e2e::tui_support::assert_screen(&pty, "! Worker · helper · approval needed");
-    settle(350).await;
+    wait_until_early_answers_count().await;
     look_at_the_worker_without_answering(&pty).await?;
-    settle(350).await;
+    wait_until_early_answers_count().await;
     pty.write(ENTER)?;
-    wait_screen(&pty, "lead-final:", 8).await?;
-    wait_screen(&pty, COMPOSER, 8).await?;
+    wait_for_the_end_with(&pty, "lead-final:").await?;
     let screen = pty.screen_text();
     ensure!(
         !conversation_without_folded_messages(&screen).contains("I have to ask first."),
         "the conversation shows the text of the worker:\n{screen}"
     );
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
+    open_workers_list(&pty).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "acpc › Worker · helper", 5).await?;
     let screen = pty.screen_text();
@@ -113,10 +110,9 @@ async fn the_selected_worker_is_named_when_its_row_has_no_room() -> anyhow::Resu
     wait_screen(&pty, "▸ Workers  helper · Enter details", 5).await?;
     pty.write(ESC)?;
     wait_screen(&pty, "Workers  1 to approve", 5).await?;
-    settle(350).await;
+    wait_until_early_answers_count().await;
     pty.write(ENTER)?;
-    wait_screen(&pty, "lead-final:", 8).await?;
-    wait_screen(&pty, COMPOSER, 8).await?;
+    wait_for_the_end_with(&pty, "lead-final:").await?;
     exit_success(pty, "narrow approval TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

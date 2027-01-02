@@ -39,11 +39,11 @@ async fn tiers_chosen_elsewhere_reach_the_open_session() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut lead = lead_scenario(&world, vec![script(vec![text("I work alone."), finish()])]);
     world.seed_fake_harness_as("lead", &lead, true);
-    let worker = worker_scenario(&world, worker_success_steps(0));
+    let worker = worker_scenario(&world, worker_success_steps());
     world.seed_fake_harness_as("worker", &worker, false);
     let pty = spawn_tui(&world, &[], COLS)?;
     type_prompt(&pty, "first task").await?;
-    wait_screen(&pty, "I work alone.", 10).await?;
+    wait_for_the_end_with(&pty, "I work alone.").await?;
 
     save_tiers(&world, &TWO_TIERS).await?;
     lead.prompts = lead_scripts_single("tidy the build", "lead-final: tidied");
@@ -51,13 +51,12 @@ async fn tiers_chosen_elsewhere_reach_the_open_session() -> anyhow::Result<()> {
         .push(script(vec![text("I am alone again."), finish()]));
     world.write_harness_scenario("lead", &lead);
     type_prompt(&pty, "second task").await?;
-    wait_screen(&pty, "lead-final: tidied", 20).await?;
+    wait_for_the_end_with(&pty, "lead-final: tidied").await?;
     wait_screen(&pty, "[Workers 1]", 5).await?;
 
     save_tiers(&world, &["--mode", "1-tier"]).await?;
     type_prompt(&pty, "third task").await?;
-    wait_screen(&pty, "I am alone again.", 20).await?;
-    settle(500).await;
+    wait_for_the_end_with(&pty, "I am alone again.").await?;
     assert_screen(&pty, "✓ Worker · helper · done");
     assert_screen(&pty, "[Workers 1]");
     assert_screen_absent(&pty, "worker unavailable");

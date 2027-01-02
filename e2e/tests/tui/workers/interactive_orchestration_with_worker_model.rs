@@ -5,7 +5,6 @@ pub fn run_plain(
     world: &AcpcWorld,
     extra_args: &[&str],
     input: &str,
-    timeout_secs: u64,
 ) -> anyhow::Result<(i32, String, String)> {
     let mut command = std::process::Command::new(resolve_acpc_bin());
     command
@@ -28,7 +27,7 @@ pub fn run_plain(
         .context("plain stdin missing")?
         .write_all(input.as_bytes())?;
     drop(child.stdin.take());
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let deadline = Instant::now() + LONGEST_WAIT;
     loop {
         match child.try_wait()? {
             Some(_) => {
@@ -42,7 +41,7 @@ pub fn run_plain(
             None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             None => {
                 let _ = child.kill();
-                anyhow::bail!("plain mode did not exit within {timeout_secs}s");
+                anyhow::bail!("plain mode did not exit within {LONGEST_WAIT:?}");
             }
         }
     }
@@ -55,7 +54,7 @@ async fn interactive_orchestration_with_worker_model() -> anyhow::Result<()> {
         &world,
         lead_scripts_single("check pty", "lead-final: results synthesis"),
     );
-    let worker = worker_scenario(&world, worker_success_steps(0));
+    let worker = worker_scenario(&world, worker_success_steps());
     let main = main_scenario(&world);
     seed_harnesses(
         &world,
@@ -79,7 +78,6 @@ async fn interactive_orchestration_with_worker_model() -> anyhow::Result<()> {
             "--allow-automated-workers",
         ],
         "first orchestrated turn\n",
-        20,
     )?;
     ensure!(code == 0, "interactive orchestration failed: {stderr}");
     ensure!(

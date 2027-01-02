@@ -1,5 +1,4 @@
 use super::super::support::*;
-use std::path::Path;
 
 fn lead_thought(text: &str) -> Step {
     Step::Update {
@@ -33,12 +32,12 @@ fn fallback_lead_prompts(
             lead_thought("LEAD_STREAM_ALPHA lead-thought-end-a ```acpc-delegate\n"),
             Step::WaitFile {
                 path: release_thought.display().to_string(),
-                timeout_ms: Some(8_000),
+                timeout_ms: None,
             },
             lead_thought("LEAD_STREAM_BETA lead-thought-end-b"),
             Step::WaitFile {
                 path: release_finish.display().to_string(),
-                timeout_ms: Some(8_000),
+                timeout_ms: None,
             },
             text(
                 "```acpc-delegate\n{\"action\":\"delegate\",\"tasks\":[{\"label\":\"helper\",\"task\":\"fallback worker task\"}]}\n```",
@@ -83,7 +82,7 @@ async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::
             worker_usage(),
             Step::WaitFile {
                 path: worker_gate.display().to_string(),
-                timeout_ms: Some(8_000),
+                timeout_ms: None,
             },
             text("worker-done({{model}}): ok"),
             finish(),
@@ -114,9 +113,10 @@ async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::
     )?;
     type_prompt(&pty, "stream lead fallback").await?;
 
-    wait_screen(&pty, "▸ Thinking", 8).await?;
-    settle(200).await;
-    let screen = pty.screen_text();
+    let screen = wait_until_screen(&pty, "the live thought with its line", |screen| {
+        live_thinking_row(screen).is_ok() && screen.contains("(1 line)")
+    })
+    .await?;
     let (click_col, row) = live_thinking_row(&screen)?;
     let header = screen.lines().nth(row as usize - 1).unwrap_or_default();
     assert!(
@@ -136,7 +136,11 @@ async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::
     assert_screen_absent(&pty, "\"action\":\"delegate\"");
 
     std::fs::write(&release_finish, "release")?;
-    wait_screen(&pty, "lead-final: fallback thought streamed", 12).await?;
+    wait_until_screen(&pty, "the last answer and the end of the turn", |screen| {
+        screen.contains("lead-final: fallback thought streamed")
+            && screen.contains("▸ Type a message")
+    })
+    .await?;
     acpc_e2e::tui_support::assert_screen(&pty, "✓ Worker · helper · done");
     let screen = pty.screen_text();
     ensure!(

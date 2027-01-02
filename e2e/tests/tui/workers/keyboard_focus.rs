@@ -1,86 +1,56 @@
 use super::support::*;
 
+async fn check_composer_has_focus(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    let screen = press_and_wait_for_text(pty, ALT_WORKERS, WORKERS_LIST).await?;
+    ensure!(!screen.contains("Activity"), "{screen}");
+    press_and_wait_until_gone(pty, ALT_WORKERS, WORKERS_LIST).await?;
+    Ok(())
+}
+
 async fn focus_and_leave_workers_with_arrow_keys(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(ENTER)?;
-    wait_screen(pty, "▸ Workers", 4).await?;
-    pty.write(ESC)?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(DOWN)?;
-    wait_screen(pty, "▸ Workers", 4).await?;
-    pty.write(ESC)?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(UP)?;
-    settle(160).await;
-    pty.write(ENTER)?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
-    assert_screen_absent(pty, "Activity");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(ESC)?;
-    settle(160).await;
-    pty.write(ENTER)?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
-    assert_screen_absent(pty, "Activity");
-
+    for opening_key in [ENTER, DOWN] {
+        pty.write(DOWN)?;
+        press_and_wait_for_text(pty, opening_key, WORKERS_LIST).await?;
+        leave_workers_list(pty).await?;
+    }
+    for leaving_key in [UP, ESC] {
+        pty.write(DOWN)?;
+        pty.write(leaving_key)?;
+        pty.write(ENTER)?;
+        check_composer_has_focus(pty).await?;
+    }
     Ok(())
 }
 
 async fn reach_workers_only_from_the_last_drawn_row(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let wrapped_draft = "n".repeat(usize::from(COLS));
     pty.write_str(&wrapped_draft)?;
+    wait_until_screen(pty, "the whole wrapped draft", |screen| {
+        screen.matches("nn").count() * 2 + 2 >= wrapped_draft.len()
+    })
+    .await?;
     pty.write(b"\x1b[1;5H")?;
-    settle(160).await;
     pty.write(DOWN)?;
     pty.write(DOWN)?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
+    pty.write(UP)?;
+    check_composer_has_focus(pty).await?;
     pty.write(DOWN)?;
-    wait_screen(pty, "▸ Workers", 4).await?;
-    pty.write(ESC)?;
-    settle(250).await;
+    press_and_wait_for_text(pty, DOWN, WORKERS_LIST).await?;
+    leave_workers_list(pty).await?;
     pty.write(b"\x1b[1;5F")?;
-    pty.write_str(&"\x7f".repeat(wrapped_draft.len()))?;
-    settle(250).await;
-    assert_screen_absent(pty, "nnnn");
-    Ok(())
+    let backspaces = "\x7f".repeat(wrapped_draft.len());
+    press_and_wait_until_gone(pty, backspaces.as_bytes(), "nnnn").await?;
+    wait_screen(pty, COMPOSER, 5).await
 }
 
-async fn assert_typing_returns_to_composer(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    pty.write_str("zyx")?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
-    assert_screen(pty, "zyx");
-    for _ in 0..3 {
-        pty.write(b"\x7f")?;
-    }
-    settle(180).await;
-    assert_screen_absent(pty, "zyx");
-
-    pty.write(DOWN)?;
-    settle(160).await;
-    pty.write_str("uv")?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
-    assert_screen(pty, "uv");
-    for _ in 0..2 {
-        pty.write(b"\x7f")?;
-    }
-    settle(160).await;
-
-    Ok(())
+async fn check_typing_returns_to_composer(
+    pty: &PtySessionHandle,
+    draft: &str,
+) -> anyhow::Result<()> {
+    let screen = type_into_composer(pty, draft).await?;
+    ensure!(!screen.contains(WORKERS_LIST), "{screen}");
+    clear_composer(pty, draft).await?;
+    wait_screen(pty, COMPOSER, 5).await
 }
 
 async fn toggle_workers_with_badge_clicks(pty: &PtySessionHandle) -> anyhow::Result<()> {
@@ -94,12 +64,9 @@ async fn toggle_workers_with_badge_clicks(pty: &PtySessionHandle) -> anyhow::Res
         .find("[Workers")
         .map(|index| bottom[..index].chars().count() as u16 + 1)
         .context("workers badge missing from bottom bar")?;
-    pty.write(&mouse_click(column, ROWS))?;
-    wait_screen(pty, "▸ Workers", 4).await?;
-    pty.write(&mouse_click(column, ROWS))?;
-    settle(250).await;
-    assert_screen_absent(pty, "▸ Workers");
-
+    let click = mouse_click(column, ROWS);
+    press_and_wait_for_text(pty, &click, WORKERS_LIST).await?;
+    press_and_wait_until_gone(pty, &click, WORKERS_LIST).await?;
     Ok(())
 }
 
@@ -110,7 +77,7 @@ async fn workers_badge_list_and_inspector_are_keyboard_reachable() -> anyhow::Re
         &world,
         lead_scripts_single("keyboard worker", "lead-final: keyboard worker complete"),
     );
-    let worker = worker_scenario(&world, worker_success_steps(100));
+    let worker = worker_scenario(&world, worker_success_steps());
     let main = main_scenario(&world);
     seed_harnesses(
         &world,
@@ -135,39 +102,29 @@ async fn workers_badge_list_and_inspector_are_keyboard_reachable() -> anyhow::Re
         COLS,
     )?;
     type_prompt(&pty, "keyboard workers").await?;
-    wait_screen(&pty, "lead-final: keyboard worker complete", 10).await?;
-    settle(300).await;
+    wait_for_the_end_with(&pty, "lead-final: keyboard worker complete").await?;
+    wait_screen(&pty, "[Workers 1]", 10).await?;
 
     focus_and_leave_workers_with_arrow_keys(&pty).await?;
     reach_workers_only_from_the_last_drawn_row(&pty).await?;
     pty.write(DOWN)?;
-    settle(160).await;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "▸ Workers", 4).await?;
+    press_and_wait_for_text(&pty, ENTER, WORKERS_LIST).await?;
     pty.write(DOWN)?;
-    settle(100).await;
     pty.write(UP)?;
-    settle(100).await;
-    assert_screen(&pty, "▸ Workers");
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Activity", 5).await?;
-    assert_screen(&pty, "worker-done(model-beta): ok");
+    press_and_wait_until(&pty, ENTER, "the answer on the worker screen", |screen| {
+        screen.contains("Activity") && screen.contains("worker-done(model-beta): ok")
+    })
+    .await?;
+    let screen = press_and_wait_for_text(&pty, ESC, WORKERS_LIST).await?;
+    ensure!(!screen.contains("Activity"), "{screen}");
+    leave_workers_list(&pty).await?;
 
-    pty.write(ESC)?;
-    wait_screen(&pty, "▸ Workers", 4).await?;
-    assert_screen_absent(&pty, "Activity");
-    pty.write(ESC)?;
-    settle(250).await;
-    assert_screen_absent(&pty, "▸ Workers");
-
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 4).await?;
-    assert_typing_returns_to_composer(&pty).await?;
-    pty.write(b"\x1bW")?;
-    wait_screen(&pty, "▸ Workers", 4).await?;
-    pty.write(ALT_WORKERS)?;
-    settle(250).await;
-    assert_screen_absent(&pty, "▸ Workers");
+    open_workers_list(&pty).await?;
+    check_typing_returns_to_composer(&pty, "zyx").await?;
+    pty.write(DOWN)?;
+    check_typing_returns_to_composer(&pty, "uv").await?;
+    press_and_wait_for_text(&pty, b"\x1bW", WORKERS_LIST).await?;
+    press_and_wait_until_gone(&pty, ALT_WORKERS, WORKERS_LIST).await?;
 
     toggle_workers_with_badge_clicks(&pty).await?;
     exit_success(pty, "workers keyboard focus TUI").await?;

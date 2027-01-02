@@ -41,9 +41,7 @@ async fn failure_status() -> anyhow::Result<()> {
         COLS,
     )?;
     type_prompt(&pty, "a5 failure").await?;
-    wait_screen(&pty, "failed", 9).await?;
-    wait_screen(&pty, "Type a message", 9).await?;
-    let screen = pty.screen_text();
+    let screen = wait_for_the_end_with(&pty, "lead-final: results synthesis").await?;
     let lines: Vec<&str> = screen.lines().collect();
     assert!(
         lines
@@ -55,18 +53,15 @@ async fn failure_status() -> anyhow::Result<()> {
         !lines.iter().any(|line| line.contains("✓ Worker · hel")),
         "failed worker rendered as done:\n{screen}"
     );
-    pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
+    open_workers_list(&pty).await?;
+    press_and_wait_for_text(&pty, ENTER, "acpc › Worker · helper").await?;
     wait_screen(&pty, "the agent's answer was empty", 5).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "failed");
     let details = pty.screen_text();
     let reasons = details.matches("the agent's answer was empty").count();
     assert_eq!(reasons, 1, "{details}");
-    pty.write(ESC)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
-    pty.write(ESC)?;
-    wait_screen_clear(&pty, &["▸ Workers"], 5).await?;
+    press_and_wait_for_text(&pty, ESC, WORKERS_LIST).await?;
+    leave_workers_list(&pty).await?;
     let screen = pty.screen_text();
     let still_marked = |line: &str| line.contains('▸') && line.contains("× helper");
     assert!(!screen.lines().any(still_marked), "{screen}");
@@ -116,9 +111,12 @@ async fn a_cancelled_worker_says_so_once() -> anyhow::Result<()> {
     type_prompt(&pty, "tidy up").await?;
     wait_screen(&pty, "half of the work", 9).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "Worker · helper · cancelled", 9).await?;
-    wait_screen(&pty, "Turn cancelled", 9).await?;
-    let screen = pty.screen_text();
+    let screen = wait_until_screen(&pty, "the cancelled worker and turn", |screen| {
+        ["Worker · helper · cancelled", "Turn cancelled", COMPOSER]
+            .iter()
+            .all(|shown| screen.contains(shown))
+    })
+    .await?;
     for absent in ["worker 'helper' cancelled", "Done before it stopped"] {
         assert!(!screen.contains(absent), "{absent:?} is shown:\n{screen}");
     }

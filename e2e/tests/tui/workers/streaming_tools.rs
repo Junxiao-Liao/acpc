@@ -1,5 +1,4 @@
 use super::support::*;
-use std::path::Path;
 
 fn worker_tool_running() -> Step {
     Step::Update {
@@ -66,7 +65,7 @@ fn streaming_worker_steps(release_thought: &Path, release_tool: &Path) -> Vec<St
         },
         Step::WaitFile {
             path: release_thought.display().to_string(),
-            timeout_ms: Some(8_000),
+            timeout_ms: None,
         },
         Step::Update {
             update: json!({
@@ -79,7 +78,7 @@ fn streaming_worker_steps(release_thought: &Path, release_tool: &Path) -> Vec<St
         worker_tool_content_chunk(),
         Step::WaitFile {
             path: release_tool.display().to_string(),
-            timeout_ms: Some(8_000),
+            timeout_ms: None,
         },
         worker_terminal_output_chunk(),
         worker_tool_completed(),
@@ -119,17 +118,14 @@ fn assert_conversation_without_progress(pty: &PtySessionHandle, state: &str) {
 }
 
 async fn open_worker(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    pty.write(ALT_WORKERS)?;
-    wait_screen(pty, "▸ Workers", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(pty, "Activity", 5).await
+    open_workers_list(pty).await?;
+    press_and_wait_for_text(pty, ENTER, "Activity").await?;
+    Ok(())
 }
 
 async fn close_worker(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    pty.write(ESC)?;
-    wait_screen(pty, "▸ Workers", 5).await?;
-    pty.write(ESC)?;
-    wait_screen_clear(pty, &["▸ Workers"], 5).await
+    press_and_wait_for_text(pty, ESC, WORKERS_LIST).await?;
+    leave_workers_list(pty).await
 }
 
 async fn assert_tool_opens_with_the_keyboard(pty: &PtySessionHandle) -> anyhow::Result<()> {
@@ -211,8 +207,6 @@ async fn the_progress_of_a_worker_is_shown_in_its_own_screen_only() -> anyhow::R
 
     std::fs::write(&release_thought, "release")?;
     wait_screen(&pty, "run shell", 8).await?;
-    settle(300).await;
-    assert_conversation_without_progress(&pty, "running");
     open_worker(&pty).await?;
     for shown in [
         "WORKER_STREAM_BETA",
@@ -223,9 +217,10 @@ async fn the_progress_of_a_worker_is_shown_in_its_own_screen_only() -> anyhow::R
     }
     assert_screen_absent(&pty, "WORKER_TOOL_OUTPUT_05");
     close_worker(&pty).await?;
+    assert_conversation_without_progress(&pty, "running");
 
     std::fs::write(&release_tool, "release")?;
-    wait_screen(&pty, "lead-final: worker stream synthesized", 10).await?;
+    wait_for_the_end_with(&pty, "lead-final: worker stream synthesized").await?;
     assert_conversation_without_progress(&pty, "done");
     open_worker(&pty).await?;
     for shown in [

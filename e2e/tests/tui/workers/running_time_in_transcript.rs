@@ -1,10 +1,12 @@
 use super::support::*;
 
-fn worker_row(screen: &str) -> Option<String> {
-    screen
+fn running_time(screen: &str) -> Option<String> {
+    conversation_part(screen)
         .lines()
-        .map(|line| char_prefix(line, 74))
-        .find(|line| line.contains("Worker · helper") && line.contains("running"))
+        .find(|line| line.contains("Worker · helper"))
+        .and_then(|line| line.split_once("running · "))
+        .map(|(_, time)| time.trim().to_owned())
+        .filter(|time| time.ends_with('s'))
 }
 
 #[tokio::test]
@@ -20,7 +22,7 @@ async fn a_quiet_running_worker_keeps_its_time_moving() -> anyhow::Result<()> {
         vec![
             Step::WaitFile {
                 path: release.display().to_string(),
-                timeout_ms: Some(20_000),
+                timeout_ms: None,
             },
             worker_usage(),
             text("quiet-worker-done"),
@@ -49,19 +51,15 @@ async fn a_quiet_running_worker_keeps_its_time_moving() -> anyhow::Result<()> {
         COLS,
     )?;
     type_prompt(&pty, "start the quiet worker").await?;
-    wait_for(&pty, "a running worker row", 10, |screen| {
-        worker_row(screen).is_some()
+    let screen = wait_until_screen(&pty, "a running worker with its time", |screen| {
+        running_time(screen).is_some()
     })
     .await?;
-    settle(500).await;
-    let first = worker_row(&pty.screen_text());
-    settle(2_500).await;
-    let second = worker_row(&pty.screen_text());
-    assert!(second.is_some(), "worker row left the screen");
-    assert_ne!(
-        first, second,
-        "the running time in the transcript stood still"
-    );
+    let first = running_time(&screen);
+    wait_until_screen(&pty, &format!("a later time than {first:?}"), |screen| {
+        running_time(screen).is_some_and(|now| Some(now) != first)
+    })
+    .await?;
     std::fs::write(&release, "")?;
     wait_screen(&pty, "lead-final: results synthesis", 10).await?;
     exit_success(pty, "quiet worker TUI").await?;

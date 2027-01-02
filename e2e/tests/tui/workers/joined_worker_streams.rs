@@ -1,4 +1,6 @@
+use super::support::COMPOSER;
 use crate::history::support::*;
+use acpc_e2e::tui_support::send_and_wait_for_the_end;
 
 const WORDS: usize = 400;
 const PREVIEWS: usize = 200;
@@ -118,10 +120,8 @@ async fn worker_streams_of_an_old_session_are_joined_when_it_is_opened() -> anyh
 
     let pty = spawn_tui(&world, &["--continue"])?;
     wait_screen(&pty, "Worker · beta", 10).await?;
-    settle(300).await;
-    pty.write(b"still here")?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "echo(model-alpha): still here", 10).await?;
+    wait_screen(&pty, COMPOSER, 10).await?;
+    send_and_wait_for_the_end(&pty, "still here", "echo(model-alpha): still here").await?;
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;

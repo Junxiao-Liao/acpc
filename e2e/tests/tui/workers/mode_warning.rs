@@ -61,7 +61,7 @@ async fn warnings_about_a_limited_worker(chosen_mode: &str) -> anyhow::Result<i6
         COLS,
     )?;
     type_prompt(&pty, "look around").await?;
-    wait_screen(&pty, FINAL, 9).await?;
+    wait_for_the_end_with(&pty, FINAL).await?;
     exit_success(pty, "mode warning TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     scalar_count(&world.data_dir, WARNINGS).await
