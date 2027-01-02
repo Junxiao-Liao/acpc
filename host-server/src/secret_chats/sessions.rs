@@ -169,12 +169,11 @@ impl SecretChats {
             .await
             .map_err(|_| recording_failed())?;
         let session = self.inner.runtime.start(start).await.map_err(|error| {
-            let reason = format!("{error:#}");
-            write_failure(&t!(SECRET_CHAT_LAUNCH_FAILED), &reason);
+            write_failure(&t!(SECRET_CHAT_LAUNCH_FAILED), &format!("{error:#}"));
             DetailedError::because(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SECRET_CHAT_LAUNCH_FAILED,
-                reason,
+                error,
             )
         })?;
         let binding = Event::HarnessBound {

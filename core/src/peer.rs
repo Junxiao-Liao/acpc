@@ -11,7 +11,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
 };
-use crate::failure::{Failure, failure_in_answer, harness_must_start_again, with_detail};
+use crate::failure::{Failure, failure_in_answer, failure_of, harness_must_start_again};
 use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, LINE_WITHOUT_MESSAGE, MESSAGE_TOO_LARGE,
@@ -82,7 +82,11 @@ impl Peer {
             return error;
         }
         let enriched = t!(ERROR_WITH_STDERR_TAIL, error = rendered, tail = tail).to_string();
-        with_detail(&error, enriched)
+        Failure {
+            detail: enriched,
+            ..failure_of(&error)
+        }
+        .into()
     }
 
     pub async fn start_request(&mut self, method: &str, params: Value) -> anyhow::Result<u64> {

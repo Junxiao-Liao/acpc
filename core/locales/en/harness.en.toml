@@ -66,6 +66,6 @@ _version = 1
 "peer.unserializable_data" = "<unserializable>"
 
 "native_delegation.switch_not_applied" = "could not switch off the subagents of '%{command}', only asking for it: %{error}"
-"native_delegation.switch_refused" = "'%{command}' ended when started without its own subagents, starting it as configured: %{error}"
+"native_delegation.switch_refused" = "'%{command}' ended when started without its own subagents, starting it as configured"
 "native_delegation.user_config_not_an_object" = "the user configuration is not a JSON object"
 "native_delegation.user_config_unreadable" = "the user configuration could not be read"

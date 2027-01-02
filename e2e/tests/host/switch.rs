@@ -427,5 +427,15 @@ async fn local_host_commits_handoff_only_after_target_is_ready() -> anyhow::Resu
     let outcome = host.wait_exit(15).await?;
     assert!(outcome.success(), "host did not stop: {}", outcome.stderr);
     assert_handoff_records(&world, &project)?;
+    let errors = acpc_e2e::db_fixtures::logged_errors(&world.data_dir).await?;
+    let named = "harness switch not completed: failed";
+    assert!(
+        errors.iter().any(|error| error["message"] == named),
+        "{named:?} is not logged: {errors:?}"
+    );
+    assert!(
+        !json!(errors).to_string().contains("fixture refused"),
+        "the words of the harness are in the log database: {errors:?}"
+    );
     Ok(())
 }

@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::switches::executable_name;
 use super::{LaunchPlace, PreparedLaunch, prepare_launch};
-use crate::diagnostics::{LogFields, Operation, Timed, Timing, log_error};
+use crate::diagnostics::{LogFields, Operation, Timed, Timing, log_failure};
 use crate::failure::harness_was_lost;
 use crate::peer::Peer;
 use crate::registry::Harness;
@@ -42,15 +42,12 @@ async fn connect_harness(
     let started = initialize(connect_stdio(&harness.command, prepared, local_cwd)?, forms).await;
     match started {
         Err(error) if changed_arguments && harness_was_lost(&error) => {
-            log_error(
+            log_failure(
                 "native_delegation",
                 "switch_refused",
-                t!(
-                    SWITCH_REFUSED,
-                    command = harness.command,
-                    error = format!("{error:#}")
-                ),
-                &LogFields::new(),
+                &t!(SWITCH_REFUSED, command = harness.command),
+                &error,
+                LogFields::new(),
             );
             let configured = PreparedLaunch::as_configured(&harness.args, &harness.env);
             initialize(

@@ -117,6 +117,9 @@ async fn the_end_of_an_idle_harness_is_shown_when_it_happens() -> anyhow::Result
                 path: gate.display().to_string(),
                 timeout_ms: Some(20_000),
             },
+            Step::Stderr {
+                text: "last words of the harness".into(),
+            },
             Step::Exit { code: 0 },
         ],
     )];
@@ -130,5 +133,16 @@ async fn the_end_of_an_idle_harness_is_shown_when_it_happens() -> anyhow::Result
     std::fs::write(&gate, "")?;
     wait_screen(&pty, "The harness disconnected", 3).await?;
     exit_success(pty, "ended harness TUI").await?;
+    let errors = acpc_e2e::db_fixtures::logged_errors(&world.data_dir).await?;
+    let loss = errors
+        .iter()
+        .find(|error| error["event"] == "idle_harness_disconnected")
+        .unwrap_or_else(|| panic!("the end of the harness is not logged: {errors:?}"));
+    let message = "idle harness disconnected: harness_lost";
+    assert_eq!(loss["message"], message, "{loss}");
+    assert!(
+        !loss.to_string().contains("last words"),
+        "the words of the harness are in the log database: {loss}"
+    );
     Ok(())
 }

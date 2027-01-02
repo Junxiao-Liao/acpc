@@ -5,7 +5,7 @@ use acpc_protocol::events::Event;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use crate::diagnostics::{LogFields, log_error};
+use crate::diagnostics::{LogFields, log_failure};
 use crate::handoff::{SwitchContext, record_switch, start_from_history};
 use crate::local_events::{LocalEventStore, StoredBinding};
 use crate::native_connection::NativeSessionNotIdle;
@@ -32,11 +32,12 @@ pub async fn record_harness_loss(
     logical_session_id: Uuid,
     error: &anyhow::Error,
 ) -> String {
-    log_error(
+    log_failure(
         "live_session",
         "idle_harness_disconnected",
-        format!("idle harness disconnected: {error:#}"),
-        &LogFields::new().session(logical_session_id.to_string()),
+        "idle harness disconnected",
+        error,
+        LogFields::new().session(logical_session_id.to_string()),
     );
     let message = t!(IDLE_HARNESS_DISCONNECTED).to_string();
     let update = session_notice(&message);
@@ -117,11 +118,12 @@ async fn resume_at_harness(
         Ok(session) => Ok(Some(session)),
         Err(error) if error.is::<NativeSessionNotIdle>() => Err(error),
         Err(error) => {
-            log_error(
+            log_failure(
                 "live_session",
                 "native_resume_failed",
-                format!("native harness resume failed: {error:#}"),
-                &LogFields::new()
+                "native harness resume failed",
+                &error,
+                LogFields::new()
                     .session(saved.logical_session_id.to_string())
                     .harness(binding.harness_id.clone()),
             );

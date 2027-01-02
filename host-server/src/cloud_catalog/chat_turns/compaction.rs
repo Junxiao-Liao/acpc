@@ -65,7 +65,7 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, D
         .or_done(Box::pin(start))
         .await
         .map_err(|_| ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED))?
-        .map_err(|error| compaction_failed(HOSTED_COMPACTION_RUNTIME_FAILED, &error))?;
+        .map_err(|error| compaction_failed(HOSTED_COMPACTION_RUNTIME_FAILED, error))?;
     if let Some(effort) = effort {
         acpc_core::apply_thought_level_if_available(&mut session, effort).await;
     }
@@ -73,13 +73,13 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, D
     session.shutdown().await;
     let outcome = reply
         .outcome
-        .map_err(|error| compaction_failed(HOSTED_COMPACTION_FAILED, &error))?;
+        .map_err(|error| compaction_failed(HOSTED_COMPACTION_FAILED, error))?;
     if outcome != TurnOutcome::Finished || reply.text.trim().is_empty() {
         return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED).into());
     }
     Ok(reply.text)
 }
 
-fn compaction_failed(failure: &str, error: &anyhow::Error) -> DetailedError {
-    DetailedError::because(StatusCode::BAD_GATEWAY, failure, format!("{error:#}"))
+fn compaction_failed(failure: &str, error: anyhow::Error) -> DetailedError {
+    DetailedError::because(StatusCode::BAD_GATEWAY, failure, error)
 }

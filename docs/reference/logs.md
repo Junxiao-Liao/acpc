@@ -34,7 +34,7 @@ These operations are timed:
 | `draw_screen` | Drawing the terminal screen once | 250 ms |
 | `http_request` | One request to the local `acpc-host` | 2 s |
 
-Nothing of your conversations is stored on purpose: no messages, commands, or tool inputs and outputs. The text of an error comes from the harness or the system and can contain file names.
+Nothing of your conversations is stored: no messages, commands, or tool inputs and outputs. What a harness says when it fails can repeat a message, so the database only has the kind of failure, such as its error code or exit code. The words of the harness are in the [detailed log](#a-detailed-log). Texts of system errors can contain file names.
 
 `acpc` writes at most once a minute, within two seconds after an error, and when it ends. Commands such as `acpc harness list` only store errors. Entries are deleted after 30 days, and the file never gets larger than 32 MiB. If it cannot be written, `acpc` goes on without it.
 

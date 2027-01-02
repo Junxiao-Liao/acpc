@@ -112,11 +112,12 @@ pub(in crate::live_session) async fn apply_deferred_mode(
         owner.adopt_changed_mode(session).await;
         return;
     };
-    crate::diagnostics::log_error(
+    crate::diagnostics::log_failure(
         "live_session",
         "mode_change_failed",
-        format!("deferred mode change failed: {error:#}"),
-        &crate::diagnostics::LogFields::new().session(input.logical_session_id.to_string()),
+        "deferred mode change failed",
+        &error,
+        crate::diagnostics::LogFields::new().session(input.logical_session_id.to_string()),
     );
     owner.adopt_mode(session).await;
     let update = session_notice(t!(CHANGE_FAILED, action = t!(ACTION_MODE), error = error));

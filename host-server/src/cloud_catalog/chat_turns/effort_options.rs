@@ -1,5 +1,5 @@
 use acpc_core::Session;
-use acpc_core::diagnostics::{LogFields, log_error};
+use acpc_core::diagnostics::{LogFields, log_failure};
 use rust_i18n::t;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -40,12 +40,12 @@ impl EffortLearner {
 async fn learn_one_at_a_time(mut received: mpsc::Receiver<ModelToLearn>) {
     while let Some(model) = received.recv().await {
         if let Err(error) = Box::pin(learn(&model)).await {
-            let reason = format!("{error:#}");
-            log_error(
+            log_failure(
                 "host",
                 &t!(HOSTED_EFFORTS_NOT_READ),
-                &reason,
-                &LogFields::new(),
+                &t!(HOSTED_EFFORTS_NOT_READ),
+                &error,
+                LogFields::new(),
             );
         }
     }

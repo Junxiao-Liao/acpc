@@ -123,15 +123,17 @@ impl DetailedError {
     pub(crate) fn because(
         status: StatusCode,
         failure: &str,
-        reason: impl std::fmt::Display,
+        error: impl Into<anyhow::Error>,
     ) -> Self {
-        let reason = format!("{reason:#}");
+        let error = error.into();
+        let reason = format!("{error:#}");
         let failure = localized_text(failure);
-        acpc_core::diagnostics::log_error(
+        acpc_core::diagnostics::log_failure(
             "host",
             &failure,
-            &reason,
-            &acpc_core::diagnostics::LogFields::new(),
+            &failure,
+            &error,
+            acpc_core::diagnostics::LogFields::new(),
         );
         keep_failure(&failure, &reason);
         let reason = last_lines(&acpc_core::diagnostics::redact_secrets(&reason));

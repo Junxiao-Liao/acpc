@@ -13,6 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+use crate::failure::kind_of;
+
 pub use cpu_profile::{
     CPU_PROFILE_SECONDS, LONGEST_CPU_PROFILE_SECONDS, SavedCpuProfile, finish_cpu_profile,
     start_cpu_profile,
@@ -228,6 +230,29 @@ fn with_contents(details: &Value, contents: &Value) -> Value {
 
 pub fn log_error(component: &str, event: &str, message: impl Into<String>, fields: &LogFields) {
     log(LogLevel::Error, component, event, message, fields);
+}
+
+pub fn log_failure(
+    component: &str,
+    event: &str,
+    what_failed: &str,
+    error: &anyhow::Error,
+    fields: LogFields,
+) {
+    let text = format!("{error:#}");
+    let (reason, fields) = match kind_of(error) {
+        Some(kind) => (
+            kind.as_str().to_owned(),
+            fields.contents(json!({"error": text})),
+        ),
+        None => (text, fields),
+    };
+    log_error(
+        component,
+        event,
+        format!("{what_failed}: {reason}"),
+        &fields,
+    );
 }
 
 fn now_ms() -> i64 {

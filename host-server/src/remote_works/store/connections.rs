@@ -129,10 +129,11 @@ impl RemoteWorks {
                 Ok(payload)
             } else {
                 let reason = payload.get("error").and_then(Value::as_str);
+                let reason = reason.unwrap_or_default().to_owned();
                 Err(DetailedError::because(
                     StatusCode::CONFLICT,
                     REMOTE_WORK_COMMAND_REJECTED,
-                    reason.unwrap_or_default(),
+                    anyhow::Error::msg(reason),
                 ))
             };
             let _ = reply.send(result);
