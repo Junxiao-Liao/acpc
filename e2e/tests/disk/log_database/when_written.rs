@@ -91,6 +91,24 @@ async fn an_error_is_stored_within_moments_while_the_program_runs() -> anyhow::R
 }
 
 #[tokio::test]
+async fn the_end_is_stored_after_a_short_wait_for_another_program() -> anyhow::Result<()> {
+    let world = world_with_harnesses();
+    let (mut host, client, _) = launch_host(&world, true).await?;
+    fail_in_host(&client).await?;
+    wait_for_exits(&world, 1).await?;
+    let other = open_log(&world).await?;
+    other.execute("BEGIN IMMEDIATE", ()).await?;
+    host.close_stdin();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    other.execute("ROLLBACK", ()).await?;
+    let ended = host.wait_exit(15).await?;
+    assert!(ended.success(), "{}", ended.stderr);
+    let without_end = "SELECT COUNT(*) FROM program_runs WHERE ended_at_ms IS NULL";
+    assert_eq!(number(&other, without_end).await?, 0, "the host has ended");
+    Ok(())
+}
+
+#[tokio::test]
 async fn several_programs_write_at_the_same_time() -> anyhow::Result<()> {
     let world = world_with_harnesses();
     let (first, first_client, _) = launch_host(&world, true).await?;

@@ -26,8 +26,7 @@ const WAITING_RECORDS: usize = 256;
 const WRITE_INTERVAL: Duration = Duration::from_secs(60);
 const ERRORS_ARE_COLLECTED_FOR: Duration = Duration::from_secs(1);
 const INTERVAL_WITH_ERRORS: Duration = Duration::from_secs(2);
-const LONGEST_LAST_WRITE: Duration = Duration::from_millis(250);
-const LONGEST_LAST_WRITE_WITH_ERRORS: Duration = Duration::from_secs(1);
+const LONGEST_LAST_WRITE: Duration = Duration::from_secs(1);
 
 enum Message {
     Error(Box<ErrorRecord>),
@@ -100,7 +99,7 @@ pub async fn finish_log() {
     let Some(writer) = WRITER.get() else {
         return;
     };
-    let _ = timeout(LONGEST_LAST_WRITE_WITH_ERRORS, async {
+    let _ = timeout(LONGEST_LAST_WRITE, async {
         let (written, is_written) = oneshot::channel();
         if writer.send(Message::WriteTheEnd(written)).await.is_ok() {
             let _ = is_written.await;
@@ -162,20 +161,11 @@ impl LogWriter {
                     let _ = saved.send(written.map(|()| self.database()));
                 }
                 Some(Message::WriteTheEnd(written)) => {
-                    self.write_the_end().await;
+                    drop(self.write(Some(now_ms()), None).await);
                     let _ = written.send(());
                 }
             }
         }
-    }
-
-    async fn write_the_end(&mut self) {
-        let longest = if self.pending.errors().is_empty() {
-            LONGEST_LAST_WRITE
-        } else {
-            LONGEST_LAST_WRITE_WITH_ERRORS
-        };
-        let _ = timeout(longest, self.write(Some(now_ms()), None)).await;
     }
 
     fn database(&self) -> PathBuf {
