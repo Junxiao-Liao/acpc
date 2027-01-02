@@ -31,6 +31,7 @@ impl DecisionBroker {
         decision: PermissionDecision,
         answered_by_user: bool,
     ) -> anyhow::Result<DecisionAcknowledgment> {
+        self.wait_until_announced_requests_can_be_answered().await;
         let (option, grant) = {
             let mut state = self.state.lock().await;
             if state.resolved.contains(&id) || state.resolving.contains(&id) {
@@ -106,6 +107,7 @@ impl DecisionBroker {
         id: Uuid,
         decision: FormDecision,
     ) -> anyhow::Result<DecisionAcknowledgment> {
+        self.wait_until_announced_requests_can_be_answered().await;
         let (outcome, action, content, answer_notes) = {
             let mut state = self.state.lock().await;
             if state.resolved.contains(&id) || state.resolving.contains(&id) {

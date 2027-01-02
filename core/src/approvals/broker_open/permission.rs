@@ -230,6 +230,7 @@ impl DecisionBroker {
         version: acpc_protocol::negotiation::Version,
         rpc_key: String,
     ) -> anyhow::Result<ApprovalOpening> {
+        let announcement = self.announce_request();
         let event = self
             .store
             .append(
@@ -281,6 +282,7 @@ impl DecisionBroker {
             );
             granted_meanwhile
         };
+        drop(announcement);
         let _ = self.notifications.send(event);
         if granted_meanwhile {
             Box::pin(self.resolve(decision_id, PermissionDecision::Approve)).await?;

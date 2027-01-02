@@ -34,10 +34,28 @@ pub struct DecisionBroker {
     pub(crate) research_run: Option<Uuid>,
     pub(crate) review_router: Option<Arc<dyn DecisionReviewRouter>>,
     pub(crate) state: Arc<Mutex<DecisionState>>,
+    pub(crate) requests_being_announced: tokio::sync::watch::Sender<usize>,
     pub(crate) notifications: broadcast::Sender<SessionEvent>,
     pub(crate) policy_watch: tokio::sync::watch::Sender<ApprovalPolicy>,
     pub(crate) posture: Option<crate::approvals::posture::HeadlessPosture>,
     pub(crate) native_auto: Arc<std::sync::Mutex<HashMap<Uuid, bool>>>,
+}
+
+pub(super) struct RequestAnnouncement {
+    being_announced: tokio::sync::watch::Sender<usize>,
+}
+
+impl RequestAnnouncement {
+    fn begin(being_announced: tokio::sync::watch::Sender<usize>) -> Self {
+        being_announced.send_modify(|count| *count += 1);
+        Self { being_announced }
+    }
+}
+
+impl Drop for RequestAnnouncement {
+    fn drop(&mut self) {
+        self.being_announced.send_modify(|count| *count -= 1);
+    }
 }
 
 impl DecisionBroker {
@@ -70,6 +88,7 @@ impl DecisionBroker {
                 chosen_policy: policy,
                 next_sequence: 0,
             })),
+            requests_being_announced: tokio::sync::watch::Sender::new(0),
             notifications,
             policy_watch: tokio::sync::watch::Sender::new(policy),
             posture: None,
@@ -278,6 +297,15 @@ impl DecisionBroker {
         }
     }
 
+    pub(super) async fn wait_until_announced_requests_can_be_answered(&self) {
+        let mut being_announced = self.requests_being_announced.subscribe();
+        let _ = being_announced.wait_for(|count| *count == 0).await;
+    }
+
+    pub(super) fn announce_request(&self) -> RequestAnnouncement {
+        RequestAnnouncement::begin(self.requests_being_announced.clone())
+    }
+
     pub async fn pending(&self) -> Vec<PermissionCard> {
         self.state
             .lock()
@@ -299,6 +327,7 @@ impl DecisionBroker {
     }
 
     pub async fn form(&self, id: Uuid) -> Option<FormView> {
+        self.wait_until_announced_requests_can_be_answered().await;
         self.state
             .lock()
             .await

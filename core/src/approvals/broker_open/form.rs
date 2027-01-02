@@ -165,6 +165,7 @@ impl DecisionBroker {
         prepared: PreparedForm,
         rpc_id: Value,
     ) -> anyhow::Result<ApprovalOpening> {
+        let announcement = self.announce_request();
         let saved = self
             .store
             .append(
@@ -191,6 +192,7 @@ impl DecisionBroker {
                 sequence,
             },
         );
+        drop(announcement);
         let _ = self.notifications.send(event);
         Ok(ApprovalOpening::Pending { response })
     }
