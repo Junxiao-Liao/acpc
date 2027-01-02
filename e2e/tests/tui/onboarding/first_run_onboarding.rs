@@ -28,20 +28,15 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
     wait_screen(&pty, "Configured (1)", 8).await?;
 
     pty.write(DOWN)?;
-    settle(150).await;
     pty.write(DOWN)?;
-    settle(150).await;
     pty.write(ENTER)?;
-    settle(1200).await;
 
     close_overlay_with_esc(&pty, "Configured").await?;
-    wait_screen(&pty, "mock-acp", 4).await?;
-    let screen = pty.screen_text();
-    let header = screen.lines().next().unwrap_or_default();
-    anyhow::ensure!(
-        header.trim_end().ends_with(" mock-acp"),
-        "the connected harness is missing in the header:\n{screen}"
-    );
+    pty.wait_until_screen("the connected harness in the header", |screen| {
+        let header = screen.lines().next().unwrap_or_default();
+        header.trim_end().ends_with(" mock-acp")
+    })
+    .await?;
 
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;
@@ -89,10 +84,7 @@ async fn a_command_that_does_not_exist_is_saved_with_a_warning() -> anyhow::Resu
     wait_screen(&pty, "+ Add custom harness", 10).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
     for command in ["codex-acpp", "no-such-agent --acp"] {
-        for _ in 0..4 {
-            pty.write(UP)?;
-            settle(80).await;
-        }
+        focus_row_with(&pty, UP, "+ Add custom harness", 4).await?;
         pty.write(ENTER)?;
         wait_screen(&pty, "Enter next · Esc cancel", 5).await?;
         pty.write_str(command)?;

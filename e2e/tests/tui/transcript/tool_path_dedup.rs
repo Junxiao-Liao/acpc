@@ -56,7 +56,7 @@ async fn shortened_and_relative_tool_paths_are_not_duplicated() -> anyhow::Resul
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "check paths").await?;
     wait_screen(&pty, "paths checked", 8).await?;
-    settle(300).await;
+    wait_screen(&pty, COMPOSER, 8).await?;
 
     let screen = pty.screen_text();
     assert!(

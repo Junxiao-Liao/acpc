@@ -129,7 +129,7 @@ async fn the_end_of_an_idle_harness_is_shown_when_it_happens() -> anyhow::Result
     type_line(&pty, "hello").await?;
     wait_screen(&pty, "an answer", 8).await?;
     wait_screen_clear(&pty, &["working"], 5).await?;
-    settle(500).await;
+    wait_screen(&pty, COMPOSER, 5).await?;
     std::fs::write(&gate, "")?;
     wait_screen(&pty, "The harness disconnected", 3).await?;
     exit_success(pty, "ended harness TUI").await?;

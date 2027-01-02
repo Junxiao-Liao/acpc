@@ -51,7 +51,6 @@ async fn a_narrow_terminal_shows_the_whole_command_before_a_package_is_added() -
     pty.write_str("/connect\r")?;
     wait_screen(&pty, "npx-agent", 5).await?;
     pty.write(RIGHT)?;
-    settle(200).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "Enter add · Esc cancel", 5).await?;
     for needle in RUNNER_TEXT {

@@ -23,11 +23,12 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     assert_screen(&pty, "2-tier (Lead + Workers)");
 
     pty.write(RIGHT)?;
-    settle(250).await;
+    wait_screen(&pty, "‹2-tier (Lead + Workers)›", 5).await?;
     assert_screen(&pty, "Worker");
     assert_screen_absent(&pty, "[Save]");
     assert_screen_absent(&pty, "Discard unsaved changes?");
     pty.write(LEFT)?;
+    wait_screen(&pty, "‹1-tier (Lead)›", 5).await?;
 
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER, 5).await?;
@@ -48,15 +49,13 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     assert_screen(&pty, "Alpha Fast");
     assert_screen(&pty, "Beta Deep");
 
-    pty.write(ESC)?;
-    settle(300).await;
+    close_overlay_with_esc(&pty, " model · ").await?;
     close_overlay_with_esc(&pty, TIERS_SCREEN).await?;
     wait_screen(&pty, COMPOSER, 5).await?;
 
     pty.write_str("/help\r")?;
     wait_screen(&pty, "Commands", 5).await?;
-    pty.write(ESC)?;
-    settle(200).await;
+    close_overlay_with_esc(&pty, "Commands").await?;
 
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;

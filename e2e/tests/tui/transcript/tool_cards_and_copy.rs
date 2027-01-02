@@ -137,7 +137,7 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "tool card fixture").await?;
     wait_screen(&pty, "WRAP_COPY_OMEGA", 8).await?;
-    settle(400).await;
+    wait_screen(&pty, COMPOSER, 8).await?;
 
     let screen = pty.screen_text();
     for (heading, result) in [
@@ -182,7 +182,6 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
     let thought_row = screen_row(&screen, "▸ Thought")?;
     pty.write(&mouse_click(4, thought_row))?;
     wait_screen(&pty, "COPY_THOUGHT_ALPHA", 4).await?;
-    settle(300).await;
 
     let screen = pty.screen_text();
     let start_row = screen_row(&screen, "▾ Thought")?;

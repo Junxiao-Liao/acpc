@@ -5,8 +5,8 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
     DOWN, ENTER, ESC, LEFT, RIGHT, StaticHttpServer, TAB, UP, add_harness_command, assert_screen,
-    assert_screen_absent, close_overlay_with_esc, exit_tui, focus_row_down, settle, sha256_hex,
-    wait_screen, wait_screen_clear,
+    assert_screen_absent, close_overlay_with_esc, exit_tui, focus_row_down, focus_row_with,
+    sha256_hex, wait_for_marked_row, wait_screen, wait_screen_clear,
 };
 pub use serde_json::json;
 pub use std::collections::BTreeMap;

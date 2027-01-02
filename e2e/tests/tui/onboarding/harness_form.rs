@@ -81,8 +81,8 @@ async fn leaving_the_harness_form_saves_valid_changes_only() -> anyhow::Result<(
 #[tokio::test]
 async fn loaded_models_can_be_picked_in_the_harness_form() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let mut slow = pty_mock_scenario(&world.fixture_log);
-    slow.open_delay_ms = 1500;
+    let gate = world.path("open-the-session");
+    let slow = pty_mock_scenario(&world.fixture_log).opens_once_file_exists(&gate);
     world.seed_fake_harness("main", &slow);
     let saved_models = ["model-alpha", "model-beta", "model-orchestrator"].map(|id| SessionModel {
         id: id.to_owned(),
@@ -104,6 +104,7 @@ async fn loaded_models_can_be_picked_in_the_harness_form() -> anyhow::Result<()>
     pty.write(ENTER)?;
     wait_screen(&pty, "Loading models of main", 5).await?;
     focus_row_down(&pty, "Default model", 7).await?;
+    std::fs::write(&gate, "")?;
     wait_screen_clear(&pty, &["Loading models"], 10).await?;
     assert_screen(&pty, "Load models  3 models");
     assert_screen(&pty, "Enter select");
@@ -119,17 +120,16 @@ async fn loaded_models_can_be_picked_in_the_harness_form() -> anyhow::Result<()>
     wait_screen(&pty, "Delete main?", 5).await?;
     wait_screen(&pty, "y delete · n/Esc cancel", 5).await?;
     pty.write(ENTER)?;
-    settle(150).await;
-    assert_screen(&pty, "Delete main?");
     click_text(&pty, "Esc cancel")?;
     wait_screen_clear(&pty, &["Delete main?"], 5).await?;
-    assert_eq!(saved_harness(&world).await?.command, {
-        acpc_e2e::resolve_fake_acp_bin().display().to_string()
-    });
+    assert_screen(&pty, "Configured (1)");
 
     close_overlay_with_esc(&pty, "ACP Registry").await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
+    assert_eq!(saved_harness(&world).await?.command, {
+        acpc_e2e::resolve_fake_acp_bin().display().to_string()
+    });
     Ok(())
 }
 
@@ -166,8 +166,9 @@ async fn harness_delete_shows_impact_and_requires_y() -> anyhow::Result<()> {
     assert_screen(&pty, "y delete · n/Esc cancel");
 
     pty.write(ENTER)?;
-    settle(150).await;
-    assert_screen(&pty, "Delete worker?");
+    pty.write_str("n")?;
+    wait_screen_clear(&pty, &["Delete worker?"], 5).await?;
+    assert_screen(&pty, "Configured (2)");
     assert!(
         open_store(&world.data_dir)
             .await?
@@ -176,6 +177,8 @@ async fn harness_delete_shows_impact_and_requires_y() -> anyhow::Result<()> {
             .contains_key("worker")
     );
 
+    pty.write_str("d")?;
+    wait_screen(&pty, "Delete worker?", 5).await?;
     pty.write_str("y")?;
     wait_screen(&pty, "Deleted worker", 5).await?;
     wait_screen(&pty, "Configured (1)", 5).await?;

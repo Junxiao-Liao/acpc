@@ -23,6 +23,14 @@ fn live_thinking_row(screen: &str, collapsed: bool) -> anyhow::Result<u16> {
         .ok_or_else(|| anyhow::anyhow!("missing live thinking header:\n{screen}"))
 }
 
+async fn wait_for_live_thinking_row(pty: &PtySessionHandle) -> anyhow::Result<String> {
+    wait_until_screen(pty, "the counted lines of the live thought", |screen| {
+        let is_counted = |line: &str| line.contains("▸ Thinking") && line.contains("(1 line)");
+        screen.lines().any(is_counted)
+    })
+    .await
+}
+
 fn thought_prompts(
     release_first: &Path,
     release_first_finish: &Path,
@@ -69,16 +77,14 @@ async fn assert_second_thought_commits_collapsed(
     release_second: &Path,
 ) -> anyhow::Result<String> {
     type_line(pty, "folded thought").await?;
-    wait_screen(pty, "▸ Thinking", 6).await?;
-    settle(200).await;
-    let screen = pty.screen_text();
+    let screen = wait_for_live_thinking_row(pty).await?;
     assert!(
         !screen.contains("COPY_THOUGHT_GAMMA"),
         "second live thought did not start collapsed:\n{screen}"
     );
     std::fs::write(release_second, "release")?;
     wait_screen(pty, "fold done", 8).await?;
-    settle(500).await;
+    wait_screen(pty, COMPOSER, 8).await?;
     let screen = pty.screen_text();
     let header = screen
         .lines()
@@ -109,9 +115,7 @@ async fn streaming_thinking_is_incremental_and_preserves_fold_choice() -> anyhow
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
     type_line(&pty, "stream thought").await?;
-    wait_screen(&pty, "▸ Thinking", 6).await?;
-    settle(200).await;
-    let screen = pty.screen_text();
+    let screen = wait_for_live_thinking_row(&pty).await?;
     let row = live_thinking_row(&screen, true)?;
     let header = screen.lines().nth(row as usize - 1).unwrap_or_default();
     assert!(
@@ -131,7 +135,10 @@ async fn streaming_thinking_is_incremental_and_preserves_fold_choice() -> anyhow
     assert_screen_absent(&pty, "stream done");
     std::fs::write(&release_first_finish, "release")?;
     wait_screen(&pty, "stream done", 6).await?;
-    settle(400).await;
+    wait_until_screen(&pty, "the end of the turn", |screen| {
+        screen.contains("▾ Thought ") && !screen.contains("working")
+    })
+    .await?;
     let committed = pty.screen_text();
     assert!(
         committed.contains("▾ Thought")

@@ -27,7 +27,7 @@ async fn npm_command_beside_linked_node_needs_no_path() -> anyhow::Result<()> {
     )?;
     wait_screen(&pty, "+ Add custom harness", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
-    settle(400).await;
+    wait_for_marked_row(&pty, "+ Add custom harness").await?;
     add_harness_command(&pty, "mock-bare", "mock-bare").await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;

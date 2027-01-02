@@ -188,7 +188,7 @@ async fn assert_text_after_question_stands_alone(
     type_line(&pty, "run the tests").await?;
     wait_screen(&pty, shown, 10).await?;
     for key in answer {
-        settle(500).await;
+        acpc_e2e::waiting::wait_until_early_answers_count().await;
         pty.write(key)?;
     }
     wait_screen(&pty, "The question is answered.", 10).await?;
@@ -252,7 +252,6 @@ async fn a_crash_of_the_harness_is_explained_once() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "run the tests").await?;
     wait_screen(&pty, "Turn failed: error: out of memory", 10).await?;
-    settle(500).await;
     pty.write_str("run them again")?;
     wait_screen(&pty, "run them again", 5).await?;
     let screen = pty.screen_text();
@@ -322,7 +321,6 @@ async fn the_state_of_a_long_command_stands_after_the_command() -> anyhow::Resul
     pty.write(ENTER)?;
     wait_screen(&pty, "last_word  running", 5).await?;
     pty.write(ESC)?;
-    settle(300).await;
     pty.write(ESC)?;
     wait_screen(&pty, "Turn cancelled", 10).await?;
     exit_success(pty, "long command TUI").await?;
