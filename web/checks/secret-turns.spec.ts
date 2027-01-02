@@ -59,13 +59,13 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
     if (!firstStream)
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     firstStream = false
     await streamReady
     return route.fulfill({
       contentType: 'text/event-stream',
-      body: `retry: 60000\n${frame(stopping)}`,
+      body: `retry: 3600000\n${frame(stopping)}`,
     })
   }
   await page.route('**/api/**', async (route) => {
@@ -74,7 +74,7 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
     if (url.pathname === `/api/cloud/chats/${chat.id}/stream`)
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
       return route.fulfill({ json: { id: secret.id } })

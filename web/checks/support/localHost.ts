@@ -1,22 +1,36 @@
 import type { Page } from '@playwright/test'
 
+type SentEvent = { logical_session_id: string; seq: number }
+
+type Follower = { id: string; onEvent: (event: SentEvent) => void }
+
 type WatchedWindow = {
   acpcLocal: Record<string, unknown>
   hostCalls: unknown[][]
-  sendEvent: (event: unknown) => void
+  sentEvents: SentEvent[]
+  followers: Set<Follower>
 }
 
 export async function watchLocalHost(page: Page) {
   await page.evaluate(() => {
     const watched = window as unknown as WatchedWindow
     watched.hostCalls = []
+    watched.sentEvents = []
+    watched.followers = new Set()
     watched.acpcLocal.subscribeSession = (
-      _id: string,
-      _after: number,
-      onEvent: (event: unknown) => void,
+      id: string,
+      after: number,
+      onEvent: Follower['onEvent'],
     ) => {
-      watched.sendEvent = onEvent
-      return () => {}
+      const follower = { id, onEvent }
+      const missed = watched.sentEvents.filter(
+        (event) => event.logical_session_id === id && (event.seq === 0 || event.seq > after),
+      )
+      watched.followers.add(follower)
+      queueMicrotask(() => {
+        for (const event of missed) if (watched.followers.has(follower)) onEvent(event)
+      })
+      return () => watched.followers.delete(follower)
     }
   })
   return {
@@ -39,10 +53,14 @@ export async function watchLocalHost(page: Page) {
             .map(([, ...values]) => values),
         name,
       ),
-    send: (events: unknown[]) =>
+    send: (events: SentEvent[]) =>
       page.evaluate((sent) => {
-        const { sendEvent } = window as unknown as WatchedWindow
-        for (const event of sent) sendEvent(event)
+        const { sentEvents, followers } = window as unknown as WatchedWindow
+        for (const event of sent) {
+          sentEvents.push(event)
+          for (const { id, onEvent } of [...followers])
+            if (id === event.logical_session_id) onEvent(event)
+        }
       }, events),
   }
 }

@@ -35,12 +35,12 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
     if (gatedStreams >= 2)
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     gatedStreams += 1
     await streamReady
     if (!replay.some((entry) => entry.seq === resolved.seq)) replay.push(resolved)
-    const body = `retry: 60000\nid: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
+    const body = `retry: 3600000\nid: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
     return route.fulfill({ contentType: 'text/event-stream', body })
   }
   await context.route('**/api/**', async (route) => {

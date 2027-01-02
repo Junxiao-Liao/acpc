@@ -34,7 +34,7 @@ export function answer(text: string) {
   }
 }
 
-const RARELY = 60_000
+const RARELY = 3_600_000
 
 export function eventStream(events: readonly SessionEventRecord[] = [], retry = RARELY) {
   const frames = events.map(

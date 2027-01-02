@@ -79,7 +79,7 @@ const LOG = [
 
 const QUIET_STREAM = {
   contentType: 'text/event-stream',
-  body: 'retry: 600000\n: open\n\n',
+  body: 'retry: 3600000\n: open\n\n',
 }
 
 const MEGABYTE = 1024 * 1024

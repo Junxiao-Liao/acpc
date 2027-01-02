@@ -73,11 +73,11 @@ test('secret chat forms render typed fields and post exact wire values', async (
     if (!firstStream)
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     firstStream = false
     await streamReady
-    const body = `retry: 60000\nid: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
+    const body = `retry: 3600000\nid: 2\nevent: session_event\ndata: ${JSON.stringify(resolved)}\n\n`
     return route.fulfill({ contentType: 'text/event-stream', body })
   }
   const fulfillForm = (route: import('@playwright/test').Route) => {

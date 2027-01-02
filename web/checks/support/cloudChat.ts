@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import { expect, type Page, type Route } from '@playwright/test'
 
 import { answer, eventsAfter, mockApi, type SessionEventRecord, sessionEvent } from './api'
 
@@ -45,6 +45,13 @@ export function savedTurn(
   ]
 }
 
+const withoutText = (attempt: Attempt): Attempt => ({
+  ...attempt,
+  text: undefined,
+  start: undefined,
+  prompt: undefined,
+})
+
 const history = (id: string, events: readonly SessionEventRecord[]) => ({
   version: 1,
   logical_session_id: id,
@@ -66,13 +73,15 @@ async function replaceEventStreams(page: Page) {
         super()
         if (address === '/api/cloud/catalog/changes') watched.catalogStreams.add(this)
         if (!address.endsWith('/preview')) return
-        watched.previewStreams.add(this)
         setTimeout(() => {
+          if (this.readyState === 2) return
+          watched.previewStreams.add(this)
           const first = watched.firstPreview ?? { status: 'idle' }
           this.dispatchEvent(new MessageEvent('preview', { data: JSON.stringify(first) }))
         })
       }
       close() {
+        this.readyState = 2
         watched.previewStreams.delete(this)
         watched.catalogStreams.delete(this)
       }
@@ -90,16 +99,15 @@ export async function watchCloudChat(
     listed: true,
     sent: [] as SentPrompt[],
     cancelled: [] as string[],
-    acceptPrompt: (prompt: SentPrompt, route: Route): Promise<void> =>
-      route.fulfill({
-        status: 202,
-        json: {
-          status: 'starting',
-          request_id: prompt.request_id,
-          turn_id: `turn-${chat.sent.length}`,
-          head: prompt.after_seq,
-        },
-      }),
+    acceptPrompt: (prompt: SentPrompt, route: Route): Promise<void> => {
+      chat.attempt = {
+        status: 'starting',
+        request_id: prompt.request_id,
+        turn_id: `turn-${chat.sent.length}`,
+        head: prompt.after_seq,
+      }
+      return route.fulfill({ status: 202, json: chat.attempt })
+    },
     answerAttempt: (route: Route): Promise<void> =>
       chat.attempt === null
         ? route.fulfill({ status: 404, body: 'unknown attempt' })
@@ -133,12 +141,16 @@ export async function watchCloudChat(
     return route.fulfill({ status: 204 })
   })
   return Object.assign(chat, {
-    openWith: (first: Attempt) =>
-      page.addInitScript((attempt) => {
+    openWith: (first: Attempt) => {
+      chat.attempt = withoutText(first)
+      return page.addInitScript((attempt) => {
         ;(window as unknown as WatchedWindow).firstPreview = attempt
-      }, first),
+      }, first)
+    },
+    messagesArrived: (count: number) =>
+      expect.poll(() => chat.sent.length, { message: 'messages that arrived' }).toBe(count),
     show: async (attempt: Attempt) => {
-      chat.attempt = { ...attempt, text: undefined, start: undefined, prompt: undefined }
+      chat.attempt = withoutText(attempt)
       await page.evaluate((shown) => {
         const watched = window as unknown as WatchedWindow
         const before = watched.firstPreview
@@ -155,12 +167,14 @@ export async function watchCloudChat(
           stream.dispatchEvent(new MessageEvent('preview', { data: JSON.stringify(shown) }))
       }, attempt)
     },
-    changeCatalog: () =>
-      page.evaluate(() => {
+    changeCatalog: async () => {
+      await page.waitForFunction(() => (window as unknown as WatchedWindow).catalogStreams.size > 0)
+      await page.evaluate(() => {
         const watched = window as unknown as WatchedWindow
         for (const stream of watched.catalogStreams)
           stream.dispatchEvent(new MessageEvent('catalog_changed'))
-      }),
+      })
+    },
     restartFrom: (first: Attempt) =>
       page.evaluate((attempt) => {
         ;(window as unknown as WatchedWindow).firstPreview = attempt

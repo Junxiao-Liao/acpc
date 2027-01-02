@@ -122,12 +122,12 @@ test('projects activity cards and corrected messages in a secret chat transcript
     if (!firstSecretStream)
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     firstSecretStream = false
     await streamReady
     const after = Number(url.searchParams.get('after_seq') ?? 0)
-    const body = `retry: 60000\n${events
+    const body = `retry: 3600000\n${events
       .filter((entry) => entry.seq > after && entry.seq <= 10)
       .map((entry) => frame(entry))
       .join('')}`
@@ -139,7 +139,7 @@ test('projects activity cards and corrected messages in a secret chat transcript
     if (url.pathname === `/api/cloud/chats/${chat.id}/stream`)
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')
       return route.fulfill({ json: { id: secret.id } })

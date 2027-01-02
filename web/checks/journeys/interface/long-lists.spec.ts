@@ -18,11 +18,17 @@ function pageOf(items: readonly Item[], url: URL): Item[] {
 }
 
 async function openCatalog(page: Page, chats: Item[], projects: Item[] = []) {
-  const catalog = { chats, asked: [] as string[], failNext: 0, announce: () => {} }
+  const waiting = [] as Array<() => void>
+  let unheard = 0
+  const announce = () => {
+    const tell = waiting.shift()
+    if (tell === undefined) unheard += 1
+    else tell()
+  }
+  const catalog = { chats, asked: [] as string[], failNext: 0, announce }
   const answerChange = async (route: Route) => {
-    await new Promise<void>((resolve) => {
-      catalog.announce = resolve
-    })
+    if (unheard > 0) unheard -= 1
+    else await new Promise<void>((resolve) => waiting.push(resolve))
     const body = 'retry: 50\nevent: catalog_changed\ndata: {}\n\n'
     return route.fulfill({ contentType: 'text/event-stream', body })
   }

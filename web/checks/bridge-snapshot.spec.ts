@@ -94,7 +94,7 @@ test('a long shared session opens at its newest page and goes back to the oldest
       streamCursors.push(Number(url.searchParams.get('after_seq') ?? 0))
       return route.fulfill({
         contentType: 'text/event-stream',
-        body: 'retry: 60000\n: heartbeat\n\n',
+        body: 'retry: 3600000\n: heartbeat\n\n',
       })
     }
     if (url.pathname === '/api/cloud/catalog/changes')
